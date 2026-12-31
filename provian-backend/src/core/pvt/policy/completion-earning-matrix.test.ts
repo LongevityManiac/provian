@@ -96,17 +96,18 @@ describe('every pin moved with the artifact', () => {
     expect(ACTIVATION_TEMPLATE_COMPATIBILITY.rule).toBe('source_bound_signed_template_stages');
     expect(ACTIVATION_TEMPLATE_COMPATIBILITY.cause).toContain('Both activation documents');
     expect(ACTIVATION_TEMPLATE_COMPATIBILITY.prior_digest)
-      .toBe('sha256:0445695de49311dd197c1fe101fa33d81880a13a904278231b49c597f1148a32');
+      .toBe('sha256:d93d93ae38a1549feeef2e2abfc0c9d4b58dea839bd6e7aa5470d55c4d75fde8');
   });
 
   it('three job-settlement records join record_only and no other row lost or changed its price', () => {
     const rows = readMatrix().rows;
     // + the three gate-outcome rows: favorable eligible, adverse and contested record_only;
     // + the two device-continuity records (bound, carried), both record_only;
-    // + a gate's withdrawal of its own adverse outcome, record_only.
-    expect(rows).toHaveLength(274);
-    expect(rows.filter((r) => r.mint_disposition === 'eligible')).toHaveLength(74);
-    expect(rows.filter((r) => r.mint_disposition === 'record_only')).toHaveLength(200);
+    // + a gate's withdrawal of its own adverse outcome, record_only;
+    // + the client's approval of a receipt, eligible; the agent birth record record_only → eligible.
+    expect(rows).toHaveLength(275);
+    expect(rows.filter((r) => r.mint_disposition === 'eligible')).toHaveLength(76);
+    expect(rows.filter((r) => r.mint_disposition === 'record_only')).toHaveLength(199);
     // Each is the settlement signal of an escrow event another row mints (09-11 rule); the
     // job_completed sibling is the parity reference. RED: a drift on any of the four fails.
     const peer = rows.find((r) => r.action_type === 'job_completed');
@@ -178,7 +179,20 @@ describe('every pin moved with the artifact', () => {
     // + the three gate-outcome rows → 271.
     // + the two device-continuity records (record_only) → 273.
     // + the gate-outcome withdrawal (record_only) → 274.
-    expect(rows).toHaveLength(274);
+    // + the client's approval of a receipt (eligible) → 275.
+    expect(rows).toHaveLength(275);
+  });
+
+  it('client_approval is priced exactly as human_approval (RED: a drift in either fails)', () => {
+    const rows = readMatrix().rows;
+    const client = rows.find((r) => r.action_type === 'client_approval');
+    const human = rows.find((r) => r.action_type === 'human_approval');
+    expect(client).toBeDefined();
+    expect(human).toBeDefined();
+    const keys = ['category', 'mint_disposition', 'reason_code', 'evidence_requirement', 'session_lineage_policy',
+      'attestation_pricing', 'base_action_weight_bps'] as const;
+    for (const k of keys) expect(client![k]).toBe(human![k]);
+    expect(client!.base_action_weight_bps).toBe(10_000);
   });
 
   it('the signing handoff the operator signs is byte-identical to the verifier\'s own scope bytes and names the live digest', () => {

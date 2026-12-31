@@ -30,12 +30,12 @@
     "static actionType/action_type literals under src/, provian-backend/src/, provian-agent-sdk/src/, and provian-cli/src/ (.ts/.tsx/.js/.mjs)"
   ],
   "counts": {
-    "rows": 274,
-    "required_identifiers": 261,
+    "rows": 275,
+    "required_identifiers": 262,
     "mobile": 210,
     "conformance": 152,
     "cut_line": 162,
-    "emitter_additions": 85,
+    "emitter_additions": 86,
     "statically_discovered_emitters": 123
   },
   "rows": [
@@ -1104,24 +1104,24 @@
     },
     {
       "action_type": "agent_wallet_created",
-      "category": "security",
-      "base_action_weight_bps": 0,
+      "category": "infrastructure",
+      "base_action_weight_bps": 200000,
       "policy_override_bps": null,
-      "mint_disposition": "record_only",
+      "mint_disposition": "eligible",
       "policy_review_state": "not_required",
-      "reason_code": "SECURITY_POLICY_OR_IDENTITY_RECORD",
+      "reason_code": "STANDARD_WALLET_BIRTH_CERTIFICATE",
       "evidence_requirement": "none",
-      "financial_attestation_neutral": false,
+      "financial_attestation_neutral": true,
       "attestation_pricing": "standard",
       "allow_verified_attestation_upgrade": false,
       "canonical_event_required": false,
       "canonical_event_group": "record_only:agent_wallet_created",
       "beneficial_ownership_policy": "not_applicable",
-      "session_lineage_policy": "not_applicable",
-      "linkage_treatment": "none_record_only",
+      "session_lineage_policy": "optional",
+      "linkage_treatment": "record_time_verified_policy_multiplier",
       "amount_independent": true,
       "fixed_grant_source": "none",
-      "evidence_resolution_mode": "not_applicable",
+      "evidence_resolution_mode": "projection_with_verified_evidence",
       "maintained_sources": {
         "mobile_action_type_union": true,
         "backend_conformance_catalog": true,
@@ -2083,6 +2083,34 @@
         "backend_conformance_catalog": true,
         "firestore_cut_line": true,
         "validated_emitter_additions": false,
+        "static_emitter_files": []
+      }
+    },
+    {
+      "action_type": "client_approval",
+      "category": "compute",
+      "base_action_weight_bps": 10000,
+      "policy_override_bps": null,
+      "mint_disposition": "eligible",
+      "policy_review_state": "not_required",
+      "reason_code": "WORK_OR_COMPUTE_AWAITS_VERIFICATION",
+      "evidence_requirement": "verified_witness_class",
+      "financial_attestation_neutral": false,
+      "attestation_pricing": "standard",
+      "allow_verified_attestation_upgrade": false,
+      "canonical_event_required": true,
+      "canonical_event_group": "witness_class:client_approval",
+      "beneficial_ownership_policy": "record_only_if_self_shared_or_churn",
+      "session_lineage_policy": "optional",
+      "linkage_treatment": "record_time_verified_policy_multiplier",
+      "amount_independent": true,
+      "fixed_grant_source": "none",
+      "evidence_resolution_mode": "projection_with_verified_evidence",
+      "maintained_sources": {
+        "mobile_action_type_union": false,
+        "backend_conformance_catalog": false,
+        "firestore_cut_line": false,
+        "validated_emitter_additions": true,
         "static_emitter_files": []
       }
     },
@@ -8015,5 +8043,5 @@
       }
     }
   ],
-  "content_sha256": "sha256:d6ff9be030c42f81a73f11efd739f198ef9d79cb819f1a74b910f058d5bb670b"
+  "content_sha256": "sha256:977f40706663203e162783c19a6912195404799f55ef3928d2a52c3791f05f53"
 }

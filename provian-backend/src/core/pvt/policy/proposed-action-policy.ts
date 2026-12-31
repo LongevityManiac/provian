@@ -227,6 +227,45 @@ function walletBirthCertificateEntry(): ProposedActionPolicyEntry {
 }
 
 /**
+ * An agent wallet's birth certificate. The base row weight is 20.0x (200,000 bps) because the
+ * record always seals unlinked (1.0x): the agent keeps the whole contributor share of this one
+ * record, so no linkage factor or beneficiary split applies. A person's birth certificate reaches
+ * the same 20 points as 10.0x times the 2.0x human linkage factor. Which creations qualify (the
+ * window, test wallets) is the relay's verdict at registration (`agent-wallet-first-record.ts`);
+ * a record of this type that arrives without that verdict seals record_only.
+ */
+function agentWalletBirthCertificateEntry(): ProposedActionPolicyEntry {
+  return {
+    ...entry(
+      'agent_wallet_created',
+      'eligible',
+      'STANDARD_WALLET_BIRTH_CERTIFICATE',
+      'none',
+      'none',
+    ),
+    base_action_weight_bps: 200_000,
+    financial_attestation_neutral: true,
+    allow_verified_attestation_upgrade: false,
+    beneficial_ownership_policy: 'not_applicable',
+    session_lineage_policy: 'optional',
+  };
+}
+
+/**
+ * A client's approval of a work receipt, confirmed by the relay itself through the client's email.
+ * It mints once per receipt to the person or agent who did the work, priced as `human_approval`
+ * is: evidence IS the witness class (`relay_verified`, the same 10,000 bps base as `device_tier`),
+ * standard evidence-axis pricing, no session. An approval from a known same owner mints nothing.
+ */
+function clientApprovalEntry(): ProposedActionPolicyEntry {
+  return {
+    ...entry('client_approval', 'eligible', 'WORK_OR_COMPUTE_AWAITS_VERIFICATION', 'verified_witness_class', 'none'),
+    base_action_weight_bps: PROPOSED_EVIDENCE_CLASS_BASES_BPS.relay_verified,
+    session_lineage_policy: 'optional',
+  };
+}
+
+/**
  * human_approval MINTS at its evidence-class base, it is NOT
  * record_only. A biometric-signed human-wallet approval is a first-class WITNESSED human
  * act: `device_tier` at minimum, `hardware_rooted` (4.0×) when App Attest attaches (the
@@ -333,6 +372,8 @@ export const VALIDATED_LAUNCH_EMITTER_ADDITIONS = [
   'bond_posted',
   'bond_renewed',
   'bond_withdrawn',
+  // a client's email-confirmed approval of a work receipt.
+  'client_approval',
   'commons_artifact_created',
   'commons_artifact_updated',
   'commons_artifact_deprecated',
@@ -478,7 +519,7 @@ export const PROPOSED_ACTION_POLICY_ENTRIES: readonly ProposedActionPolicyEntry[
   entry("agent_transaction_synced", "record_only", "RELAY_DRAFT_NO_INDEPENDENT_VERIFIER_RECORD_ONLY", "none", "none"),
   entry("agent_uncategorized", "record_only", "SECURITY_POLICY_OR_IDENTITY_RECORD", "none", "none"),
   entry("agent_unlinked_from_human", "record_only", "SECURITY_POLICY_OR_IDENTITY_RECORD", "none", "none"),
-  entry("agent_wallet_created", "record_only", "SECURITY_POLICY_OR_IDENTITY_RECORD", "none", "none"),
+  agentWalletBirthCertificateEntry(),
   // The delegation-credit PE is
   // a relay-generated provenance record of DIRECTION ("I directed this work"), not
   // the work itself — the 80/20 beneficiary split is the PVT. It mints 0 and cannot
@@ -521,6 +562,7 @@ export const PROPOSED_ACTION_POLICY_ENTRIES: readonly ProposedActionPolicyEntry[
   entry("bond_withdrawn", "record_only", "PVT_COST_LOCK_BURN_OR_BOND_NON_CIRCULAR", "none", "none"),
   entry("burn_spam", "record_only", "PVT_COST_LOCK_BURN_OR_BOND_NON_CIRCULAR", "none", "none"),
   entry("classification_reclassified", "record_only", "SECURITY_POLICY_OR_IDENTITY_RECORD", "none", "none"),
+  clientApprovalEntry(),
   entry("code", "eligible", "VERIFIED_SOVEREIGN_AGENT_WORK", "verified_compute_or_work", "none"),
   entry("coding_session", "eligible", "VERIFIED_SOVEREIGN_AGENT_WORK", "verified_compute_or_work", "none"),
   entry("commit", "record_only", "RELAY_DRAFT_NO_INDEPENDENT_VERIFIER_RECORD_ONLY", "none", "none"),

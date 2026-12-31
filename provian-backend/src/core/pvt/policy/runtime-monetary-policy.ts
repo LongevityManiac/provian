@@ -433,9 +433,11 @@ function withClassAdmission(
   });
 }
 
-/** The two rows class pricing never touches: Genesis fixed grants and the wallet birth certificate. */
+/** The rows class pricing never touches: Genesis fixed grants and the two wallet birth certificates. */
 function isFixedValueRow(actionType: string, action: ActionMonetaryPolicy): boolean {
-  return action.fixedGrantSource !== 'none' || actionType === 'wallet_created';
+  return action.fixedGrantSource !== 'none'
+    || actionType === 'wallet_created'
+    || actionType === 'agent_wallet_created';
 }
 
 /**

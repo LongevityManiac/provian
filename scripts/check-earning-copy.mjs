@@ -87,7 +87,7 @@ const exempt = [
 // into public/docs-md), so they carry product voice and stay guarded despite
 // reference/ being exempt for the frozen thesis/founder papers.
 const referenceGuarded = /reference\/(?:Provian_Tokenomics_PVT_v3|Provian_Agent_Wallet_v2|PE_Generation_Model_v5|CONTRACT_VERSION_STATUS|Provian_PE_Architecture_v5)\.md$/;
-const skipDirs = /(^|\/)(?:\.git|\.claude|node_modules|Pods|dist|dist-bundle|build|out|\.next|coverage|\.expo|typechain-types|artifacts|cache)(?:\/|$)/;
+const skipDirs = /(^|\/)(?:\.git|\.claude|node_modules|Pods|dist|dist-bundle|build|out(?:-[a-z0-9]+)?|\.next|coverage|\.expo|typechain-types|artifacts|cache)(?:\/|$)/;
 
 // "current docs / library / manual / legal" scope: legal, the published website
 // library mirror, and the agent/developer-facing canonical docs. Every OTHER

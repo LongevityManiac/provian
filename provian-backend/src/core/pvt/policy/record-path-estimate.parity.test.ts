@@ -123,6 +123,7 @@ const ACTION_TYPES = Object.freeze([
   'send',                      // verified counterparty + daily ceiling 25
   'swap',                      // daily ceiling 25
   'stake',                     // no cap since (a record_only row)
+  'agent_wallet_created',      // eligible row, mints only on the registration route's verdict
 ]);
 
 const TIMESTAMP = Date.UTC(2026, 7, 3, 12, 0);
@@ -194,7 +195,7 @@ describe('(3) the population is real', () => {
     // A universally-quantified claim over zero items proves nothing. If this
     // list is ever filtered to nothing, THIS fails rather than the suite
     // passing green over an empty loop.
-    expect(ACTION_TYPES.length).toBe(11);
+    expect(ACTION_TYPES.length).toBe(12);
     expect(ACTION_TYPES.length).toBeGreaterThan(0);
   });
 
@@ -314,6 +315,28 @@ describe('(2) an independent derivation of the bps arithmetic agrees', () => {
     // weight says otherwise. Assert the RELATION, not a literal.
     expect(BigInt(estimate.record_points_atomic)).toBeGreaterThan(0n);
   });
+});
+
+describe('an agent wallet\'s first record quotes what its verdict seals', () => {
+  it.each([[true, 'eligible', 20], [false, 'record_only', 0]] as Array<[boolean, string, number]>)(
+    'verdict %s: both sides say %s and %s PVT',
+    async (agentWalletFirstRecord, disposition, pvt) => {
+      const sealed = await seal('agent_wallet_created', true, { agentWalletFirstRecord });
+      const estimate = await estimateFromRecordPath(mockDb as unknown as Firestore, {
+        actionType: 'agent_wallet_created',
+        durableSubmissionPath: true,
+        agentWalletFirstRecord,
+        // A caller asking for a linked quote still gets what seals: this act is always unlinked.
+        linkageState: 'human_linked',
+        recordedAtMs: TIMESTAMP,
+      });
+      expect(sealed.mint_disposition).toBe(disposition);
+      expect(estimate.mint_disposition).toBe(disposition);
+      expect(sealed.estimatedPVT).toBe(pvt);
+      expect(Number(estimate.estimated_pvt_atomic) / 1e18).toBe(pvt);
+      expect(estimate.record_points_atomic).toBe(sealed.economic_snapshot!.recordPointsAtomic);
+    },
+  );
 });
 
 describe('the two terminal gates the estimator must model, not ignore', () => {

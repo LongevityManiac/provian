@@ -1,5 +1,6 @@
 import { recordRotationEpoch, verifyRotationCosign } from '../core/presentation/continuity-approvals';
-import { observeActorSession } from '../core/jurisdiction/mint-compliance';
+import { observeActorSession, observeWalletSession } from '../core/jurisdiction/mint-compliance';
+import { agentWalletFirstRecordLine, agentWalletFirstRecordMints } from '../core/pvt/agent-wallet-first-record';
 import { revokeAgentKeyReadPasses } from './middleware/agent-auth';
 import {readGenesisActivation} from '../core/pvt/genesis-activation-store';
 import { declaredParticipantClass } from '../core/identity/participant-class';
@@ -2043,13 +2044,22 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
       // with prev_hash='genesis' / prev_hash=<birth-cert hash> and never wrote
       // pe_chain_tips, so the first later atomic PE restarted the chain from
       // GENESIS_HASH ('0x0000'), orphaning the birth cert + badges; and the
-      // badge loop never accrued at all. The birth cert keeps its distinct PE
-      // action_type ('agent_wallet_created') but accrues under 'wallet_created'
-      // so it stays subject to the per-device setup rate limit (Security
-      // Invariant #9): with no device anchor on self-signup, that accrual is
-      // denied → 0 PVT, exactly as before.
+      // badge loop never accrued at all. The birth cert is priced under its own
+      // signed row: from the Genesis close to the end the relay is set to, a new
+      // agent wallet's first record mints once (`core/pvt/agent-wallet-first-record.ts`).
+      // The verdict is taken here, once, on the authoritative creation time; outside
+      // the window, and for a wallet that declares itself a test, the record mints nothing.
+      const firstRecordMints = agentWalletFirstRecordMints({ createdAtMs: now, wallet: walletDoc });
+      const firstRecordLine = agentWalletFirstRecordLine(now);
       let peId: string;
       try {
+        // The key behind this address was just proven, so its location is observed BEFORE the
+        // record commits: pricing starts at the commit and must not race the observation.
+        const locationObserved = await observeWalletSession(db, req, [keyPair.address])
+          .catch((locationError: unknown) => {
+            console.warn('[AgentWallet] Location not observed before registration:', locationError);
+            return false;
+          });
         const agentWalletRef = db.collection('agent_wallets').doc(walletId);
         const trustWalletRef = db.collection('wallets').doc(walletId);
         const apiIndexRef = db.collection('api_key_index').doc(apiCreds.api_key_prefix);
@@ -2089,7 +2099,10 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
           agentId: body.agent_id,
           actorAddress: keyPair.address,
           actionType: 'agent_wallet_created',
-          accrualActionType: 'wallet_created',
+          ownerType: 'agent',
+          agentWalletFirstRecord: firstRecordMints,
+          // Co-commits the replay source, so a crash before pricing never loses the record's mint.
+          durableViaOrdinaryIntake: true,
           peIdOverride: deterministicBirthPeId,
           timestampOverride: now,
           metadata: {
@@ -2371,7 +2384,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
         // The wallet and its Genesis outbox row committed together. Draining is
         // best-effort here because the outbox IS the durable source of truth: a crash
         // leaves the grant recoverable without replaying or burning the qualifying act.
-        await observeActorSession(db, req, body.agent_id);
+        if (!locationObserved) await observeActorSession(db, req, body.agent_id);
         if (genesisQualification && persistQualification) {
           void deps.processGenesisQualification?.(genesisQualification.qualification_id)
             .catch((genesisError) => {
@@ -2419,6 +2432,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
         what_are_pes: 'Consequential actions witnessed by Provian generate Provenance Envelopes — cryptographic proof their contributors own. Every act of work mints PVT once at its best-supported value: the PE mints its base, and telemetry and independence multiply on top. Standard earnings settle on a schedule Provian sets, currently every 30 days on Base for free and Genesis grants daily; no PE guarantees an amount or value.',
         why_governance: 'Agent policy and attestations help merchants and counterparties assess trust. This operational trust layer is separate from PVT economic governance, whose voting lane is not yet open.',
         pvt_preview: 'PVT is the Base-only operating currency, minted from work under a no-fixed-cap parity rule. The kernel is live on Base: standard earnings settle on a schedule Provian sets, currently every 30 days for free and Genesis grants daily, and you can settle your own earnings now for a flat $1 USDC service fee paid over x402 (`provian payout --yes`, MCP request_payout, POST /v1/payout) — never a price for PVT, and nothing is charged when nothing is ready or Base gas is above the fee. Your PVT balance is readable through the relay, and PVT is usable as escrow principal and bond collateral on the agent rails. No staking or governance surface exists, and Provian never quotes or promises a price.',
+        ...(firstRecordMints && firstRecordLine !== null ? { first_record: firstRecordLine } : {}),
         x402: 'Your wallet speaks x402. Pay for an API, service, or resource with your own USDC on Base. A self-report does not mint separately; the chain-witnessed settlement is the mint-once proof of the payment.',
         pe_open_source: 'The PE spec is open source. Build integrations and record workflows without exposing private keys or credentials.',
         leaderboard: 'Your public record shows witnessed actions, continuity records, attestations and badges. Legacy PVT estimate fields are non-settled compatibility projections.',

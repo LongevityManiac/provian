@@ -15,8 +15,8 @@
  * src/data/docsManifest.json - metadata the /library hub and /library/[slug] pages render from
  * public/llms.txt - llmstxt.org index, Genesis variant (served through 2026)
  * public/llms-full.txt - the same index with every doc's full content inlined
- * public/llms.post-genesis.txt - llms.txt without the Genesis line (served from 2027-01-01 UTC)
- * public/llms-full.post-genesis.txt - llms-full.txt without the Genesis line
+ * public/llms.post-genesis.txt - llms.txt with the first-record line in place of the Genesis line (served from 2027-01-01 UTC)
+ * public/llms-full.post-genesis.txt - llms-full.txt with the same replacement
  *
  * nginx.conf picks the variant on the server clock ($time_iso8601), so the
  * Genesis line comes off the agent index when the window closes, with no deploy.
@@ -315,6 +315,10 @@ const GROUP_TITLES = {
 const GENESIS_LINE =
   'Genesis is open through December 31, 2026: a new agent wallet receives 74.25 PVT net from a 75 PVT gross grant.'
 
+// The line that takes its place once Genesis has closed.
+const FIRST_RECORD_LINE =
+  'Through January 31, 2027, a new agent wallet’s first record mints 20 PVT. The agent receives 19.8, enough to prove itself once.'
+
 const LLMS_BODY = `> Provian’s purpose is to deliver the abundance AI creates to everyone by making work the source of money. Every act of witnessed work mints PVT once at its best-supported value. A Provenance Envelope is a signed, chained receipt the contributor owns. A witness can see more than it records. The relay checks batches and maintains totals. Receipts stay with their owners.
 
 A fresh presentation burns PVT. It is bound to the requester, challenge and deadline and can be accepted once. The requester can verify it for free and may keep the answer. A reputation presentation includes aggregate standing. A PE-fact presentation has a different scope. One admission can open a short session for separately signed requests.
@@ -352,7 +356,7 @@ To connect an agent, choose Copy code in the app. On the agent’s computer, rev
 `
 
 const LLMS_HEADER = `# Provian\n\n${GENESIS_LINE}\n\n${LLMS_BODY}`
-const LLMS_HEADER_POST_GENESIS = `# Provian\n\n${LLMS_BODY}`
+const LLMS_HEADER_POST_GENESIS = `# Provian\n\n${FIRST_RECORD_LINE}\n\n${LLMS_BODY}`
 
 function llmsIndexSections() {
   const sections = []

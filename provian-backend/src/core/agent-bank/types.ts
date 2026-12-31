@@ -982,6 +982,8 @@ export interface AgentBankDeps {
     economicTransactionSigner?: string | null;
     /** Exact verified seller payment, supplied by relay chain emitters only. */
     facilitatorSaleEventId?: string;
+    /** `agent_wallet_created` only: the registration route's verdict that this first record mints. */
+    agentWalletFirstRecord?: boolean;
     economicEvidenceState?: 'not_required' | 'pending' | 'verified' | 'rejected' | 'unverifiable';
     economicCanonicalEventId?: string | null;
     /**

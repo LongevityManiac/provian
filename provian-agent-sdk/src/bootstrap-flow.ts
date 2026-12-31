@@ -64,6 +64,8 @@ import { cliCommand, cliPrefix, HOSTED_BUNDLE, HOSTED_CLI_PREFIX } from './cli-c
 import type { ObserverEntrypointContext } from './observer/service';
 
 export interface CreatedWallet {
+  /** What the first record mints, as the relay states it. */
+  firstRecordLine?: string;
   walletId: string;
   address: string;
   privateKey: string;
@@ -122,6 +124,8 @@ export interface BootstrapInput {
 export interface BootstrapResult {
   walletId: string;
   address: string;
+  /** What this wallet's first record mints, in the relay's own words; absent when it mints nothing. */
+  firstRecordLine?: string;
   recoveryEscrowed: boolean;
   deviceRegistered: boolean;
   observerStarted: boolean;
@@ -507,6 +511,7 @@ export async function runAgentBootstrap(
   return {
     walletId: wallet.walletId,
     address: wallet.address,
+    ...(wallet.firstRecordLine ? { firstRecordLine: wallet.firstRecordLine } : {}),
     recoveryEscrowed,
     deviceRegistered,
     observerStarted,
@@ -526,6 +531,18 @@ export async function runAgentBootstrap(
     ...hostWitnessFacts(input.hostHome),
     notes,
   };
+}
+
+/**
+ * The relay's sentence about what this new wallet's first record mints. The relay alone knows whether
+ * the window is open and when it ends, so nothing here states a date or an amount. One line of
+ * printable text or nothing: it goes straight to a terminal.
+ */
+export function firstRecordLineOf(welcome: unknown): string | null {
+  const line = typeof welcome === 'object' && welcome !== null
+    ? (welcome as { first_record?: unknown }).first_record
+    : undefined;
+  return typeof line === 'string' && /^[\x20-\x7e\u2019]{1,300}$/.test(line) ? line : null;
 }
 
 /** What the entrypoint should print (stdout/stderr) and exit with. */
@@ -620,6 +637,7 @@ export function renderBootstrapOutcome(result: BootstrapResult): BootstrapOutcom
         ? `      \`${cliCommand('respond')}\` (answer a challenge) · \`${cliCommand('present')}\` (you prove). Same burn opens a rail handshake.`
         : `      \`${cliCommand('verify')}\` (you ask) · \`present\` (you prove). Same burn opens a rail handshake.`,
     );
+    if (result.firstRecordLine) stdout.push(`    ${result.firstRecordLine}`);
     stdout.push(...earningLines(result));
     stdout.push(...fleetOnboardingLines(result.linkStatus));
     stdout.push(...witnessSetupLines('  '));
@@ -798,7 +816,7 @@ export function standingEgressAllowLines(relayHost: string, indent: string): str
  *
  *   PROVIAN_BUNDLE_PATH set   → `node ~/.provian/agent.js observe`  (hosted)
  *   PROVIAN_BUNDLE_PATH unset → `node <pkg>/dist/scripts/start-observer.js`  (npm)
- *                               falling back to `npx @provian/agent-sdk@1.31.0 observe`
+ *                               falling back to `npx @provian/agent-sdk@1.31.1 observe`
  *                               only if that compiled script is not on disk.
  *
  * The rule itself lives in `observer/service.ts::resolveObserverEntrypoint`
@@ -990,7 +1008,9 @@ export function defaultBootstrapDeps(
       } catch (error) {
         console.error(`  Recourse binding deferred (${(error as Error).message}); the agent will sign it again shortly.`);
       }
+      const firstRecordLine = firstRecordLineOf(result.welcome);
       return {
+        ...(firstRecordLine !== null ? { firstRecordLine } : {}),
         ...(result.recoveryAnchorPubkey ? { recoveryAnchorPubkey: result.recoveryAnchorPubkey } : {}),
         ...(result.recoveryEscrowed === true ? { recoveryEscrowed: true } : {}),
         walletId: result.walletId, address: result.address, privateKey: result.privateKey,

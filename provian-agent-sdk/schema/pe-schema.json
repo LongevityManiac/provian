@@ -1,6 +1,6 @@
 {
   "schema_version": "2.5.1",
-  "pricing_template_sha256": "sha256:d93d93ae38a1549feeef2e2abfc0c9d4b58dea839bd6e7aa5470d55c4d75fde8",
+  "pricing_template_sha256": "sha256:8c2cd4529e261db3302dbeacd04d552c0fb225fc76badb80b5bbcfd5769feb29",
   "summary": "A Provenance Envelope (v2) is metadata-only, witnessed, and kept by its owner: the device that observed the act builds, hashes, chains and keeps it, and sends the relay only its act record inside one signed batch per day (and right before any presentation or on-demand payout). The relay prices the acts, mints, keeps running totals and the daily on-chain fingerprint, and keeps no PE. This document is the single source for building or reading one on any path.",
   "pe_fields": [
     {

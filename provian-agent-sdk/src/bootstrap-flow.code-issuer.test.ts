@@ -4,7 +4,7 @@
  * recovery copy. Only a live code is named, and only public names are printed.
  */
 import { describe, it, expect } from 'vitest';
-import { codeIssuerLines, parseCodeIssuer, renderBootstrapOutcome, runAgentBootstrap, type BootstrapDeps, type BootstrapResult } from './bootstrap-flow';
+import { codeIssuerLines, parseCodeIssuer, renderBootstrapOutcome, firstRecordLineOf, runAgentBootstrap, type BootstrapDeps, type BootstrapResult } from './bootstrap-flow';
 
 describe('parseCodeIssuer', () => {
   it('reads the relay\'s public names', () => {
@@ -64,6 +64,21 @@ describe('runAgentBootstrap names the issuer before anything is created', () => 
     await expect(runAgentBootstrap({ connectionToken: 'PROV-ABCD-EFGH', relayUrl: 'https://api.provian.ai' }, deps(null, order))).rejects.toThrow('stop here');
     expect(order.some((l) => l.includes('links this agent'))).toBe(false);
   });
+});
+
+describe('what a new wallet\'s first record mints', () => {
+  const base: BootstrapResult = {
+    walletId: 'w', address: '0x1', recoveryEscrowed: true, deviceRegistered: true, observerStarted: true,
+    commonsJoined: false, linkRequested: true, linkStatus: 'linked', notes: [],
+  };
+  const line = "Through January 31, 2027, a new agent wallet's first record mints 20 PVT. The agent receives 19.8, enough to prove itself once.";
+  it('prints the relay\'s own sentence, and says nothing when the relay sent none', () => {
+    expect(firstRecordLineOf({ first_record: line })).toBe(line);
+    expect(renderBootstrapOutcome({ ...base, firstRecordLine: line }).stdout).toContain(`    ${line}`);
+    expect(renderBootstrapOutcome(base).stdout.join('\n')).not.toContain('first record');
+  });
+  it.each([undefined, null, {}, { first_record: 20 }, { first_record: '' }, { first_record: 'a\u001b[2Jb' }, { first_record: 'x\ny' }, { first_record: 'x'.repeat(301) }])(
+    'RED: anything but one printable line (%#) is dropped', (welcome) => { expect(firstRecordLineOf(welcome)).toBeNull(); });
 });
 
 describe('the outcome names the linked person', () => {

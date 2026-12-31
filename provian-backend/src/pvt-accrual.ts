@@ -31,6 +31,7 @@ import { deriveCaptureLane } from './core/pvt/capture-lane';
 // both bindings resolve by the time they are called.
 import { isDelegationQualifying } from './core/pvt/delegation-pe';
 import { checkDevicePERateLimit, isDeviceRateLimited } from './device-pe-rate-limiter';
+import { AGENT_WALLET_FIRST_RECORD_ACTION_TYPE } from './core/pvt/agent-wallet-first-record';
 import { prepareCommitMintClaim } from './core/pvt/commit-mint-claim';
 import {
   evaluateCommitWitness,
@@ -300,6 +301,12 @@ export interface RecordPEAccrualParams {
   economicTransactionSigner?: string | null;
   /** Exact verified seller payment, supplied by relay chain emitters only. */
   facilitatorSaleEventId?: string;
+  /**
+   * `agent_wallet_created` only: the registration route's verdict, taken once at creation, that
+   * this new agent wallet's first record mints (`core/pvt/agent-wallet-first-record.ts`). Never
+   * read from a request. Absent or false, an act of that type records and mints nothing.
+   */
+  agentWalletFirstRecord?: boolean;
   /**
    * money layer (Prompt 3), pieces 1–4. The PE's `input_origins` (from
    * `provenance_envelopes`, hashed into the PE preimage), the relay-authoritative non-actor witness
@@ -675,6 +682,9 @@ export function resolveOperationalDisposition(input: {
    * price for PVT: record_only `provian_service_fee`, on every lane. A pure address match — no
    * registry read — so it is definitive and terminal. */
   readonly provianServiceFee?: boolean;
+  /** an `agent_wallet_created` record that carries no qualifying verdict from the registration
+   * route (outside the window, a test wallet, or any other lane): record_only, terminal. */
+  readonly agentFirstRecordUnqualified?: boolean;
 }): RecordCalculationInput['operationalDispositionOverride'] {
   if (!input.durableEconomicPath) {
     return {
@@ -684,6 +694,13 @@ export function resolveOperationalDisposition(input: {
     };
   }
   if (input.policyRecordOnly) return null;
+  if (input.agentFirstRecordUnqualified) {
+    return {
+      mintDisposition: 'record_only',
+      mintReasonCode: 'policy_record_only',
+      suppressRecordPoints: false,
+    };
+  }
   if (input.terminallyIneligible) {
     return {
       mintDisposition: 'ineligible_terminal',
@@ -973,8 +990,12 @@ async function recordPEAccrualAttempt(
       agentShareBps: null,
     };
     let beneficiaryRegistryUnverifiable = false;
-    const shouldResolveAgentBeneficiary = params.ownerType === 'agent'
-      || (params.ownerType === undefined && params.attestationDepth === 'software');
+    // An agent wallet's first record is the agent's alone: it seals unlinked, with the whole
+    // contributor share, even when the agent was born linked to a person.
+    const isAgentWalletFirstRecord = params.actionType === AGENT_WALLET_FIRST_RECORD_ACTION_TYPE;
+    const shouldResolveAgentBeneficiary = !isAgentWalletFirstRecord
+      && (params.ownerType === 'agent'
+        || (params.ownerType === undefined && params.attestationDepth === 'software'));
     if (shouldResolveAgentBeneficiary) {
       try {
         // A meter batch reads the registry through its per-batch memo (`readDb`); every other
@@ -1620,6 +1641,7 @@ async function recordPEAccrualAttempt(
         receiveUnsolicited,
         receiveAuthorshipUnresolvable,
         provianServiceFee,
+        agentFirstRecordUnqualified: isAgentWalletFirstRecord && params.agentWalletFirstRecord !== true,
       });
 
       computedSnapshotInput = {

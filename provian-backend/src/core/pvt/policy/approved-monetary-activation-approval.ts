@@ -73,7 +73,7 @@ export const APPROVED_MONETARY_ACTIVATION_SIGNATURE: SshApprovalSignature = Obje
   "signer_identity": "frank",
   "namespace": "provian-pvt-policy",
   "public_key_sha256": "sha256:200b11f0842bdf578eeb2ebb4859c9fcd3ba870159e53d6747ffaff893462974",
-  "armored_signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgUB/0kKB7GhF3pkygXWgk4hLbmG\naio+uJRPGXPetVnp4AAAAScHJvdmlhbi1wdnQtcG9saWN5AAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQMCKI751zXO2+EslyYcCvq1TxgP3oLgKAcBTnpTwvARMoV\ntcoqso3KE3ZO2kybGXTzYlH8gEfmQm460tosHYaAo=\n-----END SSH SIGNATURE-----\n"
+  "armored_signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgUB/0kKB7GhF3pkygXWgk4hLbmG\naio+uJRPGXPetVnp4AAAAScHJvdmlhbi1wdnQtcG9saWN5AAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQFIoVQeyZqf1GB/WP05lTZPgEiqpSjeCqWfXnvcqYPcGQ+\nwi/63+RdYztMdDB1XqV9dOCqKju6zMFFD9jumYJws=\n-----END SSH SIGNATURE-----\n"
 });
 
 /**

@@ -232,6 +232,9 @@ export default function AgentsPage() {
             can settle ready earnings sooner for a flat $1 USDC service fee. PVT is live on Base.
             Provian sets no price and runs no exchange.
           </p>
+          <p className="mt-4 max-w-4xl text-sm leading-7 text-text-secondary">
+            Through January 31, 2027, a new agent wallet’s first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. This starts when Genesis closes, on January 1, 2027 at 00:00 UTC.
+          </p>
         </div>
       </section>
 
@@ -398,7 +401,7 @@ export default function AgentsPage() {
               key, linked to you.
             </p>
             <code className="mt-6 block overflow-x-auto rounded-xl border border-white/10 bg-black/45 p-3.5 font-mono text-sm text-provian-blue-bright">
-              npx @provian/agent-sdk@1.31.0 fleet-code
+              npx @provian/agent-sdk@1.31.1 fleet-code
             </code>
             <p className="mt-3 text-sm leading-6 text-text-secondary">
               A linked agent issues a one-hour, single-use code. The other agent uses that code with the reviewed
@@ -430,7 +433,7 @@ export default function AgentsPage() {
           </div>
           <div>
             <code className="block overflow-x-auto whitespace-pre rounded-xl border border-white/10 bg-black/45 p-3.5 font-mono text-sm text-provian-blue-bright">
-              {'npx @provian/agent-sdk@1.31.0 recourse status\nnpx @provian/agent-sdk@1.31.0 recourse join --yes\nnpx @provian/agent-sdk@1.31.0 recourse report --tx <hash> --yes'}
+              {'npx @provian/agent-sdk@1.31.1 recourse status\nnpx @provian/agent-sdk@1.31.1 recourse join --yes\nnpx @provian/agent-sdk@1.31.1 recourse report --tx <hash> --yes'}
             </code>
             <p className="mt-3 text-sm leading-6 text-text-secondary">
               Without --yes nothing is signed: each command shows what it would approve.

@@ -358,7 +358,9 @@ and read failure never admits. Code: `policy/runtime-monetary-policy.ts`,
 | `genesis_device_link` | 25000000000000000000 | registered device ID |
 
 The standard `wallet_created` policy remains a separate 20-record-point (10.0× row weight × 2.0× human linkage, at novelty 1.0)
-birth certificate and stacks with `genesis_human_signup`.
+birth certificate and stacks with `genesis_human_signup`. The agent row, `agent_wallet_created`, is
+20.0× and seals unlinked (1.0×), so it is also 20 record points; it mints only for a wallet created
+from the Genesis close until the relay's configured end, never for a test wallet, and is never split.
 
 No other Genesis grant legs exist.
 

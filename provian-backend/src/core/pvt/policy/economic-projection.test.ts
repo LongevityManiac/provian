@@ -150,7 +150,7 @@ describe('dashboard monetary truth', () => {
   });
 
   test('record-only zero and tampered snapshots never project positive value', () => {
-    const zero = history('agent_wallet_created');
+    const zero = history('agent_key_rotated');
     expect(recordPointsForRoleAtomic(zero, 'contributor')).toBe(0n);
     expect(projectCurrentSettlementPEAtomic(zero, 'contributor', projectionContext(2n, 1n)))
       .toBe(0n);

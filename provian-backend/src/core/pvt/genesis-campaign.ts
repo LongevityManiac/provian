@@ -400,11 +400,9 @@ export const DEFAULT_GENESIS_CONFIG: GenesisCampaignConfig = {
   per_source_cap_pvt: 0,
   funding_min_usd: 0,
   bounties: {
-    // Zero by design: wallet creation emits an `agent_wallet_created` PE that
-    // accrues under `wallet_created`, which is device-rate-limited to 0 for
-    // anchorless self-signup (Security Invariant #9). Paying a creation bounty
-    // here would contradict that; keep it 0 so the ladder math matches intent
-    // and no future rate-limit change can silently turn on a creation handout.
+    // Zero by design: wallet creation is never a Genesis bounty. The standard lane
+    // prices the `agent_wallet_created` record under its own signed row
+    // (`agent-wallet-first-record.ts`); a creation bounty here would pay it twice.
     agent_wallet_created: 0,
     // SIGNUP bonus (2026-07): a modest one-time welcome for create + prove. Well
     // below the 750 PVT bond floor; ongoing earning is via the standard mint path,

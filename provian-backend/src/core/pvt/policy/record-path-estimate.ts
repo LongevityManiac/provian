@@ -40,6 +40,7 @@ import {readGenesisActivation} from '../genesis-activation-store';
  */
 
 import { accrualEndedAt } from '../accrual-end-line';
+import { AGENT_WALLET_FIRST_RECORD_ACTION_TYPE } from '../agent-wallet-first-record';
 import { speechPeNeedsPass } from '../speech-window-budget';
 import type { Firestore } from 'firebase-admin/firestore';
 import {
@@ -164,6 +165,12 @@ export const ESTIMATE_ASSUMPTIONS = Object.freeze({
   SPEECH_NO_PASS:
     'a Commons speech act with no live pass records and mints 0 '
     + '(speech_no_live_pass_record_only); this quote assumes no pass.',
+  AGENT_FIRST_RECORD_OPEN:
+    'an agent wallet\'s creation record mints once, sealed by the registration route while its '
+    + 'window is open; this quote assumes a newly created, non-test agent wallet.',
+  AGENT_FIRST_RECORD_CLOSED:
+    'an agent wallet\'s creation record mints only when the registration route creates the wallet '
+    + 'inside its window; this quote assumes it did not, so the record mints 0.',
 });
 
 /** Kernel-shaped estimate inputs. The public route maps its query onto these. */
@@ -257,6 +264,11 @@ export interface RecordPathEstimateParams {
    * (`GET /v1/pvt/estimate`) takes it as the `speech_pass` scenario input, default true.
    */
   readonly speechPassLive?: boolean;
+  /**
+   * `agent_wallet_created` only: the registration route's verdict that this creation record mints.
+   * Defaults to FALSE, which is what every other lane carries, so the quote matches the seal.
+   */
+  readonly agentWalletFirstRecord?: boolean;
   /** Evaluation instant. Defaults to now. */
   readonly recordedAtMs?: number;
   /** Test injection only. Production verifies the configured Genesis SSHSIG. */
@@ -447,7 +459,10 @@ export function buildOrdinaryEstimateInput(
     exactDuplicate: false,
     uniqueArtifact,
     attestationTier: normalizeEconomicAttestationTier(params.attestationTier ?? 'software'),
-    linkageState: params.linkageState ?? 'unlinked',
+    // An agent wallet's first record always seals unlinked: it is the agent's alone.
+    linkageState: params.actionType === AGENT_WALLET_FIRST_RECORD_ACTION_TYPE
+      ? 'unlinked'
+      : params.linkageState ?? 'unlinked',
     evidenceState,
     // The accrual derives this from a real `tx_hash` / `artifact_hash` /
     // `commitSha`, so `evidenceState: 'verified'` with no such identifier
@@ -498,6 +513,8 @@ export function buildOrdinaryEstimateInput(
       // the accrual's service-fee rule is a pure address match (no registry
       // read), so it is mirrored here from the SAME predicate the seal reads.
       provianServiceFee,
+      agentFirstRecordUnqualified: params.actionType === AGENT_WALLET_FIRST_RECORD_ACTION_TYPE
+        && params.agentWalletFirstRecord !== true,
     }),
   };
 }
@@ -538,6 +555,11 @@ function assumptionsFor(
       ? [params.speechPassLive === true
         ? ESTIMATE_ASSUMPTIONS.SPEECH_PASS_LIVE
         : ESTIMATE_ASSUMPTIONS.SPEECH_NO_PASS]
+      : []),
+    ...(params.actionType === AGENT_WALLET_FIRST_RECORD_ACTION_TYPE
+      ? [params.agentWalletFirstRecord === true
+        ? ESTIMATE_ASSUMPTIONS.AGENT_FIRST_RECORD_OPEN
+        : ESTIMATE_ASSUMPTIONS.AGENT_FIRST_RECORD_CLOSED]
       : []),
     ...(evidenceRequirement === 'verified_substantive_outcome'
       && !isResolvableCounterpartyAddress(params.counterpartyAddress)

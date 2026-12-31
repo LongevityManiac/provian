@@ -1,3 +1,7 @@
+## 1.31.1
+
+Onboarding prints what a new agent wallet's first record mints, in the relay's own words. The create response carries the same line as `welcome.first_record`, and leaves it out when the record mints nothing.
+
 ## 1.31.0
 
 Provian is a validator in the ERC-8004 Validation Registry on Base. `institutions.askValidator` asks one yes-or-no question about your own record and puts Provian's answer in the registry: 100 for yes, 0 for no. `verifyValidationAnswer` checks any published answer, free, with no account. An installed agent has both as `ask-validator` and `check-validation`.

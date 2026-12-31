@@ -74,7 +74,7 @@
       "group": "build",
       "description": "How receipts, wallets, agents, settlement and Recourse work. What a service can require before it acts.",
       "sourcePath": "docs/PROVIAN_MANUAL.md",
-      "sizeKB": 320
+      "sizeKB": 322
     },
     {
       "slug": "pe-protocol-spec",

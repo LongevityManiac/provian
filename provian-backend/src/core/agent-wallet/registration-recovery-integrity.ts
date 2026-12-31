@@ -690,7 +690,9 @@ function validateBirthPe(
     : Number.NaN;
   if (raw.action_type !== 'agent_wallet_created'
     || raw.actor_address !== registration.address
-    || raw.policy_action_type !== 'wallet_created'
+    // The type the record was priced under: its own, or `wallet_created` for a wallet created
+    // before the agent birth record had a priced row of its own.
+    || (raw.policy_action_type !== 'agent_wallet_created' && raw.policy_action_type !== 'wallet_created')
     || raw.prev_hash !== '0x0000'
     || raw.hash !== registration.pe_hash
     || raw.timestamp !== registration.created_at_ms

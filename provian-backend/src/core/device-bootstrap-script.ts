@@ -43,7 +43,7 @@
  * manual steps.
  *
  * No step runs a package resolved from a registry at install time: an
- * `npx @provian/agent-sdk@1.31.0` line would run whatever the registry serves
+ * `npx @provian/agent-sdk@1.31.1` line would run whatever the registry serves
  * that minute, unsigned and with unpinned dependencies, which is exactly what
  * the signed release check exists to refuse.
  *

@@ -62,7 +62,7 @@ const FROZEN_LLMS_MACHINE_SURFACES_SHA256 = 'd2f380e504b99556561cb3cf347f10e2eb9
  * monetary template declares that same admission rule.
  */
 const FROZEN_ACTION_POLICY_MATRIX_CONTENT_SHA256 =
-  'sha256:d6ff9be030c42f81a73f11efd739f198ef9d79cb819f1a74b910f058d5bb670b';
+  'sha256:977f40706663203e162783c19a6912195404799f55ef3928d2a52c3791f05f53';
 
 /**
  * Byte-for-byte the generator's serializer
@@ -902,6 +902,10 @@ function auditExternalValueIsolation(overlay) {
       'economicTransactionSigner',
       // Exact chain event for the verified seller receive. Contains no monetary value.
       'facilitatorSaleEventId',
+      // The registration route's verdict that a new agent wallet's one creation record is inside its
+      // window. A FLAG: no amount, rate, weight, cap, split, address or disposition. The signed
+      // `agent_wallet_created` row alone prices the act; without the flag the act is refused.
+      'agentWalletFirstRecord',
       // money layer (Prompt 3). The provenance inputs the origin-pricing orchestrator resolves
       // into `independent_origin_count` and `observed_tokens`. Value-FREE by the same reading as the
       // keys above: `inputOrigins` is the PE's recorded origin list (hash + identifier + a body
@@ -1603,19 +1607,21 @@ function auditCurrentTruth(overlay) {
   const llmsFullCurrentMaterial = readText('provian-website/public/llms-full.txt', overlay).split('\n---\n')[0];
   // sync-docs writes a Genesis variant (served through 2026) and a
   // post-Genesis variant (nginx serves it from 2027-01-01 UTC on the server clock). Both carry
-  // the same current-status material; only the Genesis variant leads with the Genesis line.
+  // the same current-status material; each leads with its own line about a new agent wallet.
   const llmsPostGenesis = readText('provian-website/public/llms.post-genesis.txt', overlay);
   const llmsFullPostGenesisCurrentMaterial = readText('provian-website/public/llms-full.post-genesis.txt', overlay).split('\n---\n')[0];
   const GENESIS_LLMS_LINE = 'Genesis is open through December 31, 2026: a new agent wallet receives 74.25 PVT net from a 75 PVT gross grant.';
   for (const source of [llms, llmsFullCurrentMaterial]) {
     auditInvariant(source.split('\n')[2] === GENESIS_LLMS_LINE, 'Genesis llms variant does not lead with the Genesis line');
   }
+  const FIRST_RECORD_LLMS_LINE = 'Through January 31, 2027, a new agent wallet’s first record mints 20 PVT. The agent receives 19.8, enough to prove itself once.';
   for (const source of [llmsPostGenesis, llmsFullPostGenesisCurrentMaterial]) {
+    auditInvariant(source.split('\n')[2] === FIRST_RECORD_LLMS_LINE, 'post-Genesis llms variant does not lead with the first-record line');
     auditInvariant(!source.includes('Genesis is open'), 'post-Genesis llms variant still carries the Genesis line');
   }
   auditInvariant(
-    llms.replace(`${GENESIS_LLMS_LINE}\n\n`, '') === llmsPostGenesis,
-    'llms.txt and llms.post-genesis.txt differ by more than the Genesis line',
+    llms.replace(GENESIS_LLMS_LINE, FIRST_RECORD_LLMS_LINE) === llmsPostGenesis,
+    'llms.txt and llms.post-genesis.txt differ by more than their leading line',
   );
   for (const source of [llms, llmsFullCurrentMaterial, llmsPostGenesis, llmsFullPostGenesisCurrentMaterial]) {
     for (const truth of [

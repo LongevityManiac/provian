@@ -1823,10 +1823,12 @@ function validateActionPolicy(action: ActionMonetaryPolicy, actionType: string):
     // Exact Genesis grants are independently bound to a module-authenticated
     // reservation receipt and always use a neutral 10,000-BPS multiplier.
     && action.fixedGrantSource !== 'genesis_campaign_reservation'
-    // The server-authored, device-rate-limited wallet birth certificate is the
-    // one explicit standard-policy exception. Its fixed ~10 PVT base record is
-    // intentionally independent of hardware depth and distinct from Genesis.
+    // The server-authored wallet birth certificates are the explicit
+    // standard-policy exceptions: a person's (device-rate-limited) and an
+    // agent's (window-bounded, `agent-wallet-first-record.ts`). Their fixed
+    // base records are independent of hardware depth and distinct from Genesis.
     && actionType !== 'wallet_created'
+    && actionType !== 'agent_wallet_created'
   ) {
     throw new Error(`Attestation-neutral action lacks independent settlement evidence for ${actionType}`);
   }

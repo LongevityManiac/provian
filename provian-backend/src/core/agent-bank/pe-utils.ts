@@ -20,6 +20,7 @@ import { privateRetentionCollection } from '../provenance/private-retention';
  * agent wallets share one chain per identity.
  */
 
+import { AGENT_WALLET_FIRST_RECORD_ACTION_TYPE } from '../pvt/agent-wallet-first-record';
 import crypto from 'crypto';
 import { deriveCompositionSignals } from '../pvt/actor-stats';
 import type admin from 'firebase-admin';
@@ -115,12 +116,15 @@ export interface GeneratePEParams {
   facilitatorSale?: boolean;
   /**
    * Action type recorded for PVT accrual when it must differ from the PE's
-   * own `action_type`. Example: the agent-wallet birth certificate is the PE
-   * `agent_wallet_created` but accrues under `wallet_created` so it stays
-   * subject to the per-device setup rate limit (Security Invariant #9).
-   * Defaults to `actionType` when omitted.
+   * own `action_type`. Defaults to `actionType` when omitted.
    */
   accrualActionType?: string;
+  /**
+   * `agent_wallet_created` only, and only from the registration route: this new agent wallet's
+   * first record mints (`core/pvt/agent-wallet-first-record.ts`). Decided once at creation and
+   * committed with the act's pricing inputs, so a replay prices the same answer.
+   */
+  agentWalletFirstRecord?: boolean;
   // Extended structural fields - null if not available, never required
   compute?: ComputeTelemetry | null;
   geo?: GeoProvenance | null;
@@ -497,6 +501,8 @@ export async function generatePE(
     ...(params.facilitatorSale === true && params.actionType === 'receive'
       && params.observedCanonicalEventId && params.relayObservation && witnessClass === 'chain_witnessed'
       ? { facilitatorSaleEventId: params.observedCanonicalEventId } : {}),
+    ...(params.agentWalletFirstRecord === true && params.actionType === AGENT_WALLET_FIRST_RECORD_ACTION_TYPE
+      ? { agentWalletFirstRecord: true } : {}),
     // Trusted server verifiers stamp metadata.verified only after validating
     // the canonical event. A tx hash without that verdict remains pending
     // evidence.

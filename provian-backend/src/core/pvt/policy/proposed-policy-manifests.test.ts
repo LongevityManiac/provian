@@ -482,10 +482,11 @@ describe('atomic accounting proposed action policy', () => {
     },
   );
 
-  test('agent_wallet_created remains a non-economic identity record', () => {
+  test('agent_wallet_created is the agent birth certificate at 20 PVT gross', () => {
     expect(policyFor('agent_wallet_created')).toMatchObject({
-      mint_disposition: 'record_only',
-      reason_code: 'SECURITY_POLICY_OR_IDENTITY_RECORD',
+      mint_disposition: 'eligible',
+      reason_code: 'STANDARD_WALLET_BIRTH_CERTIFICATE',
+      base_action_weight_bps: 200_000,
     });
   });
 

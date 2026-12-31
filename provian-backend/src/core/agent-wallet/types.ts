@@ -428,6 +428,8 @@ export interface WelcomeMessage {
   what_are_pes: string;
   why_governance: string;
   pvt_preview: string;
+  /** What this wallet's first record mints; absent when it mints nothing. */
+  first_record?: string;
   x402: string;
   pe_open_source: string;
   leaderboard: string;
