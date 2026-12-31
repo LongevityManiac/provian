@@ -121,6 +121,19 @@ async function resolveIssuer(db: Firestore, issuer: Receipt['issuer']): Promise<
   throw new ReceiptError(403, 'issuer_not_found');
 }
 
+/**
+ * What a client asks before it burns: would this issuer be accepted, for acts of this account, and
+ * how much is the burn? A refusal here costs nothing.
+ */
+export async function preflightReceipt(db: Firestore, body: unknown): Promise<{ ok: true; minimum_burn_atomic: string }> {
+  const { issuer, actor_id: actorId } = isRec(body) ? body : {} as Rec;
+  if (!isRec(issuer) || (issuer.kind !== 'person' && issuer.kind !== 'agent') || typeof issuer.address !== 'string'
+    || !/^0x[0-9a-f]{40}$/.test(issuer.address) || typeof actorId !== 'string' || actorId === '') throw new ReceiptError(400, 'request_malformed');
+  const account = await resolveIssuer(db, { kind: issuer.kind, address: issuer.address });
+  if (account.actorId !== actorId) throw new ReceiptError(403, 'act_of_another_account');
+  return { ok: true, minimum_burn_atomic: (await resolvePresentationFloorAtomic(db, 'pe_fact')).toString() };
+}
+
 export interface ReceiptStarted { readonly receipt_id: string; readonly status: ReceiptRow['status']; readonly upload_token: string | null }
 
 /** Start publishing, or replace the issuer's own unpublished draft of the same receipt. */
@@ -158,8 +171,14 @@ export async function startReceipt(deps: ReceiptDeps, body: unknown): Promise<Re
     throw new ReceiptError(burn.status, burn.reason === 'burn_revoked' ? 'burn_revoked' : burn.status === 409 ? 'burn_not_available' : 'burn_not_verified');
   }
   if (BigInt(burnAtomic) < await resolvePresentationFloorAtomic(db, 'pe_fact')) throw new ReceiptError(400, 'burn_below_minimum');
+  await assertBurnedExactly(db, burn.burnId, burnAtomic);
   const spent = await db.collection(BURN_CONSUMPTIONS_COLLECTION).doc(burn.burnId).get();
-  if (spent.exists) throw new ReceiptError(409, 'burn_already_used');
+  if (spent.exists) {
+    // Spent by this very receipt: it was published since the first look, and that is the answer.
+    const published = spent.data()?.ref === receipt.receipt_id ? answered(await readReceiptRow(db, receipt.receipt_id)) : null;
+    if (published !== null) return published;
+    throw new ReceiptError(409, 'burn_already_used');
+  }
 
   const now = (deps.now ?? Date.now)();
   const token = `rut_${randomBytes(32).toString('base64url')}`;
@@ -178,6 +197,12 @@ export async function startReceipt(deps: ReceiptDeps, body: unknown): Promise<Re
     txn.set(ref, row as unknown as FirebaseFirestore.DocumentData);
     return { receipt_id: receipt.receipt_id, status: 'draft', upload_token: token };
   });
+}
+
+/** Provian signs the amount, so it has to be the amount the chain shows, not the one a request names. */
+async function assertBurnedExactly(db: Firestore, burnId: string, burnAtomic: string): Promise<void> {
+  const recorded: unknown = (await db.collection(PVT_BURN_RECORDS_COLLECTION).doc(burnId).get()).data()?.amount_atomic;
+  if (recorded !== burnAtomic) throw new ReceiptError(409, 'burn_amount_mismatch');
 }
 
 async function openDraft(db: Firestore, receiptId: string, token: string, now: number): Promise<ReceiptRow> {
@@ -407,6 +432,7 @@ export async function publishReceipt(deps: ReceiptDeps, receiptId: string, token
       // The other of two requests finished first. Its evidence stands.
       if (current.status !== 'draft') return { status: current.status, live: current.chunk_set ?? '' };
       assertBurnRowUsable(burnSnap.exists ? (burnSnap.data() as Rec) : undefined, row.wallet_id, floor);
+      if (burnSnap.data()?.amount_atomic !== row.burn_atomic) throw new ReceiptError(409, 'burn_amount_mismatch');
       if (consumed.exists) throw new BurnConsumptionError(409, BURN_ALREADY_CONSUMED);
       txn.create(consumptionRef, buildBurnConsumptionMarker({
         burnId: row.burn_id, product: 'work_receipt', walletId: row.wallet_id, ref: receiptId, nowMs: now,

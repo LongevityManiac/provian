@@ -233,7 +233,7 @@ export function createEcosystemRouter(db?: Pick<Firestore, 'collection'>, option
         },
         work_receipts: {
           status: 'live',
-          endpoints: ['POST /v1/receipts', 'POST /v1/receipts/:id/acts', 'POST /v1/receipts/:id/publish', 'GET /v1/receipts/:id', 'GET /v1/receipts/:id/evidence', 'POST /v1/receipts/:id/answers', 'POST /v1/receipts/:id/answers/:answer_id/confirm'],
+          endpoints: ['POST /v1/receipts/preflight', 'POST /v1/receipts', 'POST /v1/receipts/:id/acts', 'POST /v1/receipts/:id/publish', 'GET /v1/receipts/:id', 'GET /v1/receipts/:id/evidence', 'POST /v1/receipts/:id/answers', 'POST /v1/receipts/:id/answers/:answer_id/confirm'],
           note: 'A signed account of work that names who witnessed each line. The issuer burns 5 PVT from its own wallet. Checking one is free, with no account, no wallet and no Provian server. A client approves by emailed code from any app.',
           docs: 'https://github.com/LongevityManiac/provian/blob/master/docs/WORK_RECEIPTS.md',
         },

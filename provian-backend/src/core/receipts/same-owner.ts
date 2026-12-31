@@ -58,6 +58,9 @@ export async function emailBelongsToOwner(
   }
   const setups = await db.collection(OWNER_EMAIL_HASHES_COLLECTION).where('email_sha256', '==', email.email_sha256).get();
   if (setups.docs.some((d) => owns(d.data().owner_id, d.data().owner_id))) return true;
+  // A setup email from before those were kept: its token still names the address for a while.
+  const tokens = await db.collection('setup_tokens').where('email_hash', '==', email.email_sha256).get();
+  if (tokens.docs.some((d) => owns(d.data().agent_wallet_id, d.data().user_id))) return true;
   // Invites keep the address as it was typed, so each of the owner's is read and compared lowercased.
   const invites = await Promise.all([
     ...[...wallets].map((id) => db.collection('agent_invites').where('agent_wallet_id', '==', id).get()),
