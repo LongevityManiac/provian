@@ -264,6 +264,8 @@ export async function collectPhonePes(deps: PhonePeExportDeps, window: PhonePeWi
         const start = Date.parse(`${day}T00:00:00Z`);
         return start + 86_400_000 > window.fromMs && start <= window.toMs + ARCHIVE_LAG_MS;
     };
+    /** An act recorded here near the window may be in it, however late its batch was sent. */
+    const recordedInWindow = (ms: number): boolean => window !== null && ms >= window.fromMs && ms <= window.toMs + ARCHIVE_LAG_MS;
     const progress = (p: PhonePeExportProgress): void => {
         try { deps.onProgress?.(p); } catch { /* progress never breaks the export */ }
     };
@@ -282,8 +284,8 @@ export async function collectPhonePes(deps: PhonePeExportDeps, window: PhonePeWi
         walletId = status.wallet;
     }
     const targets = new Map<string, { wallet: string; day: string; kind: 'own' | 'linked' }>();
-    const addTarget = (wallet: string, day: string, kind: 'own' | 'linked'): void => {
-        if (wallet.length === 0 || !DAY_RE.test(day) || !dayInWindow(day)) return;
+    const addTarget = (wallet: string, day: string, kind: 'own' | 'linked', wanted = dayInWindow(day)): void => {
+        if (wallet.length === 0 || !DAY_RE.test(day) || !wanted) return;
         if (window !== null && kind === 'linked' && wallet !== walletId) return;
         const key = `${wallet}/${day}`;
         if (!targets.has(key)) targets.set(key, { wallet, day, kind });
@@ -302,7 +304,7 @@ export async function collectPhonePes(deps: PhonePeExportDeps, window: PhonePeWi
         const held = new Map((await chain.allPes()).map((p) => [p.index, p]));
         const pointers = new Map((await chain.listArchived()).map((p) => [p.index, p]));
         chainRows.set(device, { held, pointers, count: (await chain.head()).count });
-        for (const p of pointers.values()) addTarget(p.archived.wallet, p.archived.day, 'own');
+        for (const p of pointers.values()) addTarget(p.archived.wallet, p.archived.day, 'own', dayInWindow(p.archived.day) || recordedInWindow(p.recorded_at_ms));
     }
     const receivedRows = await store.listReceivedRows();
     for (const r of receivedRows) if (isArchivedReceived(r)) addTarget(r.archived.wallet, r.archived.day, 'linked');

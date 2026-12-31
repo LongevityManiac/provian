@@ -31,6 +31,19 @@ describe('drafting', () => {
         expect(await rehearse(s, receipt)).toBeNull();
     });
 
+    it('RED: says so when some records, or the list of archived days, could not be read', async () => {
+        const collected = await (await person()).collect();
+        const unread = (what: string): number | undefined =>
+            draftReceipt({ collected: { ...collected, incomplete: [{ what, reason: 'x' }] }, request: WINDOW, address: ADDRESS, actorId: USER, open: null, now: NOW })
+                .left_out.find((l) => l.reason === 'unreadable')?.count;
+        // As the collector names them.
+        for (const what of ['archive: the list of your days', `archive day hw_1 2026-12-30`, `pe ${DEVICE}#1`, 'received pe_1', 'mailbox: PEs sealed to you waiting on the relay']) {
+            expect(unread(what)).toBe(1);
+        }
+        // Control: a missing private detail takes no act off the receipt.
+        expect(unread(`detail of pe ${DEVICE}#1`)).toBeUndefined();
+    });
+
     it('RED: an act of another account, or one whose batch the relay does not know, never reaches a line', async () => {
         const who = await person();
         const collected = await who.collect();

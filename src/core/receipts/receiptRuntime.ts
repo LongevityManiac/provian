@@ -22,7 +22,7 @@ import { useWalletStore } from '../../store/walletStore';
 import { translate } from '../../i18n/translate';
 import { accountIn, draftReceipt, projectsIn, ReceiptBuildError, type DraftRequest, type OpenBatches, type ReceiptState } from './receiptBuild';
 import {
-    adoptFreeBurn, publishReceipt, pvtText, readReceipt, receiptRelay, RECEIPT_MIN_BURN_ATOMIC, type BurnFunds, type PublishedReceipt, type PublishedReceiptView, type PublishStage,
+    adoptFreeBurn, openDraft as openStoredDraft, publishReceipt, pvtText, readReceipt, receiptRelay, RECEIPT_MIN_BURN_ATOMIC, type BurnFunds, type PublishedReceipt, type PublishedReceiptView, type PublishStage,
 } from './receiptPublish';
 import { receiptStore } from './receiptStore';
 
@@ -66,14 +66,20 @@ export { projectsIn };
 /** Draft a receipt and keep it on this device. Nothing is burned or published. */
 export async function makeDraft(collected: CollectedPes, request: DraftRequest): Promise<ReceiptState> {
     const address = walletAddress();
+    const store = receiptStore(); // this wallet's: a wipe meanwhile closes it
     const actorId = await RelayAPIService.getUserId() ?? accountIn(collected);
     if (actorId === null) throw new ReceiptBuildError('ACCOUNT_UNKNOWN');
     const waiting = [...collected.pes, ...collected.received]
         .flatMap((l) => (l.inclusion !== null && l.inclusion.anchor === undefined && l.inclusion.batch.actor_id === actorId ? [l.inclusion.batch.batch_hash] : []));
     const draft = draftReceipt({ collected, request, address, actorId, open: await openBatches([...new Set(waiting)]), now: Date.now() });
     if (draft.lines.length === 0) return draft; // the screen says why, and nothing is kept
-    await receiptStore().save(draft);
-    return adoptFreeBurn(draft, { store: receiptStore(), address });
+    await store.save(draft);
+    return adoptFreeBurn(draft, { store, address });
+}
+
+/** A kept draft with its burn, or with one an earlier receipt left. Null when it is not on this device. */
+export async function openDraft(receiptId: string): Promise<ReceiptState | null> {
+    return openStoredDraft(receiptId, { store: receiptStore(), address: walletAddress() });
 }
 
 /** The least one receipt burns, from the relay. Null when it could not be read: a burn never runs at a guess. */
@@ -135,11 +141,12 @@ export function publishDraft(receiptId: string, shownFloorAtomic: bigint, onStag
 
 /** Read a published receipt and its client answers, and keep the newest status here. */
 export async function refreshReceipt(receiptId: string, linkKey: string): Promise<PublishedReceiptView | null> {
+    const store = receiptStore();
     const view = await readReceipt(receiptId, linkKey, relay());
     if (view === null) return null;
-    const state = await receiptStore().load(receiptId).catch(() => null);
+    const state = await store.load(receiptId).catch(() => null);
     if (state?.published !== undefined && state.published.digest === view.digest && state.published.status !== view.status) {
-        await receiptStore().save({ ...state, published: { ...state.published, status: view.status } });
+        await store.save({ ...state, published: { ...state.published, status: view.status } });
     }
     return view;
 }

@@ -1,21 +1,11 @@
 /** Drafts at rest: sealed on this device, listed by wallet, gone after a local wipe. */
 import { describe, expect, it } from 'vitest';
 import * as SecureStore from 'expo-secure-store';
-import { addNote, draftReceipt, setNames, type ReceiptState } from '../receiptBuild';
-import { ReceiptStore, type ReceiptFiles } from '../receiptStore';
-import { NOW, person, USER, WINDOW } from './receiptTestkit';
+import { addNote, draftReceipt, setHidden, setNames, type ReceiptState } from '../receiptBuild';
+import { ReceiptStore } from '../receiptStore';
+import { memoryFiles, NOW, person, USER, WINDOW } from './receiptTestkit';
 
 const ADDRESS = `0x${'ab'.repeat(20)}`;
-function memory(): ReceiptFiles & { readonly held: Map<string, string> } {
-    const held = new Map<string, string>();
-    return {
-        held,
-        read: async (name) => held.get(name) ?? null,
-        write: async (name, text) => { held.set(name, text); },
-        remove: async (name) => { held.delete(name); },
-        list: async () => [...held.keys()],
-    };
-}
 async function draft(address = ADDRESS, now = NOW): Promise<ReceiptState> {
     const state = draftReceipt({ collected: await (await person()).collect(), request: WINDOW, address, actorId: USER, open: null, now });
     return addNote(setNames(state, { title: 'Winter release', client: 'Acme Ltd' }), 'Reviewed with the client');
@@ -23,7 +13,7 @@ async function draft(address = ADDRESS, now = NOW): Promise<ReceiptState> {
 
 describe('receipt drafts on this device', () => {
     it('nothing typed and no link key is readable in the stored files', async () => {
-        const files = memory();
+        const files = memoryFiles();
         const store = new ReceiptStore(files);
         const state = await draft();
         await store.save(state);
@@ -37,7 +27,7 @@ describe('receipt drafts on this device', () => {
     });
 
     it('RED: a file moved to another receipt\'s name does not open', async () => {
-        const files = memory();
+        const files = memoryFiles();
         const store = new ReceiptStore(files);
         const state = await draft();
         await store.save(state);
@@ -47,7 +37,7 @@ describe('receipt drafts on this device', () => {
     });
 
     it('lists one wallet\'s receipts, newest first, and skips one it can\'t open', async () => {
-        const files = memory();
+        const files = memoryFiles();
         const store = new ReceiptStore(files);
         const older = await draft();
         const newer = await draft(ADDRESS, NOW + 1_000);
@@ -60,16 +50,48 @@ describe('receipt drafts on this device', () => {
     });
 
     it('a local wipe removes every file and the key', async () => {
-        const files = memory();
+        const files = memoryFiles();
         const store = new ReceiptStore(files);
         const state = await draft();
         await store.save(state);
         const kept = new Map(files.held);
         await store.clear();
         expect(files.held.size).toBe(0);
-        // A copy taken before the wipe stays shut: the next key is a new one.
+        // A copy taken before the wipe stays shut: the next wallet's key is a new one.
         for (const [name, text] of kept) files.held.set(name, text);
-        await expect(store.load(state.receipt_id)).rejects.toThrow();
+        const next = new ReceiptStore(files);
+        await expect(next.load(state.receipt_id)).rejects.toThrow();
         expect(await SecureStore.getItemAsync('provian_receipt_store_key')).not.toBeNull();
+    });
+
+    it('RED: after a wipe, or while one runs, the old store writes nothing back', async () => {
+        const files = memoryFiles();
+        const store = new ReceiptStore(files);
+        const state = await draft();
+        await store.save(state);
+        const late = store.save(setNames(state, { client: 'Late Ltd' })).catch((e: Error) => e.message);
+        await store.clear();
+        await late;
+        await expect(store.save(state)).rejects.toThrow('receipt_store_closed');
+        expect([store.closed, files.held.size, await SecureStore.getItemAsync('provian_receipt_store_key')]).toEqual([true, 0, null]);
+    });
+
+    it('RED: a screen that opened the draft earlier can\'t write its burn, signature or publication away', async () => {
+        const store = new ReceiptStore(memoryFiles());
+        const early = await draft();
+        await store.save(early);
+        const facts: Partial<ReceiptState>[] = [
+            { burn: { tx_hash: '0x1', amount_atomic: '5' } }, { fixed: true }, { signed: { receipt: {} as never, burn_tx: '0x1', signature: '0x' } },
+            { published: { at_ms: NOW, status: 'confirming', digest: 'd' } },
+        ];
+        for (const fact of facts) {
+            await store.save({ ...early, ...fact }, true);
+            await expect(store.save(setHidden(early, 1, true))).rejects.toMatchObject({ code: 'DRAFT_CHANGED' });
+            expect(await store.load(early.receipt_id)).toEqual({ ...early, ...fact });
+        }
+        // Control: a write that keeps them, or means to release them, goes through.
+        await store.save({ ...early, ...facts[3], names: {} });
+        await store.save(early, true);
+        expect(await store.load(early.receipt_id)).toEqual(early);
     });
 });

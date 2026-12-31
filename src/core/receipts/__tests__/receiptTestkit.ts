@@ -10,6 +10,7 @@ import { buildPhonePeV2 } from '../../meter/phonePeBuilder';
 import { PhonePeStore, type StoredPeV2 } from '../../meter/phonePeStore';
 import { envelope } from '../../meter/__tests__/meterTestkit';
 import type { ProvenanceEnvelope } from '../../provenance/types';
+import type { ReceiptFiles } from '../receiptStore';
 
 export const USER = 'user_1';
 export const DEVICE = 'device_phone_1';
@@ -18,6 +19,18 @@ export const START = Date.parse(`${DAY}T09:00:00Z`);
 export const NOW = START + 6 * 3_600_000;
 export const REPO = 'acme/secret-client-repo';
 export const WINDOW: PhonePeWindow = { fromMs: START - 3_600_000, toMs: NOW };
+
+/** The receipt store's files, in memory. */
+export function memoryFiles(): ReceiptFiles & { readonly held: Map<string, string> } {
+    const held = new Map<string, string>();
+    return {
+        held,
+        read: async (name) => held.get(name) ?? null,
+        write: async (name, text) => { held.set(name, text); },
+        remove: async (name) => { held.delete(name); },
+        list: async () => [...held.keys()],
+    };
+}
 
 export interface BatchFixture {
     readonly device: string; readonly actor: string; readonly seq: number; readonly hash: string;

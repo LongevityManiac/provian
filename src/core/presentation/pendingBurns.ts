@@ -253,19 +253,23 @@ export async function restartPurposedBurn(address: string, purpose: string, stor
     return fresh;
 }
 
-/** Hand a kept burn from one purpose to another of the same product. */
-export async function movePurposedBurn(address: string, from: string, to: string, storage: BurnDeps['storage'] = AsyncStorage): Promise<PendingBurn | null> {
+/**
+ * Hand a kept burn from one purpose to another of the same product. Only a caller that knows no burn
+ * for `to` is under way may `replaceUnsigned`, the entry of one that was asked for and never signed.
+ */
+export async function movePurposedBurn(address: string, from: string, to: string, storage: BurnDeps['storage'] = AsyncStorage, replaceUnsigned = false): Promise<PendingBurn | null> {
     const list = await load(storage, address);
     const entry = list.find((b) => b.purpose === from);
-    if (entry === undefined || list.some((b) => b.purpose === to)) return null;
+    if (entry === undefined || list.some((b) => b.purpose === to && (b.txHash !== '' || !replaceUnsigned))) return null;
     const moved: PendingBurn = { ...entry, purpose: to };
-    await save(storage, address, list.map((b) => (b === entry ? moved : b)));
+    await save(storage, address, list.filter((b) => b.purpose !== to).map((b) => (b === entry ? moved : b)));
     return moved;
 }
 
-/** What `purpose` bought was delivered. */
+/** What `purpose` bought was delivered. Nothing is written when none is kept: after a wipe that would put the address back. */
 export async function forgetPurposedBurn(address: string, purpose: string, storage: BurnDeps['storage'] = AsyncStorage): Promise<void> {
-    await save(storage, address, (await load(storage, address)).filter((b) => b.purpose !== purpose));
+    const list = await load(storage, address);
+    if (list.some((b) => b.purpose === purpose)) await save(storage, address, list.filter((b) => b.purpose !== purpose));
 }
 
 /**

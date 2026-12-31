@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { SecondaryAction } from '../../components/ScreenActions';
 import { COLORS } from '../../constants/theme';
 import type { ReceiptState } from '../../core/receipts/receiptBuild';
-import { receiptStore } from '../../core/receipts/receiptStore';
+import { openDraft } from '../../core/receipts/receiptRuntime';
 import type { AppParamList } from '../../navigation/types';
 import PublishedReceipt from './PublishedReceipt';
 import ReceiptDraft from './ReceiptDraft';
@@ -20,7 +20,7 @@ export default function WorkReceiptScreen(): React.ReactElement {
     const [failed, setFailed] = useState(false);
     const load = useCallback(async () => {
         try {
-            setState(await receiptStore().load(receiptId) ?? 'missing');
+            setState(await openDraft(receiptId) ?? 'missing');
             setFailed(false);
         } catch {
             setFailed(true);
