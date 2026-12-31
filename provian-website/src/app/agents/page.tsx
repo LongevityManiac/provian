@@ -382,7 +382,7 @@ export default function AgentsPage() {
               Without --yes nothing is sent or burned. From the MCP server, use ask_validator.
             </p>
             <code className="mt-6 block overflow-x-auto whitespace-pre rounded-xl border border-white/10 bg-black/45 p-3.5 font-mono text-sm text-provian-blue-bright">
-              {'npx @provian/cli@1.21.0 check-validation <answer link>'}
+              {'npx @provian/cli@1.22.0 check-validation <answer link>'}
             </code>
             <p className="mt-3 text-sm leading-6 text-text-secondary">
               Anyone can check an answer against Provian’s signature and the registry, with no account.

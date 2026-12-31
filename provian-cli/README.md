@@ -19,7 +19,7 @@ The CLI is **self-describing** — run `provian --help` (or `provian <command> -
 ## Install
 
 ```bash
-npm install -g @provian/cli@1.21.0
+npm install -g @provian/cli@1.22.0
 ```
 
 **Upgrading a global npm installation?** Review the exact release and its registry integrity, then run the install command above in the same global installation. This updates the CLI only. Update the [SDK](https://github.com/LongevityManiac/provian/tree/master/provian-agent-sdk#install) or the [hosted observer](https://github.com/LongevityManiac/provian/blob/master/provian-agent-sdk/docs/SELF_UPDATE.md) separately. Keep `~/.provian` and your registration. Skip setup below.
@@ -239,6 +239,17 @@ provian check-validation <request hash or answer link>                          
 ```
 
 It burns the reputation floor (15 PVT) and costs you gas for the request. The ID must belong to your Provian wallet or a wallet you linked. The question, the answer, the date, the burn and your Standing become public for good; nothing else in your record does. If a run stops partway, run the same command again: it resumes the same request and uses the same burn. On another machine, or with another tool, add the `--burn-tx` and `--burn-amount-atomic` the first run printed.
+
+**Stop your agent at every gate.** The person an agent is linked to can halt it, and let it back in. The command prints a short text to sign with that wallet and the command to finish with. It never asks for the key.
+
+```bash
+provian halt <agent_wallet_id>     # no gate gets a new presentation; gates that follow the standing feed end its sessions within minutes
+provian lift <agent_wallet_id>     # let it back in
+```
+
+A halt acts at gates only. The agent keeps recording, earning and spending.
+
+**Check a work receipt** with `provian receipt check <evidence file>`. It needs a Base RPC (default `https://mainnet.base.org`), no account and no Provian server. The format is in [`docs/WORK_RECEIPTS.md`](../docs/WORK_RECEIPTS.md).
 
 **Read your own facts** with `provian vocabulary`. `money.repeat_payers` counts distinct independent payers who paid at least twice. It uses the same chain-witnessed receives and ownership checks as `money.independent_payers`. Both payments must fall within the selected period (lifetime, `_30d`, `_90d` or `_365d`). A third payment from the same payer adds no new payer. The count pays nothing.
 
