@@ -3,12 +3,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDecipheriv } from 'node:crypto';
 import fs from 'node:fs';
-import { nodeReceiptCrypto } from '../provian-agent-sdk/src/receipt';
-import { receiptSigningText } from '../provian-agent-sdk/src/receipt-wire';
 import { answerRequestOf, confirmAnswer, readEvidence, readReceipt, startAnswer } from '../provian-website/src/lib/receipt/api';
 import { openAnswer, openNames, readLink, sealAnswer, sealedOf } from '../provian-website/src/lib/receipt/private';
 import { browserReceiptCrypto, checkReceipt, outcomeOf, PUBLIC_BASE_RPCS } from '../provian-website/src/lib/receipt/verify';
 import { answerEntry, baseReply, evidence, ID, LINK_KEY, NAMES, pinsFor, seal } from './website-receipt.fixture.mjs';
+
+// Loaded by address, so the app's own type check does not take in the SDK.
+const sdk = (path) => import(new URL(`../provian-agent-sdk/src/${path}.ts`, import.meta.url).href);
+const { nodeReceiptCrypto } = await sdk('receipt');
+const { receiptSigningText } = await sdk('receipt-wire');
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 /** RPCs by position: a function answers as a node does, `null` does not answer. */

@@ -3,13 +3,16 @@
 import { createCipheriv, generateKeyPairSync, randomBytes, sign as signBytes } from 'node:crypto';
 import { keccak_256 } from '@noble/hashes/sha3';
 import { secp256k1 } from '@noble/curves/secp256k1';
-import { actLeafOf, batchLeafOf, merkleProofOf, merkleRootOf } from '../provian-agent-sdk/src/meter-wire';
-import { anchoredLeafOf } from '../provian-agent-sdk/src/pe-export-wire';
-import {
+
+// Loaded by address, so the app's own type check does not take in the SDK.
+const sdk = (path) => import(new URL(`../provian-agent-sdk/src/${path}.ts`, import.meta.url).href);
+const { actLeafOf, batchLeafOf, merkleProofOf, merkleRootOf } = await sdk('meter-wire');
+const { anchoredLeafOf } = await sdk('pe-export-wire');
+const {
   hideReceiptLines, receiptActsDigestOf, receiptAnswerAad, receiptDigestOf, receiptEmailCommitmentOf, receiptLinesRootOf,
   receiptRedactedDigestOf, receiptSealedDigestOf, receiptSigningText, RECEIPT_ANSWER_TYP, RECEIPT_EVIDENCE_SCHEMA, RECEIPT_ISS,
   RECEIPT_SCHEMA, RECEIPT_SPEC_URL, RECEIPT_STATEMENT_TYP,
-} from '../provian-agent-sdk/src/receipt-wire';
+} = await sdk('receipt-wire');
 
 const OWNER = '11'.repeat(32);
 const keccak = (data) => Buffer.from(keccak_256(data));
