@@ -127,6 +127,9 @@ describe('ask_validator, local', () => {
     const failed = await first.ask({ confirm: true });
     expect(failed.isError).toBe(true);
     expect((parse(failed).details as Record<string, unknown>)).toMatchObject({ burn_tx_hash: first.burnTx(), burn_amount_atomic: FLOOR });
+    expect(parse(failed).error).toMatch(/no burn_tx_hash: this server keeps the burn/);
+    const foreign = await world({ sent: true, present: () => json(500, { error: 'x' }) }).ask({ confirm: true, burn_tx_hash: TX(9), burn_amount_atomic: FLOOR });
+    expect(parse(foreign).error).toMatch(/again with this burn_tx_hash/);
     // With the handle, and just as well without it, even asked to burn another amount.
     for (const extra of [{ burn_tx_hash: first.burnTx(), burn_amount_atomic: FLOOR }, {}, { burn_amount_atomic: '16000000000000000000' }]) {
       const again = world({ nonce: -1, sent: true });

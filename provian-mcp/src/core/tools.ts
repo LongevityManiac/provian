@@ -2616,6 +2616,7 @@ const askValidator: ProvianToolDef = {
           const burnName = `burn-${requestHash}-${String(opened.attempt ?? 0)}`;
           // A burn this server signed goes back through its signer, which resends it, or replaces it only if it can never land.
           if (burn && ctx.isNamedBaseCall?.(burnName, burn.burn_tx)) burn = undefined;
+          const kept = burn === undefined;
           if (!burn) {
             // One burn per attempt, whatever happened to earlier calls: the signer returns the one it signed.
             const sending = await local({ ...burnCall, name: burnName });
@@ -2635,7 +2636,9 @@ const askValidator: ProvianToolDef = {
           else if (recordOf(recordOf(outcome?.details)?.relay)?.reason === 'tx_failed') {
             return errorResult(`the burn ${burn.burn_tx} reverted on Base, so nothing was burned; call ask_validator again in a minute`, { request_hash: requestHash });
           } else if (!await alreadyTaken()) {
-            return errorResult('The burn was sent but not presented. Do not burn again: call ask_validator again with this burn_tx_hash and burn_amount_atomic.', { ...burn, burn_tx_hash: burn.burn_tx, cause: issued.content[0].text });
+            return errorResult(kept
+              ? 'The burn was signed but not presented. Call ask_validator again with the same question and no burn_tx_hash: this server keeps the burn and uses it again.'
+              : 'The burn was sent but not presented. Do not burn again: call ask_validator again with this burn_tx_hash and burn_amount_atomic.', { ...burn, burn_tx_hash: burn.burn_tx, cause: issued.content[0].text });
           }
         } finally { VALIDATIONS_RUNNING.delete(attempt); }
       }
