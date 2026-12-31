@@ -312,7 +312,7 @@ export async function publishReceipt(receiptId: string, options: PublishReceiptO
   if (there !== null) return there;
   if (state.closed !== undefined) throw new ReceiptPublishError(`${receiptId} can't be published (${state.closed}). Draft it again`, 'DRAFT_CLOSED', receiptId, state.burn ?? null);
 
-  if (state.actor_id === NO_ACTOR) throw stop('this machine has sent Provian no work yet, so Provian cannot tell whose account it records for. The observer sends it every hour. Then draft again', 'NOTHING_SENT_YET');
+  if (state.actor_id === NO_ACTOR) throw stop('this machine has sent Provian no work yet, so Provian cannot tell whose account it records for. Drafting a receipt sends it: check the connection and draft again', 'NOTHING_SENT_YET');
   const allowed = await preflight(ask, state, sleep).catch((error: unknown) => { throw stop(`Provian could not be reached (${(error as Error).message})`, 'RELAY_UNREACHABLE'); });
   if ('refused' in allowed) {
     const { address, kind } = state.issuer;
