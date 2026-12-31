@@ -64,12 +64,12 @@ function world(over: { nonce?: number; attempt?: number; taken?: boolean; docume
     const tx = saved ?? { hash: `0x${(n += 1).toString(16).padStart(64, '0')}`, data: call.data };
     return { ...tx, resumed: saved !== undefined, broadcast: async () => { if (call.name) SIGNED.set(call.name, tx); log.push(`${saved ? 'resend' : 'send'} ${name}`); }, mined: async () => 'success' as const };
   });
-  const resendBaseCall = vi.fn(async (name: string, hash: string) => { if (SIGNED.get(name)?.hash === hash) log.push('resend burn'); });
+  const isNamedBaseCall = (name: string, hash: string) => SIGNED.get(name)?.hash === hash;
   const burnTx = () => (bodies.present?.burn as { tx_hash: string }).tx_hash;
   const ctx: ToolContext = {
     baseUrl: 'https://relay.test', fetchImpl, auth: { apiKey: 'pvn_live_' + 'a'.repeat(32), apiSecret: 'pvns_' + 'b'.repeat(64) }, mode: 'local', fetchRequesterKeys: async () => KEYS,
     withLocalSovereignIdentity: ((fn: (id: unknown) => unknown) => fn({ address: ME, walletId: 'wallet_aw_me', pubkey: 'ab'.repeat(64), signEip191: () => '', signPop: () => 'deadbeef' })) as ToolContext['withLocalSovereignIdentity'],
-    hasDeviceStatementSource: () => false, signBaseCall, resendBaseCall, sleep: async () => undefined, ...over.ctx,
+    hasDeviceStatementSource: () => false, signBaseCall, isNamedBaseCall, sleep: async () => undefined, ...over.ctx,
   };
   return { ctx, log, bodies, signBaseCall, hash, burnTx, ask: (extra: Record<string, unknown> = {}) => callProvianTool('ask_validator', { ...ARGS, ...extra }, ctx) };
 }
@@ -135,6 +135,12 @@ describe('ask_validator, local', () => {
       expect(again.log).toContain('resend burn'); // in case Base never took it
       expect(again.bodies.present).toMatchObject({ burn: { tx_hash: first.burnTx(), amount_atomic: FLOOR } });
     }
+  });
+
+  it('a burn sent by another tool is presented as it is, and never signed again', async () => {
+    const w = world({ sent: true });
+    expect(parse(await w.ask({ confirm: true, burn_tx_hash: TX(9), burn_amount_atomic: FLOOR }))).toMatchObject({ status: 'answered', burn_tx: TX(9) });
+    expect(w.signBaseCall).not.toHaveBeenCalled();
   });
 
   it('a presentation the relay issued but never got back to us is found, not repeated', async () => {

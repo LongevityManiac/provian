@@ -183,10 +183,11 @@ describe('after the burn', () => {
     expect(ids(w).map((id) => id.slice(-3))).toEqual(['0-0', '0-0']);
   });
 
-  it('a burn signed under a later name is used before one that was only reserved', async () => {
-    const w = world({ signed: (id) => id.endsWith('-0-1') });
+  it('the last burn signed is used, before any name that failed or was only reserved', async () => {
+    // 0-0 lost its nonce, 0-1 was reserved and never signed, 0-2 is the burn.
+    const w = world({ signed: (id) => /-0-[02]$/.test(id) });
     await w.run();
-    expect(ids(w).map((id) => id.slice(-3))).toEqual(['0-1']);
+    expect(ids(w).map((id) => id.slice(-3))).toEqual(['0-2']);
   });
 
   it('a reverted registry request is sent again under a new name', async () => {

@@ -2614,8 +2614,8 @@ const askValidator: ProvianToolDef = {
           }
           let prepared: Record<string, unknown> = {};
           const burnName = `burn-${requestHash}-${String(opened.attempt ?? 0)}`;
-          // A burn named by its hash may be one this server signed that Base never took.
-          if (burn) await ctx.resendBaseCall?.(burnName, burn.burn_tx).catch(() => undefined);
+          // A burn this server signed goes back through its signer, which resends it, or replaces it only if it can never land.
+          if (burn && ctx.isNamedBaseCall?.(burnName, burn.burn_tx)) burn = undefined;
           if (!burn) {
             // One burn per attempt, whatever happened to earlier calls: the signer returns the one it signed.
             const sending = await local({ ...burnCall, name: burnName });

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { baseCallSigner, resendNamedCall } from './chain-sender';
+import { baseCallSigner, isNamedCall } from './chain-sender';
 import { burnCallData, VALIDATION_REGISTRY } from './core/erc8004-validation';
 
 const KEY = `0x${'1'.repeat(64)}`;
@@ -106,17 +106,14 @@ describe('a named call is signed once', () => {
     }
   });
 
-  it('a call Base never took can be sent again by its hash alone, and nothing else can', async () => {
-    const first = rig({ ...unmined, eth_sendRawTransaction: new Error('rate limited'), eth_getTransactionByHash: new Error('down') });
-    const held = await first.sign(NAMED);
+  it('a saved call is known by its name and hash together', async () => {
+    const r = rig(unmined);
+    const held = await r.sign(NAMED);
+    expect(isNamedCall(NAMED.name, held.hash, r.directory)).toBe(false);
     await held.broadcast();
-    const later = rig();
-    const again = (name: string, hash: string) => resendNamedCall(name, hash, { rpcs: [later.rpc], directory: first.directory });
-    await again('burn-other-0', held.hash);
-    await again(NAMED.name, `0x${'1'.repeat(64)}`);
-    expect(later.sent).toEqual([]);
-    await again(NAMED.name, held.hash);
-    expect(later.sent).toEqual([first.sent[0]]);
+    expect(isNamedCall(NAMED.name, held.hash, r.directory)).toBe(true);
+    expect(isNamedCall('burn-other-0', held.hash, r.directory)).toBe(false);
+    expect(isNamedCall(NAMED.name, `0x${'1'.repeat(64)}`, r.directory)).toBe(false);
   });
 
   it('a step that could not be written is not sent, and leaves nothing behind to trip on', async () => {

@@ -121,12 +121,12 @@ const STEP_NAMES = 5;
 
 /**
  * One step's transaction. It is signed again, under the next name, only when the last one never
- * happened. One already signed under any of the names comes first: a name that was only reserved
- * must never be signed beside it.
+ * happened. The last name signed comes first: every earlier one never happened, or was only
+ * reserved and must never be signed beside it.
  */
 async function sendOnce<T>(name: string, wasSigned: (operationId: string) => Promise<boolean>, send: (operationId: string) => Promise<T>): Promise<T> {
-  let i = 0;
-  for (let n = 0; n < STEP_NAMES; n++) if (await wasSigned(`${name}-${n}`)) { i = n; break; }
+  let i = STEP_NAMES - 1;
+  while (i > 0 && !await wasSigned(`${name}-${i}`)) i--;
   for (; ; i++) {
     try { return await send(`${name}-${i}`).catch((error: unknown) => {
       // Another run may have signed this step meanwhile. Asking once more finds what it signed.

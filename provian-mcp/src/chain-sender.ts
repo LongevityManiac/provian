@@ -114,11 +114,9 @@ async function neverHappened(tx: Transaction, rpcs: readonly PointerRpc[]): Prom
   return verdicts.every(Boolean);
 }
 
-/** Send the named call's saved bytes again, if this is the transaction they hold. Needs no key. */
-export async function resendNamedCall(name: string, hash: string, deps: ChainSenderDeps = {}): Promise<void> {
-  const saved = readSaved(join(deps.directory ?? callDirectory(), `${name}.tx`));
-  if (saved?.hash?.toLowerCase() !== hash.toLowerCase()) return;
-  await Promise.allSettled((deps.rpcs ?? protocolChainNetwork().rpcs).map((r) => r.request('eth_sendRawTransaction', [saved.serialized])));
+/** Is this transaction the one saved here under this name? Then the signer can resume it, or replace it if it is dead. */
+export function isNamedCall(name: string, hash: string, directory: string = callDirectory()): boolean {
+  return readSaved(join(directory, `${name}.tx`))?.hash?.toLowerCase() === hash.toLowerCase();
 }
 
 function callHandle(tx: Transaction, resumed: boolean, rpcs: readonly PointerRpc[], sleep: (ms: number) => Promise<void>, beforeSend: () => void) {
