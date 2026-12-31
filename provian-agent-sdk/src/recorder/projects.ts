@@ -7,7 +7,8 @@
  * that a project's name goes to the apps the person gave that project to.
  *
  * A folder covers everything below it. When it is in a git repository it also covers the same place in
- * every worktree of that repository, wherever the worktree sits. The most specific folder wins. Work is
+ * every other worktree of that repository, wherever the worktree sits, unless that worktree has a project
+ * of its own. The most specific folder wins. Work is
  * stamped with its project when it is recorded, so moving a folder later never moves its history.
  */
 import { randomBytes } from 'crypto';
@@ -20,6 +21,8 @@ const MAX_NAME = 120;
 
 /** Where a folder sits in a git repository: the directory all its worktrees share, and the path inside. */
 export interface RepoPlace { readonly common: string; readonly rel: string }
+/** A folder's place, and the top of the worktree it is in. */
+interface FoundPlace extends RepoPlace { readonly top: string }
 
 type ProjectLine =
   | { op: 'project'; at: number; ref: string; name: string }
@@ -48,7 +51,7 @@ function within(child: string, parent: string): boolean {
 }
 
 /** Read from the files alone: git is never started. A worktree's `.git` is a file naming its git directory. */
-export function repoPlaceOf(folder: string): RepoPlace | null {
+export function repoPlaceOf(folder: string): FoundPlace | null {
   let top = folder;
   for (;;) {
     const dotGit = path.join(top, '.git');
@@ -64,7 +67,7 @@ export function repoPlaceOf(folder: string): RepoPlace | null {
           try { gitDir = path.resolve(gitDir, fs.readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim()); } catch { /* a submodule: its own git directory */ }
         }
       } catch { return null; }
-      return { common: realOr(gitDir), rel: path.relative(top, folder) };
+      return { common: realOr(gitDir), rel: path.relative(top, folder), top };
     }
     const up = path.dirname(top);
     if (up === top) return null;
@@ -188,9 +191,17 @@ export class ProjectStore {
     const real = realOr(folder);
     const repo = repoPlaceOf(real);
     const longest = <T>(list: readonly T[], len: (f: T) => number): T | undefined => [...list].sort((a, b) => len(b) - len(a))[0];
-    // The same repository is a closer match than a folder that merely contains this one.
-    const inRepo = repo && longest(this.folders.filter((f) => f.repo?.common === repo.common && within(repo.rel, f.repo.rel)), (f) => f.repo!.rel.length);
-    return (inRepo || longest(this.folders.filter((f) => within(real, f.path)), (f) => f.path.length))?.ref ?? null;
+    const containing = longest(this.folders.filter((f) => within(real, f.path)), (f) => f.path.length);
+    if (!repo || (containing && within(containing.path, repo.top))) return containing?.ref ?? null;
+    // Nothing here was given a project itself. The same place in another worktree is a closer match than a
+    // folder that merely contains this one: the repository's main folder first. Between other worktrees
+    // that belong to different projects there is no telling, so none is picked.
+    const same = this.folders.filter((f) => f.repo?.common === repo.common && within(repo.rel, f.repo.rel));
+    const depth = Math.max(...same.map((f) => f.repo!.rel.length));
+    const closest = same.filter((f) => f.repo!.rel.length === depth);
+    const main = closest.find((f) => f.path === path.join(path.dirname(repo.common), f.repo!.rel));
+    const one = main ?? (new Set(closest.map((f) => f.ref)).size === 1 ? closest[0] : undefined);
+    return (one ?? containing)?.ref ?? null;
   }
 }
 

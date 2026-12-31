@@ -8,6 +8,7 @@ import { RecorderConnections, type ConnectionView, type RecorderNet } from './co
 import { dayStartMs, recorderConfigured, recorderDir, utcDay } from './home';
 import { proofSince } from './proof';
 import { type Project } from './projects';
+import { uncountedPrograms, type UncountedProgram } from './session-reader';
 
 export interface RecorderOptions {
   /** Where the recorder keeps its files (default `~/.provian/recorder`). */
@@ -79,6 +80,8 @@ export interface RecorderStatus {
   readonly projects: readonly Project[];
   /** Today's figures (UTC) for everything here, projects or not. */
   readonly today: RecorderMeasures;
+  /** Programs at work here whose sessions are not in any figure: no session file the recorder can read was found for them. Their commits are. */
+  readonly sessions_not_counted: readonly UncountedProgram[];
 }
 
 export function recorderStatus(opts: RecorderOptions = {}): RecorderStatus {
@@ -87,6 +90,7 @@ export function recorderStatus(opts: RecorderOptions = {}): RecorderStatus {
   return {
     set_up: recorderConfigured(dir), proof_since_ms: proofSince(dir), apps: c.list(), projects: c.projects.list(),
     today: recorderMeasures({ fromMs: dayStartMs(utcDay(now)), toMs: now }, opts),
+    sessions_not_counted: uncountedPrograms(dir),
   };
 }
 

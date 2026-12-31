@@ -236,11 +236,14 @@ export function createApp({ origin, name = 'Recorder app', store, mailer, now = 
 
   const api = { '/recorder/connect': connect, '/recorder/reports': reports, '/recorder/actions': actions }
 
-  return async function handle(req, res) {
+  async function handle(req, res) {
     const json = (status, value) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); res.end(JSON.stringify(value)) }
-    const url = new URL(req.url, origin)
-    const forRecorder = Object.hasOwn(api, url.pathname)
+    let forRecorder = false
     try {
+      // `//` and the like are not addresses.
+      if (!URL.canParse(req.url, origin)) throw new Answer(400, 'not_an_address')
+      const url = new URL(req.url, origin)
+      forRecorder = Object.hasOwn(api, url.pathname)
       if (req.method === 'GET' && url.pathname === '/.well-known/provian-recorder') {
         return json(200, { v: 1, name, connect_url: `${site.origin}/recorder/connect`, reports_url: `${site.origin}/recorder/reports`, actions_url: `${site.origin}/recorder/actions` })
       }
@@ -267,6 +270,9 @@ export function createApp({ origin, name = 'Recorder app', store, mailer, now = 
       res.end(messagePage(name, status === 429 ? 'Too many tries. Wait an hour and try again.' : status === 404 ? 'There is nothing here.' : 'That did not work. Go back and try again.'))
     }
   }
+
+  // No request may end the process, not even one whose answer can't be written.
+  return (req, res) => handle(req, res).catch((err) => { console.error(err); res.destroy() })
 }
 
 async function main(env = process.env) {
