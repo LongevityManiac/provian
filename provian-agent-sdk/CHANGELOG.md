@@ -2,7 +2,9 @@
 
 Make a work receipt from your own PEs. `receipt-draft` previews it in plain words: what each line says, who saw it, and what is left out and why. `receipt-publish --yes` burns 5 PVT once, signs it and prints the link for a client. If publishing stops at any point, running it again continues with the same burn. Titles, client names and notes are encrypted on the machine before anything is sent. `receipt-show` reads a published receipt with its answers, and `receipt-evidence` downloads its evidence and checks it. The functions are `draftReceipt`, `hideLines`, `receiptPreview`, `publishReceipt`, `getReceipt` and `downloadEvidence`.
 
-`npx @provian/agent-sdk <command>` now runs every command the installed program has.
+Before the burn, `receipt-publish` checks that Provian accepts the wallet and still holds the proof of the work.
+
+`npx @provian/agent-sdk <command>` now runs every command the installed program has. `--args=-` reads a command's arguments from stdin as a JSON list, which keeps them out of the process list.
 
 The recorder. `provian recorder` keeps a record of a person's work with AI tools on their own computer and sends the figures to the apps they connect: active time, sessions, tools and models, tokens, commits, files and lines changed, and how much they directed. It needs no wallet and no Provian account, and one line from the app installs and connects it. Prompts, code, commands, file names and conversations never leave the computer, and Provian's relay is not involved. A company's console can be shown each action's type, tool, time and result, only when the person turns it on. Turning on proof is a separate step, and earlier work stays recorded, not proven. Any app can receive reports: see `docs/RECORDER.md` and `examples/recorder-app`.
 

@@ -27,21 +27,25 @@ export function hostedProvianPrefix(plat: NodeJS.Platform = process.platform): s
   return plat === 'win32' ? '& "$HOME\\.provian\\bin\\provian.cmd"' : '"$HOME/.provian/bin/provian"';
 }
 
-/** One argument as a shell reads it back unchanged. */
-function quoted(arg: string, plat: NodeJS.Platform = process.platform): string {
-  if (/^[A-Za-z0-9_./:=@,-]+$/.test(arg)) return arg;
-  return plat === 'win32' ? `'${arg.replace(/'/g, "''")}'` : `'${arg.replace(/'/g, `'\\''`)}'`;
-}
+/** Letters no shell gives a meaning to inside a word. */
+const PLAIN = /^[A-Za-z0-9_./:=@,+-]+$/;
 
-function commandsFor(args: readonly string[]): { npx: string; hosted: string; cli: string } {
-  const sub = args.map((a) => quoted(a)).join(' ');
+/**
+ * The command as text to paste. A gate chooses some of these words, and no quoting reads the same in
+ * sh, PowerShell and cmd: PowerShell also ends a quote at a curly one, and older versions drop
+ * the double quotes inside. So when any word is not plain, all of them travel as one plain word.
+ */
+function commandsFor(args: readonly string[]): Record<string, string> {
+  const [command, ...rest] = args;
+  const sub = [command, ...(rest.every((a) => PLAIN.test(a)) ? rest : [`--args=${Buffer.from(JSON.stringify(rest)).toString('base64url')}`])].join(' ');
   return {
-    npx: `npx @provian/agent-sdk@1.33.0 ${sub}`, hosted: `${hostedProvianPrefix()} ${sub}`,
-    cli: `npx -y @provian/cli@1.22.0 ${sub.replace(/^receipt-/, 'receipt ')}`,
+    npx: `npx @provian/agent-sdk@1.33.0 ${sub}`, hosted: `${hostedProvianPrefix('linux')} ${sub}`, hosted_windows: `${hostedProvianPrefix('win32')} ${sub}`,
+    // The CLI's own `respond` takes the key another way.
+    ...(command === 'respond' ? {} : { cli: `npx -y @provian/cli@1.22.0 ${sub.replace(/^receipt-/, 'receipt ')}` }),
   };
 }
 
-const WHERE = 'Run one of these on the machine that holds your PEs and your key: the hosted command on a curl install, npx or cli on an npm install.';
+const WHERE = 'Run one of these on the machine that holds your PEs and your key: the hosted command on a curl install (hosted_windows on Windows), npx or cli on an npm install.';
 
 /** Run it here when this machine can, and say exactly what to run when it can't. */
 async function onThisMachine(ctx: ToolContext, args: readonly string[], ifNoAnswer: string, notes: Record<string, unknown> = {}): Promise<ToolResult> {
@@ -49,7 +53,7 @@ async function onThisMachine(ctx: ToolContext, args: readonly string[], ifNoAnsw
   if (ran?.status === 'answered') return answer(ran.result, ran.result.status === 'error' || typeof ran.result.error === 'string');
   if (ran?.status === 'no_answer') return answer({ status: 'error', error: `Provian on this machine stopped before it answered. ${ifNoAnswer}`, run: commandsFor(args) }, true);
   return answer({
-    status: 'run_this_command', done: false, run: commandsFor(args), where: WHERE,
+    status: 'run_this_command', done: false, run: commandsFor(args), arguments: args.slice(1), where: WHERE,
     why: ran === undefined ? 'This hosted server cannot reach your machine, so nothing has been done yet.'
       : ran.status === 'too_old' ? 'The Provian program on this machine is too old for this command. Nothing has been done. A curl install updates itself; `provian update` does it now.'
         : 'No Provian program is installed here with a curl install, so nothing has been done yet.',
@@ -117,6 +121,8 @@ function receiptIdOf(value: string | undefined): string {
   return id;
 }
 
+/** The recorder's own id for a project. Its name is private. */
+const PROJECT_ID = /^prj_[0-9a-f]{32}$/;
 const NAMES = ['title', 'client', 'milestone', 'notes'] as const;
 const SELECTS = ['from', 'to', 'project', 'pe_ids', 'figures', ...NAMES] as const;
 
@@ -128,14 +134,14 @@ const makeReceipt: ProvianToolDef = {
     'your own wallet, signs the receipt and returns the link to give the client. Preview first, then pass receipt_id with publish: true. ' +
     'If publishing fails, call it again: it continues with the same burn. Choose the work by dates, by project or by PE id. The title, client, milestone and ' +
     'notes are encrypted on your machine and only people with the whole link read them. The hosted server cannot reach your PEs: it returns ' +
-    'the command to run on your machine, and must not be sent those names.',
+    'the command to run on your machine, and must not be sent those names or a project\'s name.',
   inputSchema: {
     type: 'object',
     properties: {
       receipt_id: { type: 'string', description: 'A receipt you already previewed: to publish it, or to change what it hides.' },
       from: { type: 'string', description: 'First day or time, such as 2026-12-01 or 2026-12-01T09:00:00Z (UTC).' },
       to: { type: 'string', description: 'Last day or time. Default: now.' },
-      project: { type: 'string', description: 'A project of this machine\'s recorder, by name or folder.' },
+      project: { type: 'string', description: 'A project of this machine\'s recorder, by name or folder. The hosted server takes only its prj_… id, never its name.' },
       pe_ids: { type: 'array', items: { type: 'string' }, description: 'Only these PEs.' },
       figures: { type: 'boolean', description: 'Add the recorder\'s figures for these dates, such as active time and commits. A project\'s are always added.' },
       title: { type: 'string', description: 'Encrypted. Local server only.' },
@@ -151,7 +157,7 @@ const makeReceipt: ProvianToolDef = {
   },
   requiresAuth: false,
   handler: guarded(async (args, ctx) => {
-    keepPrivate(args, ctx, NAMES);
+    keepPrivate(args, ctx, typeof args.project === 'string' && PROJECT_ID.test(args.project) ? NAMES : [...NAMES, 'project']);
     const publish = yes(args, 'publish');
     const given = text(args, 'receipt_id');
     const id = given === undefined ? undefined : receiptIdOf(given);
@@ -169,7 +175,7 @@ const makeReceipt: ProvianToolDef = {
       ...list(args, 'notes').flatMap((v) => flag('note', v)),
       ...(Array.isArray(hide) ? flag('hide', hide.length > 0 ? hide.join(',') : 'none') : []), ...flag('address', text(args, 'address')), ...burn, ...signature, ...on('yes', publish),
     ], 'Call this again: it continues with the same receipt, and never burns a second time for it.', ctx.mode === 'remote' && id === undefined
-      ? { names: 'Add --title, --client, --milestone or --note to the command yourself. They are encrypted on your machine.' } : {});
+      ? { names: 'Add --title, --client, --milestone, --note or --project to the command yourself. They are encrypted on your machine.' } : {});
   }),
 };
 

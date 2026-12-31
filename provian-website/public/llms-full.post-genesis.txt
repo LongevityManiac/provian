@@ -7713,13 +7713,13 @@ Choose the work with `--from` and `--to`, with `--project <name or folder>` from
 
 The preview shows every line in plain words, who saw it, and what is left out and why. It burns and publishes nothing. The title, client, milestone, project name and notes are encrypted on your machine with a key that only the link carries. A hidden line's note is not in the encrypted part either.
 
-Publishing needs 5 PVT and a little ETH on Base in the wallet the receipt is for. Everything that can be checked is checked before the burn. If anything fails after it, run the same command again: it uses the same receipt and the same burn. When the relay can't confirm who saw an act, the act moves to the right line or is left out, the receipt is signed again for the same burn, and `changed` says what happened.
+Publishing needs 5 PVT and a little ETH on Base in the wallet the receipt is for. Everything that can be checked is checked before the burn, including that Provian accepts this wallet and still holds the proof of the work. If anything fails after it, run the same command again: it uses the same receipt and the same burn. When the relay can't confirm who saw an act, the act moves to the right line or is left out, the receipt is signed again for the same burn, and `changed` says what happened.
 
-An agent can do it in one command: the options of `draft` on `provian receipt publish … --yes`. It signs with its own key. A person's wallet key is not kept on their computer, so a person adds `--address <their wallet>` and always sees the preview first. The command then says what to burn and which text to sign, and takes both with `--burn-tx`, `--burn-amount-atomic` and `--signature`.
+An agent can do it in one command: the options of `draft` on `provian receipt publish … --yes`. It signs with its own key. A person's wallet key is not kept on their computer, so a person adds `--address <their wallet>` and always sees the preview first. The command then says what to burn and which text to sign, and takes both with `--burn-tx`, `--burn-amount-atomic` and `--signature`. A burn typed wrong can be corrected: pass the right one. If a burn could not be used, the same request burns again only with `--new`.
 
 `provian receipt show <id or link>` reads a published receipt and its answers. `provian receipt evidence <id or link> --out receipt.json` downloads its evidence file and checks it.
 
-From an MCP client, `make_receipt` previews and, with `publish: true`, publishes. `check_receipt` checks a receipt. The hosted MCP server can't reach your PEs, so it returns the command to run on your machine. Don't send it a client's name.
+From an MCP client, `make_receipt` previews and, with `publish: true`, publishes. `check_receipt` checks a receipt. The hosted MCP server can't reach your PEs, so it returns the command to run on your machine. Don't send it a client's or a project's name.
 
 In code, `draftReceipt`, `hideLines`, `receiptPreview`, `publishReceipt`, `getReceipt` and `downloadEvidence` are exported from `@provian/agent-sdk`.
 
@@ -7788,6 +7788,28 @@ Base URL `https://api.provian.ai`. These routes accept any origin and use no coo
 | `GET /v1/receipts/{id}/evidence` | Anyone | The evidence file |
 | `POST /v1/receipts/{id}/answers` | Anyone | Start an answer: `{ email, email_salt, answer, lines?, sealed, language? }`. The relay emails a six-digit code. Returns `{ answer_id, code_sent, expires_at_ms }`. |
 | `POST /v1/receipts/{id}/answers/{answer_id}/confirm` | The code | `{ code }`. Returns `{ answer_id, statement, sealed, pe_id }`. `pe_id` names the act the approval sealed, or is null. |
+
+### The order a client must follow
+
+A burn can't be undone. Do these in this order, each time you publish or try again, and stop at the first that fails:
+
+1. **Is it published already?** `GET /v1/receipts/{id}`. With this digest, show its link and stop. With another digest, an earlier version went out: if its `lines_root` is yours, follow that receipt instead of your draft. No answer is not a no.
+2. **Will Provian take it from this wallet?** `POST /v1/receipts/preflight` with the issuer and the `actor_id` in the batches. Keep `minimum_burn_atomic`.
+3. **Does Provian still hold every batch?** Ask `POST /v1/meter/batch-proofs` for each batch that has no `anchor` in your draft, and add the anchors it returns. If one is `missing`, draft the receipt again. If a batch gets no answer, ask again later.
+4. **Does it pass?** Run the published verifier over the evidence you will send, and check its size.
+5. **Is there enough?** At least `minimum_burn_atomic` in PVT, and ETH for the transaction.
+6. **Burn once.** Save the signed transaction and its hash with the draft before you send it. After a crash, send that same transaction again. Sign a second one only when the first can never land.
+7. **Sign** the receipt for that burn, then start, upload and publish.
+
+Ask an owner who burns somewhere else to burn only after steps 1 to 5.
+
+After the burn:
+
+- On `429`, `503` or no answer, send the same request again. On `410 draft_expired`, start again with the same burn.
+- On `act_witness_not_confirmed` or `hardware_report_not_confirmed`, correct the lines and sign again for the same burn.
+- On any other refusal, `burn_already_used` included, repeat step 1 before you give up on the draft. If Provian can't answer, keep the draft and its burn.
+- Repeat step 1 before you change a draft that has a burn, such as what it hides.
+- Never burn a second time for the same receipt unless the owner asks for it. A burn that is not spent can publish another receipt of the same wallet.
 
 The burn is spent only when `publish` succeeds. If a check fails first, correct the receipt, sign it again for the same burn and start over. A draft can't be published after 24 hours, and is then deleted with its parts. It answers `410 draft_expired`; start again with the same burn. The evidence file is at most 24 MB, and a new receipt must leave 2 MB of that for answers (`evidence_too_large`). Every request can be repeated safely.
 

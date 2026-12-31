@@ -205,6 +205,7 @@ export function renderActHelp(): string[] {
     lines.push('');
   }
   lines.push('`provian <command> --help` shows that command\'s usage. Base RPC: --rpc-url or PROVIAN_BASE_RPC_URL (default https://mainnet.base.org).');
+  lines.push('`provian <command> --args=-` reads a JSON list of the arguments from stdin instead, which keeps them out of the process list.');
   return lines;
 }
 
@@ -216,6 +217,30 @@ export interface ParsedActArgs {
   positionals: string[];
   flags: Record<string, string | boolean>;
   lists: Record<string, string[]>;
+}
+
+/**
+ * The arguments as given, or the list `--args` carries: `--args=-` reads a JSON list of them from
+ * stdin, so names, bodies and headers never show in the process list, and `--args=<base64url>` is
+ * the same list in one word that every shell passes on unchanged.
+ */
+export async function givenArgs(args: readonly string[], readStdin: () => Promise<string>): Promise<readonly string[]> {
+  const packed = args.find((a) => a.startsWith('--args='));
+  if (packed === undefined) return args;
+  if (args.length !== 1) throw new ActUsageError('--args carries every argument, so nothing may stand beside it');
+  const value = packed.slice('--args='.length);
+  let list: unknown = null;
+  try {
+    list = JSON.parse(value === '-' ? await readStdin() : Buffer.from(value, 'base64url').toString('utf8'));
+  } catch { /* refused below */ }
+  if (!Array.isArray(list) || !list.every((a): a is string => typeof a === 'string')) throw new ActUsageError('--args must be a JSON list of texts');
+  return list;
+}
+
+async function readAllStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk as Uint8Array));
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 /** `--k v`, `--k=v`, bare `--k` (boolean). Repeated flags collect in `lists`. */
@@ -431,6 +456,8 @@ export interface ActDeps {
   receiptMachine?(): Promise<ReceiptMachine>;
   /** The transport receipts are published and read over (default: the guarded fetch). */
   receiptFetch?: typeof fetch;
+  /** Everything on stdin, for `--args=-`. */
+  readStdin?(): Promise<string>;
   /** How a receipt command is written in the text it prints (default: this install's own command). */
   receiptCommand?: (sub: string) => string;
   sleep?: (ms: number) => Promise<void>;
@@ -1398,7 +1425,7 @@ export async function runActVerbCli(verb: string, args: readonly string[], deps:
   let result: ActResult;
   let code = 0;
   try {
-    result = await runActVerb(verb, args, wrapped);
+    result = await runActVerb(verb, await givenArgs(args, deps.readStdin ?? readAllStdin), wrapped);
     if (result && result.status === 'error') code = 1;
     else if (result && result.status === 'incomplete') code = 3;
     else if ((verb === 'receipt-check' || verb === 'receipt-evidence') && result && result.status === 'unavailable') code = 4;

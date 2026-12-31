@@ -18,10 +18,13 @@ export const spawnSync = ((file: string, a?: ArgsOrOpts<cp.SpawnSyncOptions>, b?
 }) as typeof cp.spawnSync;
 
 /** Run a program without a shell and return what it printed, whatever its exit code. Null when it could not start or was stopped. */
-export function runQuiet(file: string, args: readonly string[], options: { readonly env: NodeJS.ProcessEnv; readonly timeoutMs: number }): Promise<string | null> {
+export function runQuiet(file: string, args: readonly string[], options: { readonly env: NodeJS.ProcessEnv; readonly timeoutMs: number; readonly input?: string }): Promise<string | null> {
   return new Promise((resolve) => {
-    cp.execFile(file, [...args], { env: options.env, timeout: options.timeoutMs, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8', ...HIDE }, (error, stdout) => {
+    const child = cp.execFile(file, [...args], { env: options.env, timeout: options.timeoutMs, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8', ...HIDE }, (error, stdout) => {
       resolve(error !== null && typeof error.code !== 'number' ? null : stdout);
     });
+    // A program that ends without reading its input is not an error here.
+    child.stdin?.on('error', () => undefined);
+    child.stdin?.end(options.input ?? '');
   });
 }
