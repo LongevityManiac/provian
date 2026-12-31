@@ -29,6 +29,12 @@ describe('make_receipt', () => {
     expect(runProvian.mock.calls[1][0]).toEqual(['receipt-publish', ID, '--hide=none', '--yes=true']);
   });
 
+  it("carries a person's address, burn and signature", async () => {
+    const { ctx, runProvian } = machine();
+    await callProvianTool('make_receipt', { receipt_id: ID, publish: true, address: `0x${'11'.repeat(20)}`, burn_tx: TX, burn_amount_atomic: '5', signature: '0xab' }, ctx);
+    expect(runProvian.mock.calls[0][0]).toEqual(['receipt-publish', ID, `--address=0x${'11'.repeat(20)}`, `--burn-tx=${TX}`, '--burn-amount-atomic=5', '--signature=0xab', '--yes=true']);
+  });
+
   it('RED: a preview never carries the word that burns', async () => {
     const { ctx, runProvian } = machine();
     for (const args of [{ from: '2026-12-01' }, { from: '2026-12-01', publish: false }, { receipt_id: ID }]) await callProvianTool('make_receipt', args, ctx);

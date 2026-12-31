@@ -144,6 +144,8 @@ const makeReceipt: ProvianToolDef = {
       notes: { type: 'array', items: { type: 'string' }, description: 'Your own words, one line each. Encrypted. Local server only.' },
       hide: { type: 'array', items: { type: 'integer', minimum: 1 }, description: 'Line numbers to hide. The receipt says how many are hidden. An empty list hides none.' },
       publish: { type: 'boolean', description: 'true burns 5 PVT and publishes.' },
+      address: { type: 'string', description: 'On a person\'s own computer: their Provian wallet. Their key is not kept there, so the answer says what they burn and sign themselves.' },
+      signature: { type: 'string', description: 'With publish: the owner\'s signature over the text an earlier call returned.' },
       ...BURN_PROPERTIES,
     },
   },
@@ -157,14 +159,15 @@ const makeReceipt: ProvianToolDef = {
     const hide = args.hide;
     if (hide !== undefined && !(Array.isArray(hide) && hide.every((n) => Number.isSafeInteger(n) && n > 0))) throw new BadArgument('hide must be a list of line numbers');
     const burn = burnFlags(args);
-    if (burn.length > 0 && !publish) throw new BadArgument('burn_tx is used when publishing: add publish: true');
+    const signature = flag('signature', text(args, 'signature'));
+    if ((burn.length > 0 || signature.length > 0) && !publish) throw new BadArgument('burn_tx and signature are used when publishing: add publish: true');
     return onThisMachine(ctx, [
       publish ? 'receipt-publish' : 'receipt-draft', ...(id === undefined ? [] : [id]),
       ...flag('from', text(args, 'from')), ...flag('to', text(args, 'to')), ...flag('project', text(args, 'project')),
       ...list(args, 'pe_ids').flatMap((v) => flag('pe', v)), ...on('figures', yes(args, 'figures')),
       ...flag('title', text(args, 'title')), ...flag('client', text(args, 'client')), ...flag('milestone', text(args, 'milestone')),
       ...list(args, 'notes').flatMap((v) => flag('note', v)),
-      ...(Array.isArray(hide) ? flag('hide', hide.length > 0 ? hide.join(',') : 'none') : []), ...burn, ...on('yes', publish),
+      ...(Array.isArray(hide) ? flag('hide', hide.length > 0 ? hide.join(',') : 'none') : []), ...flag('address', text(args, 'address')), ...burn, ...signature, ...on('yes', publish),
     ], 'Call this again: it continues with the same receipt, and never burns a second time for it.', ctx.mode === 'remote' && id === undefined
       ? { names: 'Add --title, --client, --milestone or --note to the command yourself. They are encrypted on your machine.' } : {});
   }),
