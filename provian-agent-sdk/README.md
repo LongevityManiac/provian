@@ -1125,6 +1125,25 @@ On an installed agent these are the verbs `ask-validator` and `check-validation`
 ~/.provian/bin/provian check-validation <request hash or answer link>
 ```
 
+### Make a work receipt
+
+A work receipt proves to a client what work was done and who saw it. `draftReceipt` builds one from
+this machine's own PEs and `publishReceipt` burns 5 PVT once, signs, uploads and publishes it. It keeps
+its place on disk, so calling it again after any failure continues with the same burn.
+
+```bash
+npx @provian/agent-sdk@1.32.0 receipt-draft --from 2026-12-01 --client "Northwind"   # preview; burns nothing
+npx @provian/agent-sdk@1.32.0 receipt-draft <receipt_id> --hide 2,5                  # leave lines out
+npx @provian/agent-sdk@1.32.0 receipt-publish <receipt_id> --yes                     # burn, publish, print the link
+npx @provian/agent-sdk@1.32.0 receipt-show <receipt_id or link>                      # read one and its answers
+npx @provian/agent-sdk@1.32.0 receipt-evidence <receipt_id or link> --out r.json     # download the evidence and check it
+```
+
+Names and notes are encrypted before anything is sent. The drafts, with the link's key, stay in
+`~/.provian/receipts/`, readable only by you. `getReceipt(id)` and `downloadEvidence(id, file)` read a
+published one. The format, the checks and the relay's routes are in
+[Work receipts](https://provian.ai/docs-md/work-receipts.md).
+
 ### Device-bound and request-bound presentations
 
 **Device statement.** When the agent runs on a registered device of its own wallet

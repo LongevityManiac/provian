@@ -1,0 +1,48 @@
+/** `provian receipt …`, `publish-directory`, `signed-fetch`: the SDK's commands, spelled this CLI's way. */
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ActDeps } from '@provian/agent-sdk';
+import { cliReceiptCommand, cmdReceiptAct, runSdkCommand } from './act-commands';
+import { run } from './commands';
+
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-receipt-'));
+afterAll(() => fs.rmSync(home, { recursive: true, force: true }));
+const ID = `rcp_${'0a'.repeat(16)}`;
+const quiet: Partial<ActDeps> = { home, mailNotice: () => null, actionNotice: () => null };
+
+describe('receipt commands', () => {
+  const receiptFetch = vi.fn(async (_url: string) => new Response('{"error":"receipt_not_found"}', { status: 404 }));
+  const deps: Partial<ActDeps> = { ...quiet, env: { PROVIAN_RELAY_URL: 'https://relay.test' }, receiptFetch: receiptFetch as unknown as typeof fetch };
+  beforeEach(() => receiptFetch.mockClear());
+
+  it('runs the SDK command of the same name with every argument', async () => {
+    expect(await cmdReceiptAct(['show', ID], deps)).toMatchObject({ status: 'error' });
+    expect(receiptFetch.mock.calls[0][0]).toBe(`https://relay.test/v1/receipts/${ID}`);
+  });
+
+  it('keeps repeated flags, and a flag before the command', async () => {
+    const receiptMachine = async (): Promise<never> => { throw new Error('reached the machine'); };
+    expect(await cmdReceiptAct(['--yes', 'publish', ID], { ...deps, receiptMachine })).toMatchObject({ error: 'reached the machine' });
+  });
+
+  it('spells the next step as this CLI does', async () => {
+    expect(cliReceiptCommand(`receipt-publish ${ID} --yes`)).toBe(`provian receipt publish ${ID} --yes`);
+    expect((await cmdReceiptAct(['show'], deps))?.error).toMatch(/^Usage: provian receipt show /);
+  });
+
+  it('RED: leaves every other receipt command to its own handler', async () => {
+    for (const args of [['check', 'file.json'], [], ['--from', '2026-10-01']]) expect(await cmdReceiptAct(args, deps)).toBeNull();
+    expect(receiptFetch).not.toHaveBeenCalled();
+    expect(await run(['node', 'provian', 'receipt', 'nonsense'])).toMatchObject({ status: 'error', error: expect.stringContaining('Usage: provian receipt') });
+  });
+});
+
+describe('signed requests', () => {
+  it('hands publish-directory and signed-fetch to the SDK, whose own checks answer', async () => {
+    const loadAgent = (): never => { throw new Error('no wallet here'); };
+    expect(await runSdkCommand('publish-directory', ['--remove', 'yes please'], { ...quiet, loadAgent })).toMatchObject({ status: 'error' });
+    expect(await runSdkCommand('signed-fetch', ['http://plain.example'], { ...quiet, loadAgent })).toMatchObject({ status: 'error' });
+  });
+});

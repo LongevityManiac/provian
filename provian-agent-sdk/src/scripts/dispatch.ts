@@ -12,8 +12,10 @@
  * This dispatcher makes the documented form real: it maps the first argument
  * onto the package's OWN bin map (read from package.json at runtime, so new
  * bins are dispatchable with zero changes here) and execs the target script
- * with the remaining args, propagating the exit code.
+ * with the remaining args, propagating the exit code. An act verb with no bin of
+ * its own (`receipt-publish`, `signed-fetch`, …) runs through `act.js`.
  */
+import { resolveActVerb } from '../act-verbs';
 import { cliCommand } from '../cli-command';
 import { spawn } from '../quiet-child';
 import * as fs from 'fs';
@@ -97,6 +99,9 @@ export function resolveDispatch(
     return { kind: 'exit', exitCode: 0, message: manifest.version ?? 'unknown' };
   }
   const rel = bins[command];
+  if (!rel && resolveActVerb(['', '', command]) !== null) {
+    return { kind: 'run', command, scriptPath: path.resolve(packageRoot, 'dist/scripts/act.js'), args: [command, ...rest] };
+  }
   if (!rel) {
     return {
       kind: 'exit',

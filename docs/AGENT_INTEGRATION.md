@@ -473,7 +473,13 @@ provian respond --challenge-json @challenge.json --rpc-url <Base RPC> # presente
 provian verify --token <token> --challenge-json @challenge.json      # requester: verify, accept once
 provian ask-validator --agent-id <ID> --question 'work.witnessed>=10000' --rpc-url <Base RPC> --yes   # ERC-8004: one public answer from Provian
 provian check-validation <request hash or answer link>               # anyone: check that answer, free
+provian publish-directory                                            # once: any site can check your signed requests
+provian signed-fetch https://gate.example.com/resource --yes         # signed request; answers the gate's challenge in the same step
+provian receipt draft --from 2026-12-01                              # preview a work receipt for a client (burns nothing)
+provian receipt publish <receipt_id> --yes                           # burn 5 PVT once, publish, print the link
 ```
+
+MCP clients have the same steps as `answer_gate`, `signed_request`, `publish_request_directory`, `make_receipt` and `check_receipt`. The local server runs them through the Provian program installed on the machine. The hosted server returns the command to run there. [Work receipts](./WORK_RECEIPTS.md) covers receipts in full.
 
 **A gate outside Provian** — a payment rail, a code forge, a controller deciding what to do with an
 incoming envelope — starts from the reference gate, [`provian-reference-gate`](https://github.com/LongevityManiac/provian-reference-gate) (MIT): a

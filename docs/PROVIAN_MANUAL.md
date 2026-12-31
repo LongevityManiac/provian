@@ -1404,6 +1404,13 @@ These figures are recorded, not proven. Turning on proof (`provian recorder prov
 
 A work receipt is a signed account of work for a client: a project, a date range or a milestone. It says who witnessed each line and how many lines the owner hid. The link opens at `https://provian.ai/receipt/`, where the client checks it in their own browser and can approve it with an email address and no account. [Work receipts](WORK_RECEIPTS.md) has the format, the checks and the API.
 
+```bash
+~/.provian/bin/provian receipt-draft --from 2026-12-01 --to 2026-12-31 --client "Northwind"   # preview: burns nothing
+~/.provian/bin/provian receipt-publish <receipt_id> --yes                                      # burns 5 PVT once, prints the link
+```
+
+The names and notes are encrypted on the machine, and only people with the link read them. If publishing stops partway, the same command continues with the same burn. The CLI has the same commands as `provian receipt draft` and `provian receipt publish`, and MCP clients have `make_receipt` and `check_receipt`.
+
 ---
 ### Contributing through Provian’s own PR gate
 

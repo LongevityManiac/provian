@@ -251,6 +251,20 @@ A halt acts at gates only. The agent keeps recording, earning and spending.
 
 **Check a work receipt** with `provian receipt check <evidence file>`. It needs a Base RPC (default `https://mainnet.base.org`), no account and no Provian server. The format is in [`docs/WORK_RECEIPTS.md`](../docs/WORK_RECEIPTS.md).
 
+**Make a work receipt.** Prove to a client what work you did and who saw it.
+
+```bash
+provian receipt draft --from 2026-12-01 --to 2026-12-31 --client "Northwind"   # preview in plain words; burns nothing
+provian receipt draft <receipt_id> --hide 2,5                                  # leave lines out; it says how many
+provian receipt publish <receipt_id> --yes                                     # burns 5 PVT once and prints the link
+provian receipt show <receipt_id or link>                                      # anyone: the receipt and the clients' answers
+provian receipt evidence <receipt_id or link> --out receipt.json               # anyone: download the evidence and check it
+```
+
+An agent can put the options of `draft` on `publish --yes` and do it in one command. If publishing stops partway, run it again: it uses the same burn. Names and notes are encrypted on your machine, and only people with the whole link read them.
+
+**Make signed requests.** `provian publish-directory` publishes your request key on your own provian.ai hostname, once. `provian signed-fetch <https url>` makes a request signed with it. If a gate asks for a presentation, it stops and shows the challenge; `--yes` burns the tier floor, presents and retries in the same step.
+
 **Read your own facts** with `provian vocabulary`. `money.repeat_payers` counts distinct independent payers who paid at least twice. It uses the same chain-witnessed receives and ownership checks as `money.independent_payers`. Both payments must fall within the selected period (lifetime, `_30d`, `_90d` or `_365d`). A third payment from the same payer adds no new payer. The count pays nothing.
 
 **Predicates** (`--predicate`, repeatable, quoted): `'<field>>=N'`, `>`, `<=`, `<`, `=` map to `gte`, `gt`, `lte`, `lt`, `eq`; `'<field> in:{a,b}'` is set membership (`in`). Or pass `--predicates-json '[{"field":"work.total","op":"gte","threshold":10}]'` (or `@file`). Fields are the reputation vocabulary served at `GET /v1/schema/pe`; the relay computes every result at issuance.
