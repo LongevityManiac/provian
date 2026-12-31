@@ -71,6 +71,7 @@
 import { createHash } from 'crypto';
 import { currentProtocolDeployment, protocolChainNetwork } from './protocol-runtime';
 import { formatUnits } from 'ethers';
+import { guardedFetch } from './guarded-fetch';
 import { listTheftTransfers, THEFT_TRANSFER_DEFAULTS } from './recourse-theft-transfers';
 import type { ProtocolDeployment } from './protocol-pointer';
 import { signPoPChallenge, deriveAddressFromPrivateKey } from './crypto';
@@ -94,6 +95,10 @@ import {
   parseRequestKeyJwk,
   jwkThumbprint,
 } from './presentation';
+import {
+  burnCallData, checkValidationAnswer, requestHashOf, validationRequestCall, VALIDATION_PAGE, VALIDATION_REGISTRY,
+} from './erc8004-validation';
+import { parsePredicateExpression } from './predicate-expression';
 import { normalizeDisclosureRequests, canonicalDisclosureRequest, disclosureRequestMatches } from './disclosure-request';
 import { challengeLink, parseChallengeLink, challengeReturnUrl, deliverPresentation, readDeliveredPresentation, signDomainChallengeLocal, type PresentationDelivery } from './challenge-link';
 import { CONTEST_STATEMENT_MAX_CODE_POINTS, parseContestStatement } from './gate-wire';
@@ -120,7 +125,7 @@ import type {
 } from './types';
 
 /** Version reported by both transports. Keep in sync with provian-mcp/package.json. */
-export const PROVIAN_MCP_VERSION = '2.0.3';
+export const PROVIAN_MCP_VERSION = '2.1.0';
 export const PROVIAN_MCP_SERVER_NAME = 'provian';
 
 const ELIGIBILITY_DISCLAIMER =
@@ -165,7 +170,7 @@ function publicWalletSection(value: unknown): unknown {
 
 function firstWork(ctx: ToolContext, walletId: string, address: string) {
   const device = ctx.firstWorkDevice?.(walletId, address) ?? 'review';
-  const check = 'npx @provian/agent-sdk@1.30.3 witness health';
+  const check = 'npx @provian/agent-sdk@1.31.0 witness health';
   const setup = device === 'unregistered';
   return {
     next_step: device === 'review'
@@ -174,10 +179,10 @@ function firstWork(ctx: ToolContext, walletId: string, address: string) {
         ? 'Register this computer for your saved wallet only if your agent works here, under this account. Get owner approval first. Setup installs the background observer and Git hook and configures local telemetry.'
         : 'This account has a device for this wallet. Check what the observer sees. Do not register again.',
     next_command: device === 'review' ? null : setup
-      ? 'npx @provian/agent-sdk@1.30.3 register-device --agent' : check,
+      ? 'npx @provian/agent-sdk@1.31.0 register-device --agent' : check,
     ...(device === 'review' ? {} : {
       guidance: 'https://provian.ai/agents/#local-mcp',
-      first_check: 'If the observer is stopped, run npx @provian/agent-sdk@1.30.3 observe in a separate terminal and leave it open. ' +
+      first_check: 'If the observer is stopped, run npx @provian/agent-sdk@1.31.0 observe in a separate terminal and leave it open. ' +
         'For a supported session program, run ' + check + ' before and after one ordinary tool response. Look for observed and a new or increased last_observed_ms for that same program. ' +
         'An old result or setup alone cannot confirm fresh work. Check work earnings, Genesis and settlement separately.',
     }),
@@ -707,9 +712,9 @@ const getActionTypeStatus: ProvianToolDef = {
 // permissionless refund. Court escalation stays hidden.
 //
 // The on-chain legs (fund / release / dispute) are signed by the POSTER (the
-// escrow depositor) with its OWN key. This core never signs an EVM transaction
-// (remote /mcp holds no key material; local stdio exposes only binding
-// signatures), so those tools are two-step, like record_burn: step "plan" returns
+// escrow depositor) with its OWN key. This core signs no transaction
+// for a job (remote /mcp holds no key material; local stdio signs presentation
+// bindings and ask_validator's two calls only), so those tools are two-step, like record_burn: step "plan" returns
 // the exact unsigned calls — each target checked against the pinned Base escrow +
 // token contracts below, never taken blindly from the relay — and step "record"
 // tells the relay once the calls mined. The SDK (fundCommonsJob / releaseCommonsJob
@@ -2474,6 +2479,182 @@ const present: ProvianToolDef = {
   },
 };
 
+/** One eth_call on Base. Null only when a provider says the contract itself reverted. */
+async function readBaseCall(to: string, data: string): Promise<string | null> {
+  const init = (): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(15_000),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_call', params: [{ to, data }, 'latest'] }) });
+  for (const url of ['https://mainnet.base.org', 'https://base.drpc.org']) {
+    try {
+      const body = await (await guardedFetch(url, init())).json() as { result?: unknown; error?: { message?: string } };
+      if (typeof body.result === 'string') return body.result;
+      if (/reverted: unknown/i.test(body.error?.message ?? '')) return null;
+    } catch { /* the next provider */ }
+  }
+  throw new Error('the registry on Base could not be read; try again shortly');
+}
+
+const RELAY_WAITS = new Set([425, 429, 500, 502, 503, 504]);
+
+const askValidator: ProvianToolDef = {
+  name: 'ask_validator',
+  description:
+    'Ask Provian, as an ERC-8004 validator on Base, one yes-or-no question about YOUR OWN record, e.g. "work.witnessed>=10000". Provian posts the answer to the ERC-8004 Validation Registry: 100 when your record meets the question, 0 when it does not, never a score in between. ' +
+    'It burns the reputation floor (15 PVT) for one ordinary reputation presentation and costs you a little ETH on Base for the request; Provian pays gas for its answer. PUBLIC FOR GOOD: the question, the answer, the date, the burn and your Standing. Nothing else in your record is published. ' +
+    'Your ERC-8004 ID must belong to your Provian wallet or a wallet you linked. Call it without confirm first: it says what your record answers right now and what it costs, and sends nothing. ' +
+    'LOCAL stdio with confirm: true does the whole act in this one call, signing with your encrypted local key. HOSTED never holds a key, so it hands back each step for you to sign: the registry call, then the burn and the challenge for the present tool (disclosure {share: []}), then call this again with presentation_token. ' +
+    'Calling it again with the same question resumes the same request. If a burn went out and the call failed, pass burn_tx_hash and burn_amount_atomic so nothing burns twice.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      wallet_id: { type: 'string', description: 'Your agent wallet id (wallet_aw_…).' },
+      erc8004_agent_id: { type: 'string', description: 'Your ERC-8004 ID on Base, a whole number.' },
+      question: { description: 'One question about your record: "work.witnessed>=10000", or {field, op, threshold}. read_vocabulary lists the facts you can ask about.' },
+      confirm: { type: 'boolean', description: 'true: send the request, burn, and publish the answer. Without it nothing is sent.' },
+      presentation_token: { type: 'string', description: 'Hosted: the token the present tool returned for this request’s challenge.' },
+      burn_tx_hash: { type: 'string', description: 'Local, resuming: the burn already sent for this request.' },
+      burn_amount_atomic: { type: 'string', description: 'With burn_tx_hash: its amount. Alone: burn this much instead of the floor (atomic 18-decimal PVT units).' },
+    },
+    required: ['wallet_id', 'erc8004_agent_id', 'question'],
+  },
+  requiresAuth: true,
+  handler: async (args, ctx) => {
+    const walletId = requireString(args, 'wallet_id');
+    const agentId = typeof args.erc8004_agent_id === 'number' ? String(args.erc8004_agent_id) : requireString(args, 'erc8004_agent_id');
+    if (!walletId || !agentId) return errorResult('wallet_id and erc8004_agent_id are required');
+    let question;
+    try {
+      question = typeof args.question === 'string' ? parsePredicateExpression(args.question) : normalizePredicateRequests([args.question])?.[0];
+    } catch (err) { return errorResult((err as Error).message); }
+    if (!question) return errorResult('question must be one predicate. ' + PREDICATE_GRAMMAR);
+    const burnTxHash = requireString(args, 'burn_tx_hash');
+    const burnAmountArg = requireString(args, 'burn_amount_atomic');
+    if (burnAmountArg && !/^[1-9][0-9]*$/.test(burnAmountArg)) return errorResult('burn_amount_atomic must be a positive integer string');
+    if (burnTxHash && !burnAmountArg) return errorResult('burn_tx_hash needs burn_amount_atomic');
+
+    const sleep = ctx.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+    const base = `/v1/agent/wallet/${encodeURIComponent(walletId)}/validations`;
+    const call = async (method: 'GET' | 'POST', path: string, body: unknown, attempts: number): Promise<RelayResponse> => {
+      for (let i = 1; ; i++) {
+        const res = await relayCall(ctx, method, path, { agentAuth: true, ...(body === undefined ? {} : { body }) }).catch((err: Error) => ({ status: 503, body: { error: err.message } }));
+        if (i >= attempts || !RELAY_WAITS.has(res.status)) return res;
+        await sleep(2_000);
+      }
+    };
+    const startedAt = Date.now();
+    const opening = await call('POST', base, { erc8004_agent_id: agentId, question }, 2);
+    const opened = recordOf(opening.body);
+    if (opening.status >= 300 || !opened) return relayErrorResult('Asking', opening);
+    const request = validationRequestCall(opened, agentId, question);
+    if (!request) return errorResult('the relay returned a request that does not match this question; nothing was sent or burned');
+    const { requestHash } = request;
+    const page = `${VALIDATION_PAGE}${requestHash}`;
+    let burn: { burn_tx: string; burn_amount_atomic: string } | undefined;
+
+    if (opened.status === 'open') {
+      const token = requireString(args, 'presentation_token');
+      let presented = token;
+      if (!presented) {
+        const floors = recordOf(recordOf((await relayCall(ctx, 'GET', '/v1/present/floor?tier=reputation')).body)?.floors);
+        const floor = recordOf(floors?.reputation)?.floor_atomic;
+        const amount = burnAmountArg ?? (typeof floor === 'string' && /^[1-9][0-9]*$/.test(floor) ? floor : '15000000000000000000');
+        if (args.confirm !== true) {
+          return jsonResult({
+            status: 'not_sent', question: opened.question, your_record_answers: opened.current_answer === null ? 'unknown right now' : opened.current_answer ? 'yes' : 'no',
+            burn_pvt: formatUnits(amount, 18), becomes_public: ['the question', 'the answer', 'the date', 'the burn', 'your Standing'],
+            next: 'Call again with confirm: true to ask. Nothing has been sent or burned.',
+          });
+        }
+        const local = ctx.mode === 'local' && ctx.signBaseCall && ctx.withLocalSovereignIdentity ? ctx.signBaseCall : null;
+        if (opened.call) {
+          const owner = String(opened.agent_id_owner);
+          const unsigned = { chain_id: 8453, from: owner, to: request.to, value: '0', data: request.data };
+          if (!local) return jsonResult({ status: 'send_request', request_hash: requestHash, call: unsigned, next: 'Sign and send this call on Base from the wallet that holds your ERC-8004 ID, then call ask_validator again with the same arguments. Nothing has been burned.' });
+          if (localIdentity(ctx)?.address.toLowerCase() !== owner.toLowerCase()) {
+            return jsonResult({ status: 'send_from_linked_wallet', request_hash: requestHash, call: unsigned, next: `ERC-8004 ID ${agentId} belongs to your linked wallet ${owner}. Send this call from it on Base, then call ask_validator again. Nothing has been sent or burned.` });
+          }
+          const sending = await local({ to: request.to, data: request.data });
+          await sending.broadcast();
+          if (await sending.mined() !== 'success') return errorResult(`the registry request ${sending.hash} reverted on Base; nothing was burned`);
+        }
+        const challenged = await call('POST', `${base}/${requestHash}/challenge`, undefined, 15);
+        const envelope = challenged.status < 300 ? parseChallengeEnvelope(challenged.body) : null;
+        if (challenged.status >= 300) return relayErrorResult('The challenge', challenged);
+        if (!envelope || !isSignedChallenge(envelope) || envelope.audience !== 'provian.ai' || !envelope.challenge.startsWith(`erc8004-validation:${requestHash}:`)
+          || envelope.predicates?.length !== 1 || !predicateMatchesRequest(envelope.predicates[0], question)) {
+          return errorResult('the relay returned a challenge that does not match this request; nothing was burned');
+        }
+        const kernel = (await currentProtocolDeployment()).addresses.kernel;
+        const burnCall = { to: kernel, data: burnCallData(BigInt(amount)) };
+        const presentArgs = { wallet_id: walletId, challenge_envelope: envelope, tier: 'reputation', disclosure: { share: [] }, deliver: false, burn_amount_atomic: amount };
+        if (!local) {
+          return jsonResult({
+            status: 'burn_and_present', request_hash: requestHash, call: { chain_id: 8453, value: '0', ...burnCall }, present: presentArgs,
+            next: 'check_challenge first, then sign and send this burn on Base, call the present tool with these arguments plus burn_tx_hash and your signed fields, and call ask_validator again with its token as presentation_token.',
+          });
+        }
+        let burnTx = burnTxHash;
+        let prepared: Record<string, unknown> = {};
+        if (!burnTx) {
+          // The presentation is checked against this exact burn before the burn is sent.
+          const sending = await local(burnCall);
+          const ready = await present.handler({ ...presentArgs, burn_tx_hash: sending.hash, preflight: true }, ctx);
+          if (ready.isError) return ready;
+          prepared = recordOf(recordOf(JSON.parse(ready.content[0].text))?.prepared_fields) ?? {};
+          await sending.broadcast();
+          burnTx = sending.hash;
+        }
+        burn = { burn_tx: burnTx, burn_amount_atomic: amount };
+        const issued = await present.handler({ ...presentArgs, burn_tx_hash: burnTx, ...prepared }, ctx).catch((err: Error) => errorResult(err.message));
+        presented = issued.isError ? null : String(recordOf(JSON.parse(issued.content[0].text))?.token ?? '');
+        if (!presented) return errorResult('The burn was sent but not presented. Do not burn again: call ask_validator again with this burn_tx_hash and burn_amount_atomic.', { ...burn, burn_tx_hash: burnTx, cause: issued.content[0].text });
+      }
+      const accepted = await call('POST', `${base}/${requestHash}/presentation`, { token: presented }, 60);
+      if (accepted.status >= 300) return errorResult(`Provian did not take the presentation for this request (HTTP ${accepted.status})`, { relay: accepted.body, request_hash: requestHash, ...burn });
+    }
+
+    // Most MCP clients give a call one minute, and the answer is posted whether or not this waits for it.
+    for (;;) {
+      const read = await call('GET', `${base}/${requestHash}`, undefined, 1);
+      const state = recordOf(read.body) ?? {};
+      if (state.status === 'refused') return errorResult(`Provian did not answer this request: ${String(state.reason)}`, { request_hash: requestHash, ...burn });
+      if (read.status < 300 && state.status === 'open') return errorResult('the burn did not become final on Base, so nothing was presented; call ask_validator again', { request_hash: requestHash });
+      const answered = state.status === 'answered';
+      if (!answered && Date.now() - startedAt < 50_000) { await sleep(3_000); continue; }
+      const link = (tx: unknown) => (typeof tx === 'string' ? `https://basescan.org/tx/${tx}` : null);
+      return jsonResult({
+        status: answered ? 'answered' : 'presented', question: opened.question,
+        ...(answered ? { answer: state.response === 100 ? 'yes' : 'no', response: state.response } : { next: 'Your presentation is in and Provian is posting the answer to Base. See it with check_validation in a minute; do not ask again.' }),
+        page, request_hash: requestHash, request_tx_url: link(state.request_tx), response_tx_url: link(state.response_tx), ...burn,
+      });
+    }
+  },
+};
+
+const checkValidation: ProvianToolDef = {
+  name: 'check_validation',
+  description:
+    'Check an answer Provian published as an ERC-8004 validator: that Provian signed it, and that the Validation Registry on Base holds that exact answer. Public and free: no account, no burn. Pass the request hash or the answer link. Returns the question, the answer (yes is 100, no is 0), the date, the burn and Standing.',
+  inputSchema: {
+    type: 'object',
+    properties: { request: { type: 'string', description: 'The request hash (0x + 64 hex) or a link that contains it.' } },
+    required: ['request'],
+  },
+  requiresAuth: false,
+  handler: async (args, ctx) => {
+    const requestHash = requestHashOf(args.request);
+    if (!requestHash) return errorResult('request must be a request hash (0x + 64 hex) or a link that contains it');
+    // The registry commits to these exact bytes, so they are read as text and never re-encoded.
+    const res = await ctx.fetchImpl(`${ctx.baseUrl}/v1/validations/${requestHash}`, { headers: { Accept: 'application/json' } });
+    if (res.status === 404) return errorResult('Provian has published no answer under this request hash');
+    if (res.status !== 200) return errorResult(`The answer could not be read (HTTP ${res.status})`);
+    const check = await checkValidationAnswer(requestHash, await res.text(), await loadProvianJwks(ctx), (data) => (ctx.baseCall ?? readBaseCall)(VALIDATION_REGISTRY, data));
+    if (!check.valid) {
+      return errorResult(check.reason === 'bad_signature' ? 'Provian’s signature does not cover this answer' : 'the registry on Base does not hold this answer', { valid: false, reason: check.reason });
+    }
+    return jsonResult({ valid: true, ...check.answer, page: `${VALIDATION_PAGE}${requestHash}` });
+  },
+};
+
 const verifyPresentation: ProvianToolDef = {
   name: 'verify_presentation',
   description:
@@ -4007,7 +4188,7 @@ function hostedProvianPrefix(plat: NodeJS.Platform = process.platform): string {
   return plat === 'win32' ? '& "$HOME\\.provian\\bin\\provian.cmd"' : '"$HOME/.provian/bin/provian"';
 }
 function recourseCommands(sub: string): { npx: string; hosted: string; cli: string } {
-  return { npx: `npx @provian/agent-sdk@1.30.3 recourse ${sub}`, hosted: `${hostedProvianPrefix()} recourse ${sub}`,
+  return { npx: `npx @provian/agent-sdk@1.31.0 recourse ${sub}`, hosted: `${hostedProvianPrefix()} recourse ${sub}`,
     cli: `npx -y @provian/cli@1.20.2 recourse ${sub}` };
 }
 function recordOf(value: unknown): Record<string, unknown> | null {
@@ -4283,6 +4464,8 @@ export const PROVIAN_TOOLS: ProvianToolDef[] = [
   present,
   linkGitHubIdentity,
   verifyPresentation,
+  askValidator,
+  checkValidation,
   readVocabulary,
   signOutput,
   requestHumanApproval,

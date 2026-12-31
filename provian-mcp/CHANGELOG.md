@@ -1,3 +1,7 @@
+## 2.1.0
+
+`ask_validator` asks Provian, as an ERC-8004 validator on Base, one yes-or-no question about your own record. Without `confirm: true` it shows the cost and what becomes public, and sends nothing. With it, the local server signs two Base transactions with your local key, the registry request and the PVT burn, and refuses to sign any other. The hosted server holds no key and returns each step for you to sign. `check_validation` checks any published answer, free.
+
 ## 2.0.3
 
 Setup instructions now describe the Genesis cutoff, ongoing earnings and the updated SDK and CLI commands.

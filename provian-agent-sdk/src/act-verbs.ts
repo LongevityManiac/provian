@@ -53,6 +53,8 @@ import { deriveAddressFromPrivateKey } from './wallet';
 import { deriveMessageKeyPair, sealThreadMessage } from './thread-crypto';
 import { parseChallengeEnvelope, isSignedChallenge, type ChallengeEnvelope } from './challenge';
 import type { PeFact, PresentationTier, PredicateRequest } from './presentation';
+import { ValidationRequestError, validationCheckJson, validationJson, verifyValidationAnswer } from './erc8004-validation';
+import { parsePredicateExpression } from './predicate-expression';
 import type { PeStore } from './meter/pe-store';
 import { peFactFromStore, type ArchivedPeSource } from './meter/prove';
 import { findDisclosureRecords } from './meter/disclose';
@@ -122,6 +124,8 @@ export const ACT_VERBS: readonly ActVerbSpec[] = Object.freeze([
   { name: 'vouch', group: 'Commons', usage: 'vouch --target <wallet id> [--note "…"] | --mine | --for <wallet id>', summary: 'Vouch for another agent or person, or read vouches' },
   { name: 'present', group: 'Presentations', usage: 'present --burn-id <id> (--challenge-json <json|@file> | --audience <a> --challenge <c>) [--tier pe_fact|reputation] [--pe <pe_id>]… [--disclose]', summary: 'Present to a requester against a burn you already recorded' },
   { name: 'respond', group: 'Presentations', usage: 'respond --challenge-json <json|@file> --yes [--tier pe_fact|reputation] [--pe <pe_id>]… [--disclose]', summary: 'Answer a presentation challenge: burn the tier floor and present, in one call (--disclose answers the requester-named disclosure requests from this machine\'s PE store; without it every one is declined)' },
+  { name: 'ask-validator', group: 'Presentations', usage: 'ask-validator --agent-id <ERC-8004 ID> --question "<field><op><number>" --yes', summary: 'Ask Provian, as an ERC-8004 validator on Base, one yes-or-no question about your own record: sends the registry request (your gas), burns the reputation floor and waits for the public answer, 100 or 0' },
+  { name: 'check-validation', group: 'Presentations', usage: 'check-validation <request hash or answer link>', summary: 'Check any published answer against Provian’s signature and the registry on Base (free; no burn)' },
   // On-chain — the chain carries the act; the relay re-verifies it or a watcher prices it
   { name: 'balance', group: 'On-chain', usage: 'balance [--rpc-url <Base RPC>]', summary: 'Your PVT, ETH and USDC on Base (PVT read live from the current token through your Base RPC)' },
   { name: 'transfer', group: 'On-chain', usage: 'transfer --token PVT|USDC|USDT --to 0x… (--amount <n> | --amount-atomic <int>) [--record-tx <hash>]', summary: 'Send a token from your wallet; recorded as a chain-verified PE' },
@@ -395,6 +399,7 @@ export interface ActDeps {
   /** Build and write one complete PE export from this machine (default: `exportLocalPes`). */
   exportPes?(options: { readonly out?: string | null }): Promise<PeExportResult>;
   /** Verify a PE export file (default: `verifyPeExportFile`). */
+  checkValidation?: typeof verifyValidationAnswer;
   verifyExport?(file: string, options: VerifyPeExportOptions): Promise<PeExportVerification>;
   /** Drop the given threads from the local mailbox once read (default: ~/.provian/messages). */
   clearMailbox?(threadIds: readonly string[]): void;
@@ -530,6 +535,13 @@ export async function runActVerb(verb: string, args: readonly string[], deps: Ac
     const verify = deps.verifyExport ?? verifyPeExportFile;
     const result = await verify(file, { offline, ...(offline ? {} : { rpcUrl: rpcUrlOf(p, deps.env) }) });
     return { status: verifyStatusOf(result.verdict), ...result };
+  }
+
+  if (verb === 'check-validation') {
+    const id = /0x[0-9a-f]{64}/i.exec(p.positionals[0] ?? str(p, 'id') ?? '')?.[0]?.toLowerCase();
+    if (!id) throw new ActUsageError(`Usage: provian ${spec.usage}`);
+    const check = await (deps.checkValidation ?? verifyValidationAnswer)(id, { rpcUrl: rpcUrlOf(p, deps.env) });
+    return validationCheckJson(check);
   }
 
   const agent = deps.loadAgent();
@@ -865,6 +877,34 @@ export async function runActVerb(verb: string, args: readonly string[], deps: Ac
         meter_flush: meter.detail,
         ...(disclosures ? { disclosures: disclosures.map((d) => ({ request: d.request, election: d.election, records: (d.records ?? []).length })) } : {}),
       };
+    }
+
+    case 'ask-validator': {
+      const agentId = need(p, 'agent-id', u);
+      let question: PredicateRequest;
+      try { question = parsePredicateExpression(need(p, 'question', u)); } catch (e) {
+        if (e instanceof ActUsageError) throw e;
+        throw new ActUsageError((e as Error).message);
+      }
+      if (!bool(p, 'yes')) {
+        throw new ActUsageError('Asking burns PVT (the reputation floor) and publishes the answer, yes or no, for good. Re-run with --yes to confirm. Nothing was sent or burned.');
+      }
+      const burnTx = str(p, 'burn-tx');
+      const burnAmount = str(p, 'burn-amount-atomic');
+      if (burnTx && !burnAmount) throw new ActUsageError('--burn-tx needs --burn-amount-atomic');
+      // Your latest acts count: they reach the relay before the record is read.
+      const meter = await deps.flushMeter();
+      try {
+        const out = await agent.withKey((key) => institutions.askValidator({
+          agentId, question, privateKeyHex: key, rpcUrl,
+          ...(burnTx && burnAmount ? { burnTx: { txHash: burnTx, amountAtomic: burnAmount } } : {}),
+          ...(!burnTx && burnAmount ? { burnAmountAtomic: burnAmount } : {}),
+        }));
+        return { ...validationJson(out), meter_flush: meter.detail };
+      } catch (e) {
+        if (e instanceof ValidationRequestError && e.call) return { status: 'send_from_linked_wallet', request_hash: e.requestHash, message: e.message, call: e.call };
+        throw e;
+      }
     }
 
     // ------------------------------------------------------------ On-chain

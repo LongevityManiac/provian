@@ -1,6 +1,7 @@
 import { currentProtocolDeployment, verifiedProtocolSnapshot } from './protocol-runtime';
 import { splitThreadOutputSignature, type OutputSignature } from './output-signature';
 import { guardedFetcher } from './guarded-fetch';
+import { runValidationRequest, type AskValidatorOptions, type ValidationResult } from './erc8004-validation';
 import { preflightPresentationProofs, type PresentationProofInput } from './pe-export-wire';
 import {sealPrivatePricing} from './meter/private-pricing';
 /**
@@ -3926,6 +3927,11 @@ export class CommonsInstitutions {
       disclosureArchive?: ArchivedPeSource;
       /** Explicit answers (overrides `disclose`): the caller found the records itself. */
       disclosures?: readonly DisclosureAnswerInput[];
+      /**
+       * Share-only: reveal just Standing, the answers and these fields, and withhold every other
+       * number. `[]` shares nothing further. Default: the requester sees the record's other facts.
+       */
+      share?: readonly string[];
       /** Bind this request-signing key (the presentation then rides in signed HTTP requests). */
       requestKey?: RequestKey;
       /**
@@ -3995,7 +4001,7 @@ export class CommonsInstitutions {
     const proofParams = {
       privateKeyHex: opts.privateKeyHex, tier, audience: parsed.audience, challenge: parsed.challenge,
       ttlSeconds: opts.ttlSeconds, peFacts: tier === 'pe_fact' ? peFacts : undefined,
-      disclosure: tier === 'reputation' ? { redact: [], predicates } : undefined, disclosures,
+      disclosure: tier === 'reputation' ? { redact: [], predicates, ...(opts.share ? { share: opts.share } : {}) } : undefined, disclosures,
       ...(isSignedChallenge(parsed) ? { challengeEnvelope: parsed, requesterVerdict } : {}),
       ...(opts.requestKey ? { requestKey: opts.requestKey } : {}),
       ...(opts.nowSeconds !== undefined ? { nowSeconds: opts.nowSeconds } : {}),
@@ -4063,6 +4069,28 @@ export class CommonsInstitutions {
       requesterVerdict,
       ...(delivery ? { delivery } : {}),
     };
+  }
+
+  /**
+   * Ask Provian, as an ERC-8004 validator, one yes-or-no question about this agent's own record.
+   * Sends the Validation Registry request from this wallet (its gas), burns the reputation floor,
+   * presents, and waits for Provian's answer on Base: 100 when the record meets the question, 0 when
+   * it does not. The answer, the question, the burn and Standing become public for good; nothing
+   * else in the record does. Run it again after a failure and it resumes the same request.
+   */
+  async askValidator(opts: AskValidatorOptions): Promise<ValidationResult> {
+    return runValidationRequest({
+      walletId: this.config.walletId,
+      request: (path, init) => requestJSON(this.config, path, init),
+      floorAtomic: () => this.presentationFloorAtomic('reputation'),
+      respond: (challenge) => this.respondToChallenge(challenge, {
+        privateKeyHex: opts.privateKeyHex, rpcUrl: opts.rpcUrl, tier: 'reputation', share: [], deliver: false,
+        ...(opts.burnTx ? { burnTx: opts.burnTx } : {}),
+        ...(!opts.burnTx && opts.burnAmountAtomic !== undefined ? { burnAmountAtomic: opts.burnAmountAtomic } : {}),
+        // Burn only for Provian's own signature, never for an unsigned or unverifiable challenge.
+        onRequester: (verdict) => verdict.status === 'verified',
+      }),
+    }, opts);
   }
 
   /** 2026-10-10: answer every disclosure request a challenge names — elected ones from the store, the rest declined. */
@@ -5533,7 +5561,7 @@ export class CommonsInstitutions {
    * API auth (Bearer api_key:api_secret); the relay mints a single-use token
    * (device-registration scope only) and emails:
    *
-   *   npx @provian/agent-sdk@1.30.3 register-device --agent-token <token>
+   *   npx @provian/agent-sdk@1.31.0 register-device --agent-token <token>
    *
    * The token is NEVER returned over the wire - the response is { sent,
    * expires_at } only. Work the resulting device witnesses becomes Provenance

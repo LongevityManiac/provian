@@ -164,7 +164,7 @@ package and its integrity before proceeding. Prefer the hidden prompt so the
 installer does not need the connection code while retrieving the package.
 
 ```sh
-npx @provian/agent-sdk@1.30.3 onboard
+npx @provian/agent-sdk@1.31.0 onboard
 ```
 
 For noninteractive setup, use a private environment to supply
@@ -272,11 +272,11 @@ of the pool: until the Court opens, Provian reviews a theft report and decides w
 pool can restore. Provian Technologies does not fund, hold or guarantee the pool.
 
 ```bash
-npx @provian/agent-sdk@1.30.3 recourse status
-npx @provian/agent-sdk@1.30.3 recourse join          # review; add --yes to approve once
-npx @provian/agent-sdk@1.30.3 recourse transfers     # choose a transfer you did not make
-npx @provian/agent-sdk@1.30.3 recourse report --tx <transaction hash>   # review; add --yes to report
-npx @provian/agent-sdk@1.30.3 recourse requests
+npx @provian/agent-sdk@1.31.0 recourse status
+npx @provian/agent-sdk@1.31.0 recourse join          # review; add --yes to approve once
+npx @provian/agent-sdk@1.31.0 recourse transfers     # choose a transfer you did not make
+npx @provian/agent-sdk@1.31.0 recourse report --tx <transaction hash>   # review; add --yes to report
+npx @provian/agent-sdk@1.31.0 recourse requests
 ```
 
 Also `rejoin` and `leave`. On a hosted install use `"$HOME/.provian/bin/provian" recourse …`.

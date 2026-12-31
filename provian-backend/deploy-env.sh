@@ -105,6 +105,10 @@ MANAGED_SECRET_KEYS=(
     # and holds no protocol role; the lane refuses to sign if it ever does. Its own EOA so it
     # never shares a nonce with the settlement minter. Generated straight into Secret Manager.
     RECOURSE_GAS_KEY
+    # The ERC-8004 validator's own Base key. It posts Provian's answers to the Validation Registry,
+    # pays their gas, and is used for nothing else; the relay refuses any key but the pinned address.
+    # Without it /v1/validations opens no request. Generated straight into Secret Manager.
+    ERC8004_VALIDATOR_KEY
     # Alchemy's webhook management token (address-activity webhooks: push discovery on Arbitrum
     # One, OP Mainnet and Solana). From the Alchemy dashboard's Webhooks page, staged straight into
     # Secret Manager as `alchemy-notify-auth-token`. A placeholder value leaves push discovery off.
@@ -144,6 +148,7 @@ managed_secret_name() {
         APP_STORE_CONNECT_PRIVATE_KEY) echo "app-store-connect-private-key" ;;
         GOOGLE_PLAY_SERVICE_ACCOUNT_JSON) echo "google-play-service-account-json" ;;
         RECOURSE_GAS_KEY) echo "recourse-gas-key" ;;
+        ERC8004_VALIDATOR_KEY) echo "erc8004-validator-key" ;;
         ALCHEMY_NOTIFY_AUTH_TOKEN) echo "alchemy-notify-auth-token" ;;
         STANDING_FEED_HANDLE_SECRET) echo "standing-feed-handle-secret" ;;
         STANDING_FEED_R2_ACCESS_KEY_ID) echo "standing-feed-r2-access-key-id" ;;

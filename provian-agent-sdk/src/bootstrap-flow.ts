@@ -798,7 +798,7 @@ export function standingEgressAllowLines(relayHost: string, indent: string): str
  *
  *   PROVIAN_BUNDLE_PATH set   → `node ~/.provian/agent.js observe`  (hosted)
  *   PROVIAN_BUNDLE_PATH unset → `node <pkg>/dist/scripts/start-observer.js`  (npm)
- *                               falling back to `npx @provian/agent-sdk@1.30.3 observe`
+ *                               falling back to `npx @provian/agent-sdk@1.31.0 observe`
  *                               only if that compiled script is not on disk.
  *
  * The rule itself lives in `observer/service.ts::resolveObserverEntrypoint`

@@ -176,7 +176,7 @@ describe('help', () => {
     expect(text).toMatch(/speech window/);
     expect(text).toMatch(/ETH on Base for gas/);
     expect(text.indexOf('Presentations')).toBeLessThan(text.indexOf('Commons  ('));
-    expect(ACT_VERBS.filter((v) => v.group === 'Presentations').map((v) => v.name)).toEqual(['vocabulary', 'present', 'respond']);
+    expect(ACT_VERBS.filter((v) => v.group === 'Presentations').map((v) => v.name)).toEqual(['vocabulary', 'present', 'respond', 'ask-validator', 'check-validation']);
     expect(ACT_VERBS.filter((v) => v.group === 'Commons').length).toBeGreaterThan(0);
     expect(ACT_VERBS.filter((v) => v.group === 'On-chain').length).toBeGreaterThan(0);
   });
@@ -222,6 +222,43 @@ const RELAY_SWEEP: Array<[string, string[]]> = [
   ['transfer-native', ['--to', RECIPIENT, '--amount', '0.001']],
   ['x402-fetch', ['https://seller.test/paid', '--max-usdc', '0.1']],
 ];
+
+describe('ask-validator and check-validation', () => {
+  const ASK = ['--agent-id', '1234720', '--question', 'work.witnessed>=10000'];
+  const HASH = `0x${'ab'.repeat(32)}`;
+  const answered = { requestHash: HASH, status: 'answered', question: 'q', met: true, response: 100, requestTx: TX, responseTx: TX, page: `https://provian.ai/validations/?id=${HASH}` };
+
+  it('asks one parsed question once --yes confirms it, and links both transactions', async () => {
+    const h = harness();
+    const ask = vi.spyOn(CommonsInstitutions.prototype, 'askValidator').mockResolvedValue(answered as never);
+    try {
+      const r = await h.run('ask-validator', ...ASK, '--yes');
+      expect(r.code).toBe(0);
+      expect(ask.mock.calls[0][0]).toMatchObject({ agentId: '1234720', question: { field: 'work.witnessed', op: 'gte', threshold: 10000 } });
+      expect(r.json).toMatchObject({ status: 'answered', answer: 'yes', response: 100, request_tx_url: `https://basescan.org/tx/${TX}`, response_tx_url: `https://basescan.org/tx/${TX}` });
+      expect(h.flushMeter).toHaveBeenCalledTimes(1);
+    } finally { ask.mockRestore(); }
+  });
+
+  it('RED: without --yes, or with a question it cannot read, nothing is asked and the key is never opened', async () => {
+    const h = harness();
+    const ask = vi.spyOn(CommonsInstitutions.prototype, 'askValidator').mockResolvedValue(answered as never);
+    try {
+      expect((await h.run('ask-validator', ...ASK)).code).toBe(2);
+      expect((await h.run('ask-validator', '--agent-id', '1', '--question', 'nonsense', '--yes')).code).toBe(2);
+      expect(ask).not.toHaveBeenCalled();
+      expect(h.keyUses()).toBe(0);
+    } finally { ask.mockRestore(); }
+  });
+
+  it('check-validation takes an answer link, needs no agent, and fails on an answer that does not check out', async () => {
+    const check = vi.fn(async () => ({ valid: false, reason: 'registry_mismatch' }) as never);
+    const h = harness({ deps: { checkValidation: check, loadAgent: () => { throw new Error('no agent here'); } } });
+    const r = await h.run('check-validation', `https://provian.ai/validations/?id=${HASH}`);
+    expect(check).toHaveBeenCalledWith(HASH, expect.anything());
+    expect(r).toMatchObject({ code: 1, json: { valid: false, reason: 'registry_mismatch' } });
+  });
+});
 
 describe('NO SELF-DECLARATION', () => {
   it('no act verb is named like a declaration of work', () => {

@@ -68,6 +68,11 @@ import {
   type PeStore,
   type PresentationDelivery,
   loadOrCreateRequestKey,
+  parsePredicateExpression,
+  validationCheckJson,
+  validationJson,
+  ValidationRequestError,
+  verifyValidationAnswer,
 } from '@provian/agent-sdk';
 import { loadCommonsInstitutionsConfig, missingCredentialsError } from './commons-institutions-commands';
 import { resolveSovereignPrivateKey } from './sovereign-key-intake';
@@ -103,6 +108,8 @@ export interface PresentationCliDeps {
   stdin?: NodeJS.ReadableStream;
   /** The presentation verifier (default: the SDK's verifyPresentationToken). */
   verifyToken: typeof verifyPresentationToken;
+  /** The published-answer check (default: the SDK's verifyValidationAnswer). */
+  checkValidation?: typeof verifyValidationAnswer;
   /** This agent's request-signing key (default: generated once and kept in ~/.provian/request-keys/). */
   requestKey: (walletId: string) => ReturnType<typeof loadOrCreateRequestKey>;
   /** This machine's PE store — a pe_fact carries the PE and its proof from it (the relay keeps no PE). */
@@ -182,37 +189,8 @@ export function burnHandle(err: unknown): CommandResult {
 // Predicate flags (item 4)
 // ---------------------------------------------------------------------------
 
-const FIELD = '([A-Za-z0-9_.-]+)';
-const NUMBER_RE = /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/;
-const COMPARISON_RE = new RegExp(`^\\s*${FIELD}\\s*(>=|<=|==|=|>|<)\\s*(\\S+)\\s*$`);
-const MEMBERSHIP_RE = new RegExp(`^\\s*${FIELD}(?:\\s+|\\s*=\\s*)in:\\s*\\{([^}]*)\\}\\s*$`);
-const OP_MAP: Record<string, PredicateRequest['op']> = { '>=': 'gte', '>': 'gt', '<=': 'lte', '<': 'lt', '=': 'eq', '==': 'eq' };
-
-function parseNumber(tok: string, expr: string): number {
-  const t = tok.trim();
-  if (!NUMBER_RE.test(t)) throw new Error(`predicate "${expr}": "${t}" is not a number`);
-  return Number(t);
-}
-
-/**
- * Parse one `--predicate` expression:
- *   work.total>=10   work.total>10   work.total<=10   work.total<10   work.total=10
- *   'standing.adverse_events in:{0}'   (membership in a numeric set)
- */
-export function parsePredicateExpression(expr: string): PredicateRequest {
-  const m = MEMBERSHIP_RE.exec(expr);
-  if (m) {
-    const items = m[2].split(',').map((s) => s.trim()).filter((s) => s.length > 0);
-    if (items.length === 0) throw new Error(`predicate "${expr}": in:{…} needs at least one number`);
-    return { field: m[1], op: 'in', set: items.map((i) => parseNumber(i, expr)) };
-  }
-  const c = COMPARISON_RE.exec(expr);
-  if (c) {
-    if (c[3].startsWith('in:')) throw new Error(`predicate "${expr}": write membership as '<field> in:{a,b}'`);
-    return { field: c[1], op: OP_MAP[c[2]], threshold: parseNumber(c[3], expr) };
-  }
-  throw new Error(`predicate "${expr}" is not understood — use <field><op><number> with op one of >= > <= < =, or '<field> in:{a,b}'`);
-}
+/** Kept here for the callers and tests that import it from this module; the parser is the SDK's. */
+export { parsePredicateExpression };
 
 /** Read a flag value that is inline JSON or `@<path>` to a JSON file. */
 export function readJsonArg(value: string, flagName: string): unknown {
@@ -680,6 +658,70 @@ export async function cmdRespond(flags: Flags, lists: Lists = {}, depsIn?: Parti
 }
 
 // ---------------------------------------------------------------------------
+// provian ask-validator / check-validation — ERC-8004 answers from Provian
+// ---------------------------------------------------------------------------
+
+export async function cmdAskValidator(flags: Flags, depsIn?: Partial<PresentationCliDeps>): Promise<CommandResult> {
+  if (flags.help) {
+    printPresentationHelp();
+    return null as unknown as CommandResult;
+  }
+  const deps = withDefaults(depsIn);
+  const cfg = loadCommonsInstitutionsConfig();
+  if (!cfg) return missingCredentialsError();
+  try {
+    const usage = 'Usage: provian ask-validator --agent-id <ERC-8004 ID> --question "<field><op><number>" --rpc-url <Base RPC> [--yes]';
+    const agentId = requireStr(flags, 'agent-id', usage);
+    const question = parsePredicateExpression(requireStr(flags, 'question', usage));
+    const rpcUrl = str(flags, 'rpc-url') ?? (process.env.PROVIAN_BASE_RPC_URL || '');
+    if (!rpcUrl) throw new Error('Set --rpc-url (or PROVIAN_BASE_RPC_URL) — a Base RPC to send the request and the burn.');
+    const burnTx = str(flags, 'burn-tx');
+    const burnAmount = str(flags, 'burn-amount-atomic');
+    if (burnTx && !burnAmount) throw new Error('--burn-tx needs --burn-amount-atomic');
+    if (burnAmount && !/^[1-9][0-9]*$/.test(burnAmount)) throw new Error('--burn-amount-atomic must be a positive atomic integer');
+    const fromStdin = flags['from-stdin'] === true || flags['from-stdin'] === 'true';
+    const privateKeyHex = await resolveSovereignPrivateKey(flags, deps.stdin);
+    if (!privateKeyHex) {
+      throw new Error('Set PROVIAN_AGENT_PRIVATE_KEY (or pass --from-stdin and pipe the key) — the sovereign key that sends the request, burns and signs. It is never accepted on argv.');
+    }
+    return validationJson(await deps.makeInstitutions(cfg).askValidator({
+      agentId, question, privateKeyHex, rpcUrl,
+      ...(burnTx && burnAmount ? { burnTx: { txHash: burnTx, amountAtomic: burnAmount } } : {}),
+      ...(!burnTx && burnAmount ? { burnAmountAtomic: burnAmount } : {}),
+      onQuote: async (quote) => {
+        deps.log(`Question: ${quote.question}`);
+        if (quote.currentAnswer !== null) deps.log(`Your record answers this ${quote.currentAnswer ? 'yes' : 'no'} right now.`);
+        deps.log('The question, the answer, the date, the burn and your Standing become public for good. Nothing else in your record is published.');
+        if (flags.yes === true) return true;
+        if (fromStdin || !deps.isInteractive()) throw new Error('Confirmation required: re-run with --yes. Nothing was sent or burned.');
+        return deps.confirm(`Burn ${BigInt(quote.burnAmountAtomic) / 10n ** 18n} PVT and ask? [y/N] `);
+      },
+    }));
+  } catch (err) {
+    if (err instanceof ValidationRequestError && err.call) {
+      return { status: 'send_from_linked_wallet', request_hash: err.requestHash, message: err.message, call: err.call };
+    }
+    return fail(err);
+  }
+}
+
+export async function cmdCheckValidation(positionals: string[], flags: Flags, depsIn?: Partial<PresentationCliDeps>): Promise<CommandResult> {
+  if (flags.help) {
+    printPresentationHelp();
+    return null as unknown as CommandResult;
+  }
+  const deps = withDefaults(depsIn);
+  try {
+    const id = /0x[0-9a-f]{64}/i.exec(positionals[0] ?? str(flags, 'id') ?? '')?.[0]?.toLowerCase();
+    if (!id) throw new Error('Usage: provian check-validation <request hash or answer link> [--rpc-url <Base RPC>]');
+    const rpcUrl = str(flags, 'rpc-url');
+    return validationCheckJson(await (deps.checkValidation ?? verifyValidationAnswer)(id, rpcUrl ? { rpcUrl } : {}));
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // provian present — present against an existing burn (verifies first)
 // ---------------------------------------------------------------------------
 
@@ -959,6 +1001,20 @@ REQUESTER
       (device_binding_required; implied by a challenge that required it).
       --request-key-thumbprint <tp> refuses one bound to another request key
       (request_key_mismatch).
+
+ASK PROVIAN, AN ERC-8004 VALIDATOR ON BASE
+  provian ask-validator --agent-id <ERC-8004 ID> --question "work.witnessed>=10000"
+                        --rpc-url <Base RPC> [--yes]
+      Ask one yes-or-no question about your own record. Sends the Validation
+      Registry request (your gas), burns the reputation floor (15 PVT), and waits
+      for Provian's answer on Base: 100 for yes, 0 for no. The ID must belong to
+      your Provian wallet or a wallet you linked. The question, the answer, the
+      date, the burn and your Standing become public for good; nothing else does.
+      Run it again after a failure and it resumes the same request; after a burn
+      add --burn-tx <hash> --burn-amount-atomic <n> so nothing burns twice.
+  provian check-validation <request hash or answer link>
+      Check any answer against Provian's signature and the registry on Base.
+      Free, no account.
 
 PRESENTER (every path verifies the challenge BEFORE any burn)
   provian check-challenge --challenge-json <json|@file> [--as <your 0x address>]

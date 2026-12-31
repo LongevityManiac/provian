@@ -35,6 +35,8 @@ import {
   cmdPresent,
   cmdVerifyPresentation,
   cmdRequesterKey,
+  cmdAskValidator,
+  cmdCheckValidation,
   type PresentationCliDeps,
 } from './presentation-commands';
 import { anchoredMemoryStore } from './anchored-store.test-support';
@@ -594,5 +596,47 @@ describe('provian requester-key', () => {
     const r = await cmdRequesterKey({ domain: 'localhost', out }, {}, quietDeps());
     expect(r.status).toBe('error');
     expect(existsSync(out)).toBe(false);
+  });
+});
+
+describe('ask-validator and check-validation', () => {
+  const HASH = '0x' + 'ab'.repeat(32);
+  const TX = '0x' + '1'.repeat(64);
+  const flags = { 'agent-id': '1234720', question: 'work.witnessed>=10000', 'rpc-url': 'http://rpc.invalid' };
+  const quote = { question: 'Witnessed acts on record: at least 10,000', currentAnswer: true, burnAmountAtomic: '15000000000000000000' };
+  /** The SDK's act, reduced to what the CLI decides: it asks before anything is sent. */
+  const asking = () => {
+    const sent = vi.fn();
+    const askValidator = vi.fn(async (opts: { onQuote: (q: typeof quote) => Promise<boolean> }) => {
+      if (!await opts.onQuote(quote)) throw new Error('stopped before anything was sent or burned');
+      sent();
+      return { requestHash: HASH, status: 'answered', question: quote.question, met: true, response: 100, requestTx: TX, responseTx: TX, page: `https://provian.ai/validations/?id=${HASH}` };
+    });
+    return { sent, askValidator, makeInstitutions: () => ({ askValidator }) as unknown as CommonsInstitutions };
+  };
+
+  it('asks in one step with --yes and says what becomes public', async () => {
+    setAgentCreds();
+    const a = asking();
+    const deps = quietDeps({ makeInstitutions: a.makeInstitutions });
+    const r = await cmdAskValidator({ ...flags, yes: true }, deps);
+    expect(r).toMatchObject({ status: 'answered', answer: 'yes', response: 100, response_tx_url: `https://basescan.org/tx/${TX}` });
+    expect(a.askValidator.mock.calls[0][0]).toMatchObject({ agentId: '1234720', question: { field: 'work.witnessed', op: 'gte', threshold: 10000 }, privateKeyHex: AGENT_KEY });
+    expect(deps.lines.join('\n')).toMatch(/public for good/);
+  });
+
+  it('RED: without --yes and without a prompt, nothing is sent', async () => {
+    setAgentCreds();
+    const a = asking();
+    const r = await cmdAskValidator(flags, quietDeps({ makeInstitutions: a.makeInstitutions, isInteractive: () => false }));
+    expect(r).toMatchObject({ status: 'error', error: expect.stringContaining('--yes') });
+    expect(a.sent).not.toHaveBeenCalled();
+  });
+
+  it('checks an answer from its link with no credentials, and fails one that does not check out', async () => {
+    const checkValidation = vi.fn(async () => ({ valid: false as const, reason: 'bad_signature' as const }));
+    const r = await cmdCheckValidation([`https://provian.ai/validations/?id=${HASH}`], {}, quietDeps({ checkValidation }));
+    expect(checkValidation).toHaveBeenCalledWith(HASH, {});
+    expect(r).toMatchObject({ status: 'error', valid: false, reason: 'bad_signature' });
   });
 });

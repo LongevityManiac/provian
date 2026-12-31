@@ -6,7 +6,7 @@
  * remote /mcp endpoint). Never edit the mirror directly; edit the canonical
  * copy and run `scripts/sync-mcp-core.sh` from the repo root.
  *
- * The core is transport-agnostic: the stdio server (npx @provian/mcp@2.0.3) and the
+ * The core is transport-agnostic: the stdio server (npx @provian/mcp@2.1.0) and the
  * relay's streamable-HTTP /mcp endpoint both assemble the SAME tool set from
  * these definitions. Handlers speak to the Provian REST API over fetch — they
  * never reach into relay internals, so every existing auth path, rate limit,
@@ -178,6 +178,22 @@ export interface ToolContext {
    * present_challenge). Absent on the hosted endpoint, which never reads the relay's own disk for a caller.
    */
   readLocalFile?: (path: string) => string;
+  /**
+   * Local mode only: sign one of ask_validator's two calls (the ERC-8004 registry request, or a PVT
+   * burn) with this wallet's own encrypted key, and hold it unsent until `broadcast`. The signer
+   * itself refuses any other call. Absent on the hosted endpoint, which holds no key: hosted
+   * callers sign and send those calls themselves.
+   */
+  signBaseCall?: (call: { to: string; data: string }) => Promise<{
+    readonly hash: string;
+    broadcast(): Promise<void>;
+    /** Waits for the transaction to be mined. */
+    mined(): Promise<'success' | 'reverted'>;
+  }>;
+  /** Tests only: waits between reads (default: real time). */
+  sleep?: (ms: number) => Promise<void>;
+  /** Tests only: one eth_call on Base (default: the two built-in RPCs). Null when the contract reverts. */
+  baseCall?: (to: string, data: string) => Promise<string | null>;
   /** Local mode only: does this wallet have a hardware device statement source on this machine? */
   hasDeviceStatementSource?: (walletId: string) => boolean;
   withLocalSovereignIdentity?: <T>(

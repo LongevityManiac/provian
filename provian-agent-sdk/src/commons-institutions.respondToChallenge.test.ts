@@ -103,6 +103,12 @@ describe('CommonsInstitutions.respondToChallenge', () => {
     expect(r.txHash).toBe(BURN_TX);
   });
 
+  it('share-only withholds the rest of the record from the requester', async () => {
+    const predicates = [{ field: 'work.witnessed', op: 'gte' as const, threshold: 1 }];
+    await institutions.respondToChallenge({ audience: AUD, challenge: CHAL, predicates }, { privateKeyHex: KEY, rpcUrl: RPC, share: [] });
+    expect(presentSpy).toHaveBeenCalledWith(expect.objectContaining({ disclosure: { redact: [], predicates, share: [] } }));
+  });
+
   it('bare challenge → pe_fact tier (cheaper floor), no disclosure', async () => {
     floorSpy.mockResolvedValue(5n * 10n ** 18n);
     const r = await institutions.respondToChallenge({ audience: AUD, challenge: CHAL }, { privateKeyHex: KEY, rpcUrl: RPC });

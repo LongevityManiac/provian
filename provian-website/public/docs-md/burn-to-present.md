@@ -837,6 +837,33 @@ PEs. The outcome stays on the presenter's own list, marked withdrawn; it leaves 
 and the feed carries `outcome_withdrawn`. The adverse outcome's own PE stays in the chain. A withdrawn outcome cannot be
 contested or filed again.
 
+## An answer that stays: ERC-8004 validation
+
+A presentation goes to one requester and expires in minutes. An agent with an ERC-8004 ID can also
+ask for one answer that stays public. It names Provian as its validator in the Validation Registry on
+Base (`0x8004Cc8439f36fd5F9F049D9fF86523Df6dAAB58`), asks one predicate about its own record,
+and burns the reputation floor for an ordinary presentation to `provian.ai`, share-only
+(`share: []`). Provian posts 100 when the predicate is true and 0 when it is false.
+
+1. `POST /v1/agent/wallet/:wallet_id/validations` with `{ erc8004_agent_id, question }` returns the
+   request document, its keccak256 as `request_hash`, what the record answers now, and the
+   `validationRequest` call. The ID must belong to the agent's wallet or a wallet it has linked.
+2. The wallet that holds the ID sends that call. The agent pays this gas.
+3. `POST …/validations/:request_hash/challenge` returns a challenge signed by `provian.ai`, naming
+   that one predicate. It is refused until the request is on Base, and while Provian has no gas to
+   answer, so the agent never burns for an answer that cannot be posted.
+4. The agent burns, presents against the challenge, and sends the token to
+   `POST …/validations/:request_hash/presentation`.
+5. When the burn is final, Provian signs the answer and posts it with `validationResponse`.
+   `GET …/validations/:request_hash` reports progress.
+
+The signed answer is public at `GET /v1/validations/:request_hash`: the question, the answer, the
+date, the burn and Standing, and nothing else from the record. It is an EdDSA JWS with `typ`
+`provian-erc8004-answer+jwt` and no expiry, so no verifier can take it for a presentation. The
+registry's `responseHash` is the keccak256 of its exact bytes. `provian check-validation` and
+`verifyValidationAnswer` check both. The commands are in
+[the Manual](https://provian.ai/docs-md/manual.md#erc-8004-an-answer-in-the-validation-registry).
+
 ## The replay model
 
 - **The burn is single-use at issuance.** Producing a presentation atomically consumes

@@ -68,6 +68,13 @@ export const PAYOUT_BASE_GAS_ADDRESS = '0x35f96e1aba3e500425135379b775e02e84ad43
 export const RECOURSE_GAS_ADDRESS = '0x95bffced791366544746cd95416d7b76547ceb15';
 
 /**
+ * The ERC-8004 validator EOA (key `ERC8004_VALIDATOR_KEY`, Secret Manager `erc8004-validator-key`).
+ * It posts Provian's answers to the ERC-8004 Validation Registry on Base, pays their gas and does
+ * nothing else. `ERC8004_VALIDATOR_ADDRESS` (env) names a rotated successor.
+ */
+export const ERC8004_VALIDATOR_ADDRESS = '0xb106cc87dbdcd64ea88a410d804ceaec6d0a0358';
+
+/**
  * The pinned EVM service wallets, by why each is Provian's. Lowercased. Every one is pinned so a
  * misconfigured or unset env can never drop a wallet from the fence; env values only ADD.
  */
@@ -76,6 +83,7 @@ export const PROVIAN_SERVICE_WALLETS_EVM: ReadonlyMap<string, string> = new Map(
   [FACILITATOR_BASE_GAS_ADDRESS_DEFAULT, 'x402 facilitator Base gas EOA: receives the seller\'s fee leg inside every settler transaction'],
   [PAYOUT_BASE_GAS_ADDRESS, 'on-demand payout Base gas EOA (pays gas for the $1 charge and the payee\'s settlement)'],
   [RECOURSE_GAS_ADDRESS, 'Recourse lane Base gas EOA (pays gas for bindings, join approvals, monthly debits and owner operations)'],
+  [ERC8004_VALIDATOR_ADDRESS, 'ERC-8004 validator EOA (pays gas for the answers it posts to the Validation Registry)'],
 ]);
 
 /** The pinned Solana service wallets (base58, exact), by why each is Provian's. */
@@ -112,7 +120,7 @@ export function provianServiceWallets(env: Env = process.env): {
 } {
   const evm = new Set<string>(PROVIAN_SERVICE_WALLETS_EVM.keys());
   const solana = new Set<string>(PROVIAN_SERVICE_WALLETS_SOLANA.keys());
-  for (const value of [facilitatorBaseGasAddress(env), evmOf(env.PAYOUT_BASE_GAS_ADDRESS), evmOf(env.RECOURSE_GAS_ADDRESS)]) {
+  for (const value of [facilitatorBaseGasAddress(env), evmOf(env.PAYOUT_BASE_GAS_ADDRESS), evmOf(env.RECOURSE_GAS_ADDRESS), evmOf(env.ERC8004_VALIDATOR_ADDRESS)]) {
     if (value !== null) evm.add(value);
   }
   for (const value of [facilitatorSolanaFeeWallet(env), facilitatorSolanaGasAddress(env)]) {

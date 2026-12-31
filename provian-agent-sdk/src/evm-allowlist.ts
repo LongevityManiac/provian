@@ -24,6 +24,9 @@
 import { base, arbitrum, optimism, type Chain as ViemChain } from 'viem/chains';
 import { BASE_PVT9_ADDRESSES, resolveBondPoolAddress, resolveEscrowUsdcAddress, resolvePoolAddress } from './contract-addresses';
 
+/** The ERC-8004 Validation Registry on Base: where an agent asks a validator, and the validator answers. */
+export const ERC8004_VALIDATION_REGISTRY = '0x8004Cc8439f36fd5F9F049D9fF86523Df6dAAB58' as const;
+
 /** Mainnets the signer supports today. */
 export type SupportedChain = 'base' | 'arbitrum' | 'optimism';
 
@@ -118,6 +121,7 @@ function baseContractAllowlist(): Record<string, `0x${string}`> {
   // target guard.
   const pool = resolvePoolAddress('base');
   if (pool) entries.Pool = pool;
+  entries.ERC8004ValidationRegistry = ERC8004_VALIDATION_REGISTRY;
   return entries;
 }
 

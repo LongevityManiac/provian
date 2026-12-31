@@ -287,7 +287,7 @@ export function checkSignedStructure(env: ChallengeEnvelope): ChallengeInvalidRe
   return null;
 }
 
-function verifyEd25519(message: string, sigB64url: string, key: RequesterJwk): boolean {
+export function verifyEd25519(message: string, sigB64url: string, key: RequesterJwk): boolean {
   if (!BASE64URL_RE.test(sigB64url)) return false;
   if (key.kty !== 'OKP' || key.crv !== 'Ed25519' || typeof key.x !== 'string') return false;
   const sig = Buffer.from(sigB64url, 'base64url');

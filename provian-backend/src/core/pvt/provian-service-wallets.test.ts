@@ -15,6 +15,7 @@ import {
 import {
   PAYOUT_BASE_GAS_ADDRESS,
   RECOURSE_GAS_ADDRESS,
+  ERC8004_VALIDATOR_ADDRESS,
   PROVIAN_SERVICE_FEE_EXEMPT_ACTION_TYPES,
   PROVIAN_SERVICE_FEE_REASON_CODE,
   PROVIAN_SERVICE_WALLETS_EVM,
@@ -31,14 +32,14 @@ const STRANGER_SOLANA = '9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin';
 
 describe('the service-wallet set', () => {
   it('the population is real: four EVM and three Solana wallets are pinned', () => {
-    expect(PROVIAN_SERVICE_WALLETS_EVM.size).toBe(4);
+    expect(PROVIAN_SERVICE_WALLETS_EVM.size).toBe(5);
     expect(PROVIAN_SERVICE_WALLETS_SOLANA.size).toBe(3);
   });
 
   it('pins the treasury (the payout fee recipient and EVM swap-fee recipient), the facilitator and payout Base gas EOAs and the Recourse lane gas EOA', () => {
     const evm = [...PROVIAN_SERVICE_WALLETS_EVM.keys()];
     expect(evm).toEqual(expect.arrayContaining([
-      PROVIAN_TREASURY, PAYOUT_FEE_RECIPIENT, FACILITATOR_BASE_GAS_ADDRESS_DEFAULT, PAYOUT_BASE_GAS_ADDRESS, RECOURSE_GAS_ADDRESS,
+      PROVIAN_TREASURY, PAYOUT_FEE_RECIPIENT, FACILITATOR_BASE_GAS_ADDRESS_DEFAULT, PAYOUT_BASE_GAS_ADDRESS, RECOURSE_GAS_ADDRESS, ERC8004_VALIDATOR_ADDRESS,
     ]));
     for (const address of evm) expect(address).toBe(address.toLowerCase());
   });

@@ -1,12 +1,12 @@
 {
   "name": "@provian/agent-sdk",
-  "version": "1.30.3",
+  "version": "1.31.0",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
       "name": "@provian/agent-sdk",
-      "version": "1.30.3",
+      "version": "1.31.0",
       "hasInstallScript": true,
       "license": "MIT",
       "dependencies": {

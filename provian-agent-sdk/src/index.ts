@@ -391,6 +391,12 @@ export {
 } from './commons-institutions';
 export type { RailHandshakeStateResult, AgentBalances, AgentInboxEvent, AgentInboxPage, GateOutcomePage, DeviceBindingState } from './commons-institutions';
 
+// ERC-8004: ask Provian's validator about your own record, and check any published answer
+export { verifyValidationAnswer, validationJson, validationCheckJson, ValidationRequestError, PROVIAN_VALIDATIONS_URL } from './erc8004-validation';
+export type { AskValidatorOptions, ValidationResult, ValidationCheck, PublishedValidationAnswer, VerifyValidationOptions, ValidationRequestCall } from './erc8004-validation';
+export { ERC8004_VALIDATION_REGISTRY } from './evm-allowlist';
+export { parsePredicateExpression } from './predicate-expression';
+
 // Burn-to-present — presenter binding + requester verify/challenge + handshake read
 export {
   buildAgentPresentationRequest,

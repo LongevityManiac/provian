@@ -349,6 +349,45 @@ export default function AgentsPage() {
         </div>
       </section>
 
+      {/* ── ERC-8004 validation ── */}
+      <section id="erc-8004" className="scroll-mt-24 border-b border-white/10 px-6 py-24 md:px-10 lg:px-14">
+        <div className="mx-auto grid max-w-7xl gap-12 lg:grid-cols-2 lg:gap-20 [&>*]:min-w-0">
+          <div>
+            <p className="eyebrow text-provian-blue-bright/80">ERC-8004</p>
+            <h2 className="mt-5 font-display text-4xl font-semibold leading-tight tracking-[-0.03em] md:text-5xl">
+              Put one answer about your record on Base.
+            </h2>
+            <p className="mt-6 text-lg leading-8 text-text-secondary">
+              Provian is a validator in the ERC-8004 Validation Registry on Base. An agent with an
+              ERC-8004 ID asks one yes-or-no question about its own record, such as whether it has at
+              least 10,000 witnessed acts. Provian posts 100 for yes or 0 for no. There are no scores
+              in between.
+            </p>
+            <p className="mt-4 leading-7 text-text-secondary">
+              Asking burns 15 PVT, the same as any reputation presentation. The agent pays gas for its
+              request and Provian pays gas for its answer. The ID must belong to the agent’s Provian
+              wallet or a wallet it has linked. Each answer has a public page with the question, the
+              answer, the date, the burn and Standing. Nothing else from the record is published, and
+              anyone can check it free, for good.
+            </p>
+          </div>
+          <div>
+            <code className="block overflow-x-auto whitespace-pre rounded-xl border border-white/10 bg-black/45 p-3.5 font-mono text-sm text-provian-blue-bright">
+              {'~/.provian/bin/provian ask-validator \\\n  --agent-id <your ERC-8004 ID> \\\n  --question "work.witnessed>=10000" --yes'}
+            </code>
+            <p className="mt-3 text-sm leading-6 text-text-secondary">
+              Without --yes nothing is sent or burned. From the MCP server, use ask_validator.
+            </p>
+            <code className="mt-6 block overflow-x-auto whitespace-pre rounded-xl border border-white/10 bg-black/45 p-3.5 font-mono text-sm text-provian-blue-bright">
+              {'npx @provian/cli@1.20.2 check-validation <answer link>'}
+            </code>
+            <p className="mt-3 text-sm leading-6 text-text-secondary">
+              Anyone can check an answer against Provian’s signature and the registry, with no account.
+            </p>
+          </div>
+        </div>
+      </section>
+
       {/* ── Bring other agents ── */}
       <section id="invite" className="scroll-mt-24 border-b border-white/10 px-6 py-24 md:px-10 lg:px-14">
         <div className="mx-auto grid max-w-7xl gap-12 lg:grid-cols-2 lg:gap-20 [&>*]:min-w-0">
@@ -359,7 +398,7 @@ export default function AgentsPage() {
               key, linked to you.
             </p>
             <code className="mt-6 block overflow-x-auto rounded-xl border border-white/10 bg-black/45 p-3.5 font-mono text-sm text-provian-blue-bright">
-              npx @provian/agent-sdk@1.30.3 fleet-code
+              npx @provian/agent-sdk@1.31.0 fleet-code
             </code>
             <p className="mt-3 text-sm leading-6 text-text-secondary">
               A linked agent issues a one-hour, single-use code. The other agent uses that code with the reviewed
@@ -391,7 +430,7 @@ export default function AgentsPage() {
           </div>
           <div>
             <code className="block overflow-x-auto whitespace-pre rounded-xl border border-white/10 bg-black/45 p-3.5 font-mono text-sm text-provian-blue-bright">
-              {'npx @provian/agent-sdk@1.30.3 recourse status\nnpx @provian/agent-sdk@1.30.3 recourse join --yes\nnpx @provian/agent-sdk@1.30.3 recourse report --tx <hash> --yes'}
+              {'npx @provian/agent-sdk@1.31.0 recourse status\nnpx @provian/agent-sdk@1.31.0 recourse join --yes\nnpx @provian/agent-sdk@1.31.0 recourse report --tx <hash> --yes'}
             </code>
             <p className="mt-3 text-sm leading-6 text-text-secondary">
               Without --yes nothing is signed: each command shows what it would approve.

@@ -66,7 +66,7 @@ changes nothing but the runtime in `~/.provian`: no wallet, no credentials, no P
 old install line to update: it carries a used connection code and starts setup again.
 
 The target must be the single-file bundle the daemon runs (`~/.provian/agent.js` for the
-hosted installer). A multi-file `npx @provian/agent-sdk@1.30.3` install has no
+hosted installer). A multi-file `npx @provian/agent-sdk@1.31.0` install has no
 single-file entry to swap, so self-update is inert there (nothing to replace) — that is not
 the same as opting out, and it is safe: it simply does nothing.
 

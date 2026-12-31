@@ -5,9 +5,9 @@
  * - the hosted single-file bundle (`curl -fsSL https://provian.ai/install.sh | … sh` → `~/.provian/agent.js`),
  * whose installed command is the `~/.provian/bin/provian` wrapper (it execs the runtime that
  * wrote it on the bundle — see provian-shim.ts);
- * - the npm-installed SDK (`npx @provian/agent-sdk@1.30.3 …`).
+ * - the npm-installed SDK (`npx @provian/agent-sdk@1.31.0 …`).
  * the curl line is canonical and its quirks are bugs — the hosted path never
- * names an npx or npm command (npm is unpublished until the flip, so `npx @provian/agent-sdk@1.30.3 …`
+ * names an npx or npm command (npm is unpublished until the flip, so `npx @provian/agent-sdk@1.31.0 …`
  * E404s there).
  *
  * The choice is made at BUNDLE BUILD TIME: `scripts/build-bootstrap-bundle.mjs` defines
@@ -41,11 +41,11 @@ export const HOSTED_CLI_PREFIX_WINDOWS = '& "$HOME\\.provian\\bin\\provian.cmd"'
  * The npm package's command prefix. Gated on `HOSTED_BUNDLE` itself (not only on the `hosted`
  * parameter) so the literal folds away in the bundle, where the parameter is not a constant.
  */
-const NPM_CLI_PREFIX: string = HOSTED_BUNDLE ? HOSTED_CLI_PREFIX : 'npx @provian/agent-sdk@1.30.3';
+const NPM_CLI_PREFIX: string = HOSTED_BUNDLE ? HOSTED_CLI_PREFIX : 'npx @provian/agent-sdk@1.31.0';
 const npmUpgrade = HOSTED_BUNDLE ? () => '' : (published: string | null) =>
   published && /^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(published)
     ? ['npm', 'i', '--save-exact', '@provian/agent-sdk@' + published].join(' ')
-    : 'npm i --save-exact @provian/agent-sdk@1.30.3';
+    : 'npm i --save-exact @provian/agent-sdk@1.31.0';
 
 /** The command prefix for this runtime (and, for the hosted wrapper, this platform). */
 export function cliPrefix(hosted: boolean = HOSTED_BUNDLE, plat: NodeJS.Platform = process.platform): string {

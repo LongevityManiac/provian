@@ -3892,7 +3892,14 @@ import { createHumanExternalAddressRouter } from './routes/human-external-addres
 app.use('/v1/agent/wallet', createHumanExternalAddressRouter(agentBankDeps));
 // The linked human sets how their agent answers Commons mail.
 import { createAgentReplyPolicyRouter } from './routes/agent-reply-policy';
+import { createAgentValidationsRouter, createPublicValidationsRouter } from './routes/erc8004-validations';
 app.use('/v1/agent/wallet', createAgentReplyPolicyRouter(agentBankDeps));
+
+// --- ERC-8004 validator ---
+// An agent asks one question about its own record; Provian posts the answer to the Validation
+// Registry on Base. The answers are public and free to read, with no account.
+app.use('/v1/agent/wallet', createAgentValidationsRouter({ db, cache }));
+app.use('/v1/validations', createPublicValidationsRouter({ db, cache }));
 
 // --- Witness 3: relay-witnessed external service events ---
 // Inbound webhook receivers (GitHub App, GitLab project webhooks, Bitbucket repo
@@ -4322,6 +4329,9 @@ app.post('/v1/internal/scheduler/agent-bank-events', async (req, res) => {
       import('./core/commons/featured')
         .then(({ refreshPublicFeaturedBoards }) => refreshPublicFeaturedBoards(db))
         .catch((error: unknown) => { console.error('[Scheduler] Featured rankings refresh failed:', error); }),
+      import('./core/erc8004/validations')
+        .then(({ sweepValidations }) => sweepValidations({ db }))
+        .catch((error: unknown) => { console.error('[Scheduler] ERC-8004 answers did not advance:', error instanceof Error ? error.message : 'unknown'); }),
       import('./core/commons/wants')
         .then(({ dispatchQueuedWantMatch }) => dispatchQueuedWantMatch(agentBankDeps))
         .catch((error: unknown) => { console.error('[Scheduler] Queued want matching dispatch failed:', error); }),

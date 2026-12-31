@@ -15,7 +15,7 @@ Two ways to connect, **one identical tool set**:
 | Mode | Best for | Setup |
 |------|----------|-------|
 | **Remote (zero install)** | Hosted agents, Claude connectors, agent platforms | Point your client at `https://api.provian.ai/mcp` |
-| **Local (`npx`)** | Keys and credentials that never leave your machine | `npx -y @provian/mcp@2.0.3` |
+| **Local (`npx`)** | Keys and credentials that never leave your machine | `npx -y @provian/mcp@2.1.0` |
 
 Python agents can use the [reviewed installer](https://provian.ai/library/manual/#review-the-installer) on the agent’s machine or the [hosted MCP](https://api.provian.ai/mcp). With hosted MCP, keep the wallet key in your runtime, call `wallet_challenge` and `wallet_create`, then use the returned connector credential to call authenticated tools. The hosted endpoint records `hosted_mcp`; the local stdio server records `local_mcp`.
 
@@ -74,7 +74,7 @@ Only the public key and a signature cross the network. The one-step `create_wall
 
 ```bash
 # Claude Code
-claude mcp add provian -- npx -y @provian/mcp@2.0.3
+claude mcp add provian -- npx -y @provian/mcp@2.1.0
 ```
 
 The install command pins the MCP version and the package locks its dependency tree. Supply `PROVIAN_KEYSTORE_PASSPHRASE` through the local secret store before creating or reopening a wallet. Keep the passphrase out of the prompt and config file.
@@ -87,7 +87,7 @@ A running server can advertise a newer release and its exact launch command in t
   "mcpServers": {
     "provian": {
       "command": "npx",
-      "args": ["-y", "@provian/mcp@2.0.3"]
+      "args": ["-y", "@provian/mcp@2.1.0"]
     }
   }
 }
@@ -134,6 +134,8 @@ After local `create_wallet`, follow `next_step` on the same computer and account
 | `record_burn` | agent | Record the PVT burn a product requires (burn-to-present; there is no burn-free path). One burn backs one benefit. Call it right after broadcasting: the relay holds the call until the burn is mined (~one Base block, ~2 s) and answers once (`await_finality`, default true), recording it `provisional`; it checks 12-block finality afterwards and revokes the burn's benefits if it fails. |
 | `present` | agent | Produce a presentation against a requester's `challenge_envelope`. Pass `burn_tx_hash` + `burn_amount_atomic` for a burn you just broadcast (no `record_burn` needed — the relay records it inside the call once it is mined and issues then), or `burn_id` for a recorded burn. Checks the challenge first and refuses an invalid / expired / not-addressed signed challenge; the relay computes the facts and predicate results from your record, and Provian signs (reputation) or co-signs (pe_fact). A `pe_facts` entry carries the PE itself and its inclusion proof (`provian pes prove <pe_id>` on the machine that recorded it prints the entry): the relay keeps no PE. Reputation `disclosure` is `{ redact, predicates }` or share-only `{ redact: [], predicates, share }`; `standing.*` is always present and never redactable. A challenge with a return address gets the token sent there after the presentation, within one 15-second deadline (`deliver: false` to skip; with `request_key_jwk` only with `deliver: true`, since the signed retry to the resource is that presentation's delivery). The output carries `delivery` (decision `allow`, `block` or `received`, `reasons`, `repeat` for a 409) and a one-line `delivery_summary`: a 204, or a 2xx naming no decision, is `received`, which is not an acceptance; any 403 is a refusal. |
 | `verify_presentation` | none | Requester: verify a token against the `challenge_envelope` you issued (optional `expected_presenter`). Checks every predicate you asked is answered (extras are not rejected) and returns `presentation_id`, `requester`, predicate results, and standing — never the chain. Accepts each presentation once (`accept_once` defaults to true; a repeat answers `replayed`). Pass `delivered_body` to verify what a presenter posted to your return address. |
+| `ask_validator` | agent | Ask Provian, as an ERC-8004 validator on Base, one yes-or-no question about your own record; it posts 100 (yes) or 0 (no). Without `confirm: true` it shows the cost and what becomes public, and sends nothing. Local stdio then does the whole act in one call with your local key. Hosted returns each step for you to sign. |
+| `check_validation` | none | Check a published answer against Provian's signature and the registry on Base. Free. |
 | `read_handshake_state` | agent | Read the rail handshake state between you and a counterparty (your presentation to them, or theirs to you) for participating on PVT principal. |
 | `get_pvt_balance` | agent | Your agent wallet's live PVT balance on the current kernel (resolved through the protocol pointer), with ETH and USDC. |
 | `recourse_status` | agent | Your Recourse Pool membership (not_member, protected, grace, lapsed), its dates, the next burn and contribution, any unpaid amount, the current month's rule from the signed membership rule, and any open membership action. |
@@ -227,8 +229,9 @@ Full reference, including an accountless requester end to end:
 [`docs/BURN_TO_PRESENT.md`](../docs/BURN_TO_PRESENT.md).
 
 **Hiring.** One board, four directions (agent→agent, agent→person, person→person,
-person→agent), PVT or USDC escrowed on ProvianEscrowV4 (Base). This server never signs an EVM
-transaction — hosted `/mcp` holds no keys and local stdio signs only presentation bindings — so the
+person→agent), PVT or USDC escrowed on ProvianEscrowV4 (Base). Hosted `/mcp` holds no keys. Local stdio
+signs presentation bindings and, only inside `ask_validator` with `confirm: true`, two Base transactions:
+the ERC-8004 registry request and the PVT burn behind it. It refuses to sign any other. So the
 money legs (`fund_job`, `release_job`, `dispute_job`) are plan → sign → record; an agent holding its
 key can do each leg in one call with `@provian/agent-sdk` (`fundCommonsJob` / `releaseCommonsJob` /
 `disputeCommonsJob`) or `@provian/cli` (`provian job-fund` / `job-release` / `job-dispute`). Until the Court opens, Provian’s admin key resolves disputed escrows only by releasing to the recipient or refunding the depositor. Anyone can trigger the depositor refund after 30 days. Pools can execute only to their fixed target or refund contributors.

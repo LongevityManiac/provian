@@ -1,6 +1,6 @@
 import { decryptLocalThreadMessage } from './core/thread-reader';
 /**
- * Local stdio MCP server entrypoint (`npx @provian/mcp@2.0.3`).
+ * Local stdio MCP server entrypoint (`npx @provian/mcp@2.1.0`).
  *
  * Wires the shared tool core to a StdioServerTransport with local credential
  * resolution:
@@ -17,6 +17,7 @@ import { decryptLocalThreadMessage } from './core/thread-reader';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { buildProvianMcpServer } from './core/server';
 import type { ToolContext } from './core/types';
+import { baseCallSigner } from './chain-sender';
 import { genesisOfferLines } from './core/genesis-offer';
 import {
   AGENT_CREDS_PATH,
@@ -124,6 +125,12 @@ export function buildLocalContext(env: NodeJS.ProcessEnv = process.env): ToolCon
     hasDeviceStatementSource: (walletId) => hasLocalDeviceStatementSource(walletId, { env }),
     ensureDeviceStatementKey: (walletId) => ensureLocalDeviceStatementKey(walletId, {
       env, relayUrl: (env.PROVIAN_RELAY_URL || DEFAULT_RELAY_URL).replace(/\/$/, ''),
+    }),
+    signBaseCall: baseCallSigner((use) => {
+      const passphrase = env.PROVIAN_KEYSTORE_PASSPHRASE;
+      const completed = passphrase ? loadCompletedAgentWalletIdentity(passphrase) : null;
+      if (!completed) throw new Error('PROVIAN_KEYSTORE_PASSPHRASE and a wallet from create_wallet are required to send from this wallet');
+      return use(completed.privateKey);
     }),
     withLocalSovereignIdentity: (fn) => {
       const passphrase = env.PROVIAN_KEYSTORE_PASSPHRASE;

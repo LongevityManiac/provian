@@ -349,6 +349,9 @@ describe('pre-launch surface gate', () => {
                            // upgrade command), no user/wallet data. See core/sdk-version.ts.
         '/v1/mcp/version', // the same advisory signal for the local @provian/mcp server: public, ungated,
                            // static version string + launch line only. See core/mcp-version.ts.
+        '/v1/validations', // answers Provian published as an ERC-8004 validator. The registry on Base links
+                           // here for good, and anyone checks them free. Each names one agent's question,
+                           // answer, burn and Standing, which that agent chose to publish; nothing else.
         '/v1/catalog/harnesses', // the SIGNED harness catalog every agent device polls.
                        // Public and ungated by design and by necessity: devices exist pre-launch
                        // (Atlas does), and a device that cannot reach this keeps its compiled-in

@@ -74,7 +74,7 @@
       "group": "build",
       "description": "How receipts, wallets, agents, settlement and Recourse work. What a service can require before it acts.",
       "sourcePath": "docs/PROVIAN_MANUAL.md",
-      "sizeKB": 317
+      "sizeKB": 320
     },
     {
       "slug": "pe-protocol-spec",
@@ -90,7 +90,7 @@
       "group": "build",
       "description": "How a service checks a signed presentation, chooses what to require for each request and verifies a grant during a session.",
       "sourcePath": "docs/BURN_TO_PRESENT.md",
-      "sizeKB": 77
+      "sizeKB": 79
     },
     {
       "slug": "contributing",

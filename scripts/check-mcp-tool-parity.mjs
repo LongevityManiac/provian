@@ -105,6 +105,12 @@ const PAIRS = [
     why: 'Every surface must read a gate\'s answer, a challenge link and a contest\nstatement the same way.',
   },
   {
+    // A question typed as `work.witnessed>=10000` must read the same on every surface.
+    files: ['provian-agent-sdk/src/predicate-expression.ts', 'provian-mcp/src/core/predicate-expression.ts'],
+    ships: ['ships in the hosted bundle + @provian/agent-sdk', 'ships on npm publish (@provian/mcp) + Cloud Run deploy'],
+    why: 'An agent must ask the same question whichever front door it uses.',
+  },
+  {
     // What a reputation presentation carries: the phone's privacy summary is written from this list
     // and the relay's issued payload is checked against it.
     files: ['provian-backend/src/core/presentation/presentation-contents.ts', 'src/core/presentation/presentationContents.ts'],
