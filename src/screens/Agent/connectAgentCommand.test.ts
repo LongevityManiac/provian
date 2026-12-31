@@ -131,7 +131,7 @@ describe('the screens read the switch', () => {
   it('the commands are the real ones each package ships', () => {
     expect(NPX_SDK_ONBOARD_CMD).toBe('npx @provian/agent-sdk@1.32.0 onboard');
     expect(NPX_SDK_FLEET_CODE_CMD).toBe('npx @provian/agent-sdk@1.32.0 fleet-code');
-    expect(NPX_CLI_FLEET_CODE_CMD).toBe('npx @provian/cli@1.21.0 fleet-code');
+    expect(NPX_CLI_FLEET_CODE_CMD).toBe('npx @provian/cli@1.22.0 fleet-code');
     expect(MCP_FLEET_CODE_TOOL).toBe('issue_fleet_code');
     expect(AGENT_FLEET_CODE_CMD).toBe('"$HOME/.provian/bin/provian" fleet-code');
     const sdkPkg = JSON.parse(readFileSync(resolve(__dirname, '../../../provian-agent-sdk/package.json'), 'utf8')) as { name: string; bin: Record<string, string> };
