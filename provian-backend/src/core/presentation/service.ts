@@ -75,6 +75,7 @@ import { resolveRailHandshakeConfig } from '../rail/invalidation';
 import { talkingPassLiveForBurn } from '../commons/speech-window';
 import { recordFirstPartyBurn, burnIdFor, BURN_RECORD_MAX_WAIT_MS, type BurnRecordDeps } from './burn-record';
 import {
+  challengeMinimumBurnAtomic,
   parseChallengeEnvelope,
   isSignedChallenge,
   verifyChallengeEnvelope,
@@ -235,14 +236,18 @@ export const TALKING_PASS_BELOW_FLOOR_REASON = 'talking_pass_below_floor';
 /**
  * The minimum burn a presentation must consume. A presentation to `provian:commons` opens the
  * Commons talking pass, which takes the reputation-tier floor (15 PVT at launch) for humans and
- * agents alike, whatever the tier; every other presentation takes its own tier's floor.
+ * agents alike, whatever the tier; every other presentation takes its own tier's floor, or the burn its
+ * signed challenge requires when that is more. A smaller burn is refused before it is consumed.
  */
 export async function presentationMinBurnAtomic(
   db: Pick<Firestore, 'collection'>,
   tier: 'pe_fact' | 'reputation',
   audience: string,
+  /** The burn the verified signed challenge requires, when it names one. */
+  requiredAtomic: bigint = 0n,
 ): Promise<{ minBurnAtomic: bigint; talkingPass: boolean }> {
-  const tierFloor = await resolvePresentationFloorAtomic(db, tier);
+  const floor = await resolvePresentationFloorAtomic(db, tier);
+  const tierFloor = requiredAtomic > floor ? requiredAtomic : floor;
   if (audience !== RAIL_COMMONS_AUDIENCE) return { minBurnAtomic: tierFloor, talkingPass: false };
   const passFloor = tier === 'reputation' ? tierFloor : await resolvePresentationFloorAtomic(db, 'reputation');
   return { minBurnAtomic: passFloor > tierFloor ? passFloor : tierFloor, talkingPass: true };
@@ -423,7 +428,7 @@ async function resolveSignedChallenge(
   input: ProducePresentationCommon,
   predicates: readonly import('./disclosure').PredicateRequest[] | null,
   disclosures: readonly { request: CanonicalDisclosureRequest }[] | null = null,
-): Promise<{ ok: true; signed: { requester: PresentationRequester; chalExp: number } | null } | ProduceFailure> {
+): Promise<{ ok: true; signed: { requester: PresentationRequester; chalExp: number; minBurnAtomic: bigint } | null } | ProduceFailure> {
   const env = input.challengeEnvelope;
   if (!env) return { ok: true, signed: null };
   if (env.audience !== input.audience || env.challenge !== input.challenge) {
@@ -459,7 +464,7 @@ async function resolveSignedChallenge(
   } else if (!named.every((n) => disclosures.some((d) => disclosureRequestMatches(d.request, n)))) {
     return fail(400, 'the presentation does not answer every disclosure request the signed challenge names (elect disclosed or declined for each)', 'challenge_disclosures_missing');
   }
-  return { ok: true, signed: { requester: verdict.requester, chalExp: env.expiresAt as number } };
+  return { ok: true, signed: { requester: verdict.requester, chalExp: env.expiresAt as number, minBurnAtomic: challengeMinimumBurnAtomic(env) ?? 0n } };
 }
 
 /**
@@ -970,7 +975,7 @@ export async function produceReputationPresentation(
     ...(disclosureProofs.length > 0 ? { disclosure_proofs: disclosureProofs } : {}),
   };
 
-  const { minBurnAtomic, talkingPass } = await presentationMinBurnAtomic(deps.db, 'reputation', audience);
+  const { minBurnAtomic, talkingPass } = await presentationMinBurnAtomic(deps.db, 'reputation', audience, v2?.minBurnAtomic);
   return consumeAndRecord(deps, {
     principal,
     burnId,
@@ -1112,7 +1117,7 @@ export async function producePeFactPresentation(
   };
   const presentation: Presentation = { tier: 'pe_fact', payload, proofs, provian_jws: provianJws };
 
-  const { minBurnAtomic, talkingPass } = await presentationMinBurnAtomic(deps.db, 'pe_fact', audience);
+  const { minBurnAtomic, talkingPass } = await presentationMinBurnAtomic(deps.db, 'pe_fact', audience, v2?.minBurnAtomic);
   return consumeAndRecord(deps, {
     principal,
     burnId,

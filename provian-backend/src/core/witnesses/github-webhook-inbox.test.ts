@@ -148,3 +148,29 @@ it('drains due work and publishes durable backlog health', async () => {
   expect(result.pending_sample).toBe(1);
   expect((await fake.collection('system_status').doc('github_webhook_inbox').get()).exists).toBe(true);
 });
+
+it('RED: an install nobody links waits quietly, still counts when linked, and is closed after three days', async () => {
+  const fake = createFakeFirestore(); const deps = { db: fake } as any; const row = () => fake.store.get(`${GITHUB_INBOX}/${id()}`)!;
+  await acceptGitHubWebhook(deps, input(payload));
+  jest.spyOn(handler, 'handleGitHubWebhook').mockResolvedValue({ status: 404, body: { error: 'install_not_found' } });
+  expect(await processGitHubReceipt(deps, id(), config)).toBe(false);
+  expect(row().status).toBe('awaiting_install'); expect(row().raw_body).toBeDefined();
+  // It is not our fault, so it raises no alarm even when it is due again.
+  row().received_at = Date.now() - 2 * 86_400_000; row().available_at = 0;
+  const { publishGitHubWebhookInboxHealth } = await import('./github-webhook-inbox');
+  expect(await publishGitHubWebhookInboxHealth(deps)).toEqual({ pending_sample: 0, alarm: false });
+  expect(await processGitHubReceipt(deps, id(), config)).toBe(false);
+  row().received_at = Date.now() - 4 * 86_400_000; row().available_at = 0;
+  expect(await processGitHubReceipt(deps, id(), config)).toBe(true);
+  expect(row().status).toBe('done');
+});
+
+it('a receipt that is really failing still raises the alarm', async () => {
+  const fake = createFakeFirestore(); const deps = { db: fake } as any;
+  await acceptGitHubWebhook(deps, input(payload));
+  jest.spyOn(handler, 'handleGitHubWebhook').mockResolvedValue({ status: 503, body: { error: 'pr_gate_sync_pending' } });
+  expect(await processGitHubReceipt(deps, id(), config)).toBe(false);
+  fake.store.get(`${GITHUB_INBOX}/${id()}`)!.received_at = Date.now() - 11 * 60_000;
+  const { publishGitHubWebhookInboxHealth } = await import('./github-webhook-inbox');
+  expect(await publishGitHubWebhookInboxHealth(deps)).toEqual({ pending_sample: 1, alarm: true });
+});

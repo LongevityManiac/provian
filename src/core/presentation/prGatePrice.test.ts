@@ -29,3 +29,19 @@ it('blocks the owner flow only for verified Provian PR challenges', async () => 
     expect(provianPrGateOwnerExempt(owner, null)).toBe(false);
     expect(provianPrGateOwnerExempt({ ...owner, audience: 'other.example' }, verified)).toBe(false);
 });
+
+describe('a price named in the signed challenge', () => {
+    const outside: ChallengeEnvelope = { ...envelope, challenge: envelope.challenge.replace('1447355401', '999'), sig: 'signed',
+        require: { minimum_burn_atomic: '22500000000000000000' } };
+    it('is the gate price once the signature verifies, and never rounds down', () => {
+        expect(provianPrGatePrice(outside, verified)).toBe(22.5);
+        expect(provianPrGatePrice({ ...outside, require: { minimum_burn_atomic: '22500000000000000001' } }, verified)).toBe(22.51);
+        expect(provianPrGatePrice({ ...outside, require: { minimum_burn_atomic: '500000000000000000000' } }, verified)).toBe(500);
+    });
+    it('RED: an unverified or invalid challenge sets no price, and an owner id on another repository is not exempt', async () => {
+        const { provianPrGateOwnerExempt } = await import('./prGatePrice');
+        expect(provianPrGatePrice(outside, null)).toBeNull();
+        expect(provianPrGatePrice(outside, { status: 'invalid', reason: 'bad_signature', envelope: outside })).toBeNull();
+        expect(provianPrGateOwnerExempt({ ...outside, challenge: outside.challenge.replace(':123:', ':229043875:') }, verified)).toBe(false);
+    });
+});

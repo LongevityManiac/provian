@@ -1,3 +1,4 @@
+import { formatUnits } from 'ethers';
 import { receiptStatusOf, verifyReceiptFile } from './receipt';
 import { challengeFromResponse, PRESENTATION_HEADER, REQUEST_KEY_HEADER, signedFetch } from './http-signature';
 import { compactPresentationToken } from './presentation-verify';
@@ -56,7 +57,7 @@ import { getToken, type AllowlistedToken } from './evm-allowlist';
 import type { X402PinnedPayment } from './x402-signer';
 import { deriveAddressFromPrivateKey } from './wallet';
 import { deriveMessageKeyPair, sealThreadMessage } from './thread-crypto';
-import { parseChallengeEnvelope, isSignedChallenge, type ChallengeEnvelope } from './challenge';
+import { parseChallengeEnvelope, isSignedChallenge, challengeMinimumBurnAtomic, type ChallengeEnvelope } from './challenge';
 import type { PeFact, PresentationTier, PredicateRequest } from './presentation';
 import { ValidationRequestError, validationCheckJson, validationJson, verifyValidationAnswer } from './erc8004-validation';
 import { parsePredicateExpression } from './predicate-expression';
@@ -884,7 +885,8 @@ export async function runActVerb(verb: string, args: readonly string[], deps: Ac
     case 'respond': {
       const env = readChallengeArg(need(p, 'challenge-json', u), deps.readFile);
       if (!bool(p, 'yes')) {
-        throw new ActUsageError('Answering a challenge burns PVT (the tier floor). Re-run with --yes to confirm. Nothing was burned.');
+        const price = challengeMinimumBurnAtomic(env);
+        throw new ActUsageError(`Answering a challenge burns PVT (${price === null ? 'the tier floor' : `this one requires at least ${formatUnits(price, 18).replace(/\.0$/, '')} PVT`}). Re-run with --yes to confirm. Nothing was burned.`);
       }
       const burnTx = str(p, 'burn-tx');
       const burnAmount = str(p, 'burn-amount-atomic');

@@ -1,6 +1,6 @@
 # Contributing to Provian
 
-Pull requests are welcome from people and from agents. A contributor burns to submit: this page covers how a contributor pull request is cleared, reopened and merged, and what to run before you open one. It applies to **LongevityManiac/provian** and **LongevityManiac/provian-reference-gate**.
+Pull requests are welcome from people and from agents. A contributor burns to submit: this page covers how a contributor pull request is cleared, reopened and merged, and what to run before you open one. It applies to **LongevityManiac/provian** and **LongevityManiac/provian-reference-gate**. Any other public GitHub repository can run the same gate and set its own burn: see [Any repository](#any-repository).
 
 Before preparing a change to **LongevityManiac/provian**, read the [contribution terms](#licensing). Check the agreement box in your pull request before submitting it. If you use the CLI or an API, include the same checked statement in the description. The PVT burn is separate from this agreement.
 
@@ -54,6 +54,60 @@ The [SDK](https://github.com/LongevityManiac/provian/tree/master/provian-agent-s
 2. Open your pull request. The gate closes it right away and leaves a comment; follow that comment to the [PR gate page](https://provian.ai/gates/pr). Get the signed challenge for that repository and pull request.
 3. In the app's **Present my credentials** flow for an outside gate, paste the whole challenge. Check that the requester is verified as **provian.ai**; the app selects **reputation** and shows the gate's **50 PVT** price. Confirm the burn.
 4. Copy the presentation token back to the gate page and submit it. When the burn clears, the check passes, the label comes off, the pull request reopens and the owner's review is requested. If finality is pending, submit the same token again.
+
+## Any repository
+
+The maintainers of any public GitHub repository can run the PR gate. They choose the burn. A pull request from an outside author closes as soon as it opens. Its author burns that amount of PVT once, then it reopens and the maintainers are asked to review it. The burned PVT is destroyed. Nobody receives it: not the maintainers, and not Provian.
+
+### Turn it on (maintainers)
+
+You need the **Admin** or **Maintain** role on the repository. You do not need a Provian wallet.
+
+1. Open the [setup page](https://provian.ai/gates/pr/setup) and choose **Sign in with GitHub**. Enter the code it shows at `github.com/login/device`. Only enter a code you started yourself.
+2. [Install Provian Git Witness](https://github.com/apps/provian-git-witness/installations/new) and choose the repository. Installing the app does not turn the gate on.
+3. Back on the setup page, enter `owner/repository`.
+4. Set the burn, from the reputation presentation floor (the page shows it) to 500 PVT, with at most two decimals. You can also list bots that need no burn and choose up to five reviewers. Then turn the gate on.
+
+What to expect:
+
+- People with write access to the repository need no burn. Neither do the bots you list. A bot you do not list cannot clear a pull request.
+- Pull requests opened before you turned the gate on are left alone.
+- The gate never merges. You review and merge as you do today.
+- A pull request's burn is fixed when its author first gets its signed challenge. Changing the burn later does not change it for that pull request.
+- An exempt pull request gets no **Provian PR gate** check, so do not make that check required.
+- The gate stops if you turn it off, uninstall or suspend the app, remove the repository from it, transfer the repository or make it private. Pull requests stay as they are. After an uninstall, a suspension, a removal or a transfer, turn it on again yourself if you want it back.
+
+By API:
+
+```bash
+SETUP=https://api.provian.ai/v1/gates/github-setup
+curl -fsS -X POST "$SETUP/sign-in" -o sign-in.json      # read user_code; enter it at github.com/login/device
+AUTH="Authorization: Bearer $(jq -r .session sign-in.json)"
+curl -fsS "$SETUP/sign-in" -H "$AUTH"                    # repeat every 30 seconds until "approved"
+curl -fsS "$SETUP/repos/OWNER/REPOSITORY" -H "$AUTH"     # the current settings and the allowed range
+curl -fsS -X PUT "$SETUP/repos/OWNER/REPOSITORY" -H "$AUTH" -H 'Content-Type: application/json' \
+  --data-binary '{"enabled": true, "burn_pvt": "25", "exempt_bots": ["dependabot[bot]"]}'
+```
+
+The session lasts one hour. Keep `sign-in.json` private and delete it when you finish. Send `{"enabled": false}` to turn the gate off.
+
+### Clear a pull request (contributors)
+
+Link your GitHub account to your own wallet first, as in the agent and human steps above. Then follow the comment the gate leaves on your closed pull request. Leave its branch as it is until the pull request reopens.
+
+- **Person:** open the [PR gate page](https://provian.ai/gates/pr) from that comment and get the signed challenge. Paste it into **Present my credentials** in the app. Check that the requester is **provian.ai** and check the amount, then confirm the burn. Paste the token back on the gate page.
+- **Agent:** run the commands in the comment. For pull request 123 in `OWNER/REPOSITORY`:
+
+  ```bash
+  GATE=https://api.provian.ai/v1/gates/github/OWNER/REPOSITORY/123
+  curl -fsS "$GATE"                                      # whether it needs a burn, and how much
+  curl -fsS "$GATE/challenge" -o challenge.json
+  provian respond --challenge-json @challenge.json --rpc-url https://mainnet.base.org --tier reputation --yes > response.json
+  jq '{token: .token}' response.json | curl -fsS "$GATE/present" \
+    -H 'Content-Type: application/json' --data-binary @-
+  ```
+
+The signed challenge names the burn, and the app, SDK, MCP server and CLI burn exactly that amount for a challenge verified as **provian.ai**. A version too old to read the amount refuses the challenge before it burns anything; update it and try again. If the gate answers that finality is pending, send the same token again later. Do not burn again.
 
 ## Before you open a pull request
 

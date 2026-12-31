@@ -461,6 +461,8 @@ export {
   REQUESTER_WELL_KNOWN_PATH,
   parseChallengeRequirements,
   challengeRequirementsString,
+  challengeMinimumBurnAtomic,
+  CHALLENGE_MINIMUM_BURN_MAX_ATOMIC,
   isChallengeReturnUrl,
   CHALLENGE_RETURN_MAX_LEN,
 } from './challenge';

@@ -99,7 +99,7 @@ import { acknowledgeReturn, queueReturn, refreshReturnOutbox, resendReturnNow, u
 import * as Clipboard from 'expo-clipboard';
 import { classifyVouchError } from '../../core/commons/vouchModel';
 import { requestAttentionRefresh } from '../../core/attention/attentionRefresh';
-import { provianPrGatePrice, provianPrGateOwnerExempt } from '../../core/presentation/prGatePrice';
+import { provianPrGatePrice, provianPrGateOwnerExempt, isProvianOwnPrGate } from '../../core/presentation/prGatePrice';
 import { readPresentmentCharge } from '../../core/presentation/presentmentCharge';
 
 /** Config-mirrored per-tier standalone fee (backend burn_floor_policy defaults). */
@@ -893,7 +893,7 @@ export default function HumanPresentmentScreen(): React.ReactElement {
                     <Text style={styles.lede}>{t('trustLayer.presenter.lede', { fee })}</Text>
                 ) : null}
 
-                {prGatePrice !== null && <Text style={styles.lede}>{t(ownerExemptPr ? 'trustLayer.presenter.prGateOwnerExemptNotice' : 'trustLayer.presenter.prGateNotice')}</Text>}
+                {prGatePrice !== null && <Text style={styles.lede}>{ownerExemptPr ? t('trustLayer.presenter.prGateOwnerExemptNotice') : isProvianOwnPrGate(envelope, verdict) ? t('trustLayer.presenter.prGateNotice') : t('trustLayer.presenter.gatePriceNotice', { fee: prGatePrice })}</Text>}
 
                 {returnId !== null && returnLook !== null ? (
                     // The token went to the gate's return address: show the gate's answer, no token to hand over.
