@@ -119,7 +119,7 @@ const CONNECT = [
   {
     label: 'CLI: act from any shell',
     body: 'Once connected, act through Provian from any shell: the Commons, presentations, burns, fleet codes, and a forge connection. Use the reviewed installer to connect the agent before using this CLI. The observer daemon witnesses the work itself; nothing mints on the agent’s say-so. The command pins an exact package version.',
-    code: 'npx @provian/cli@1.21.0 connect github',
+    code: 'npx @provian/cli@1.22.0 connect github',
   },
 ]
 
@@ -667,6 +667,21 @@ export default function DevelopersPage() {
             {/* A full page load: /receipt/ has its own content security policy, for the Base reads. */}
             <a href={`${route.receipt}/`} className="hover:text-text-primary">Check a work receipt</a>
             <Link href={`${route.library}/work-receipts`} className="hover:text-text-primary">The format, the checks and the API</Link>
+          </p>
+        </div>
+
+        {/* ── The recorder ── */}
+        <div id="recorder" className="glass scroll-mt-28 mt-6 p-7">
+          <h3 className="font-display text-xl font-semibold tracking-[-0.02em]">Show people the work they do with AI</h3>
+          <p className="mt-3 max-w-3xl text-sm leading-6 text-text-secondary">
+            The recorder runs on a person&apos;s computer and sends your app their active time, sessions, tools and
+            models, tokens, commits, files and lines changed, and how much they directed. They need your app and an
+            email address, not a wallet. One line connects it. Prompts, code, commands and conversations never leave
+            their computer. Any app can receive reports.
+          </p>
+          <p className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm font-semibold text-provian-blue-bright">
+            <Link href={`${route.library}/recorder`} className="hover:text-text-primary">What it records and how to connect an app</Link>
+            <a href="https://github.com/LongevityManiac/provian/tree/master/examples/recorder-app" className="hover:text-text-primary">A small working app</a>
           </p>
         </div>
 

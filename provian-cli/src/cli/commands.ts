@@ -36,6 +36,8 @@ import {
 } from './relay-http';
 import { cmdGitIdentity, printGitIdentityHelp } from './git-identity-commands';
 import { cmdPes, printPesHelp } from './pes-commands';
+import { cmdReceipt, printReceiptHelp } from './receipt-commands';
+import { cmdHalt, printHaltHelp } from './halt-commands';
 import { cmdRecourse, printRecourseHelp } from './recourse-commands';
 import { cmdReceiptAct, printSignedRequestHelp, RECEIPT_ACT_HELP, runSdkCommand } from './act-commands';
 import {
@@ -145,6 +147,13 @@ export async function run(argv: string[]): Promise<CommandResult | null> {
     // PE meter: this machine's own PEs (the relay keeps none).
     case 'pes':
       return cmdPes(positionals, flags);
+    // Work receipts: anyone can check one.
+    case 'receipt':
+      return cmdReceipt(positionals, flags);
+    // An agent's owner stops it at every gate, or lets it back in.
+    case 'halt':
+    case 'lift':
+      return cmdHalt(command, positionals, flags);
     // Commons institutions
     case 'pay-agent':
       return cmdPayAgent(flags);
@@ -461,6 +470,8 @@ function printHelp(command: string): void {
   if (command === 'connect') { printConnectHelp(); return; }
   if (command === 'status') { printStatusHelp(); return; }
   if (command === 'pes') { printPesHelp(); return; }
+  if (command === 'receipt') { printReceiptHelp(); return; }
+  if (command === 'halt' || command === 'lift') { printHaltHelp(); return; }
   if (command === 'pay-agent') { printPayAgentHelp(); return; }
   if (command === 'create-escrow') { printCreateEscrowHelp(); return; }
   if (command === 'create-promise') { printCreatePromiseHelp(); return; }
@@ -494,6 +505,9 @@ Provenance commands:
                   \`pes prove <pe_id>\` prints the pe_fact entry a presentation carries;
                   \`pes export\` writes every PE you own to one verifiable file;
                   \`pes verify <file>\` checks an export against Base (no Provian server)
+  receipt         Work receipts: \`receipt check <file>\` checks one against Base (free, no
+                  account, no Provian server)
+  halt, lift      Stop your agent at every gate, or let it back in (its owner's wallet signs)
   git-identity    Register this agent's git author identity so connected-repo pushes credit it
   recourse        Your Recourse Pool membership (join, leave, rejoin, status) and theft reports
 

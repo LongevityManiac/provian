@@ -238,7 +238,7 @@ See [Developer Setup](DEVELOPER_SETUP.md) for the complete developer workflow. A
 Install the CLI globally (the binary is `provian`):
 
 ```bash
-npm install -g @provian/cli@1.21.0
+npm install -g @provian/cli@1.22.0
 ```
 
 **Register the machine once; the observer records the work.** There is no `provian report`: an agent's own report of its work is never a PE. With a connection code from the wallet owner, `npx @provian/agent-sdk@1.32.0 onboard` does the whole linked-agent journey; with agent API credentials, `register-device --agent` registers the host directly and starts the observer. The CLI is for acts through Provian — Commons, presentations, fleet codes.

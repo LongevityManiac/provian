@@ -19,10 +19,15 @@ export const GITHUB_MAINTAINER_SESSIONS_COLLECTION = 'github_maintainer_sessions
 export const MAINTAINER_SESSION_MS = 3_600_000;
 export const PR_GATE_INSTALL_URL = 'https://github.com/apps/provian-git-witness/installations/new';
 const SESSION_RE = /^[a-f0-9]{64}$/;
-const BOT_RE = /^[a-z0-9][a-z0-9-]{0,99}\[bot\]$/;
+/** Lower case. Not every bot's login ends in `[bot]`: GitHub's own coding agent opens pull requests as `Copilot`. */
+const BOT_RE = /^[a-z0-9_-]{1,100}(?:\[bot\])?$/;
 const LOGIN_RE = /^[A-Za-z0-9_-]{1,39}$/;
 
-export interface PrGateSetupDeps extends GitHubIdentityDeps { db: Firestore; api: PrGateSetupApi }
+export interface PrGateSetupDeps extends GitHubIdentityDeps {
+  db: Firestore; api: PrGateSetupApi;
+  /** Refuses an account that has asked about too many repositories. Each question spends the App's own GitHub allowance. */
+  lookupAllowed: (githubId: string) => Promise<void>;
+}
 interface MaintainerSession extends Partial<GitHubDeviceCode> {
   status: 'pending' | 'approved'; expires_at: number; github_id?: string; github_login?: string; verified_at?: number;
 }
@@ -77,6 +82,7 @@ async function signedInAccount(deps: PrGateSetupDeps, session: string): Promise<
 
 /** The repository, once GitHub has said the App is on it and this account maintains it. One answer for every refusal, so it reveals nothing. */
 async function maintained(deps: PrGateSetupDeps, account: GitHubAccount, owner: string, name: string): Promise<{ key: PrGateRepository; repo: PrGateInstallation }> {
+  await deps.lookupAllowed(account.id);
   const repo = await deps.api.installation(owner, name);
   const key = repo ? prGateKey(repo.repoId) : null;
   const refused = new PrGateError(404, 'app_not_installed_or_not_a_maintainer');

@@ -22,6 +22,8 @@ export interface PrGateConfig {
   name_key: string | null;
   owner_id: number;
   private: boolean;
+  /** When GitHub said what `full_name` and `private` hold; an older answer never replaces a newer one. */
+  facts_at: number;
   /** Null once the App is uninstalled, the repository is removed from it, or it changed owner. */
   installation_id: number | null;
   enabled: boolean;
@@ -37,6 +39,8 @@ export interface PrGateConfig {
   off_reason: 'maintainer' | 'app_removed' | 'transferred' | null;
   /** Present only while the gate is on, so the daily sweep reads the repositories it has waited longest to check. */
   sweep_after: number | null;
+  /** Present only while a burn here may still be waiting on finality or a reopen. The longest waiting is looked at first. */
+  due_after: number | null;
 }
 export interface PrGateChoice { enabled: boolean; burnAtomic: bigint; exemptBots: string[]; reviewers: PrGateAccount[] }
 
@@ -78,12 +82,12 @@ export async function savePrGateConfig(db: Firestore, repo: PrGateInstallation, 
     const prior = (await tx.get(ref)).data() as PrGateConfig | undefined;
     const stillOn = prior?.enabled === true && prior.owner_id === repo.ownerId;
     const next: PrGateConfig = {
-      repo_id: repo.repoId, full_name: repo.fullName, name_key, owner_id: repo.ownerId, private: repo.private,
+      repo_id: repo.repoId, full_name: repo.fullName, name_key, owner_id: repo.ownerId, private: repo.private, facts_at: now,
       installation_id: repo.installationId, enabled: choice.enabled,
       enabled_at: choice.enabled && !stillOn ? now : prior?.enabled_at ?? now,
       burn_atomic: choice.burnAtomic.toString(), exempt_bots: choice.exemptBots, reviewers: choice.reviewers,
       set_by: by, updated_at: now, off_reason: choice.enabled ? null : 'maintainer',
-      sweep_after: choice.enabled ? prior?.sweep_after ?? now : null,
+      sweep_after: choice.enabled ? prior?.sweep_after ?? now : null, due_after: prior?.due_after ?? null,
     };
     tx.set(ref, next);
     return next;
@@ -96,6 +100,26 @@ export async function savePrGateConfig(db: Firestore, repo: PrGateInstallation, 
 async function releaseName(db: Firestore, nameKey: string, repoId: number): Promise<void> {
   const holders = await db.collection(PR_GATE_CONFIGS_COLLECTION).where('name_key', '==', nameKey).limit(20).get();
   for (const doc of holders.docs) if (doc.id !== String(repoId)) await row(db, Number(doc.id)).update({ name_key: null });
+}
+
+/**
+ * What GitHub said about the repository at `at`: its name, and whether it is private. Returns the
+ * gate as it now stands. An answer older than the last one applied changes nothing.
+ */
+export async function recordPrGateFacts(db: Firestore, repoId: number, facts: { fullName: string; private: boolean }, at: number,
+  sameForMs = 0): Promise<PrGateConfig | null> {
+  const result = await db.runTransaction(async (tx) => {
+    const ref = row(db, repoId);
+    const config = (await tx.get(ref)).data() as PrGateConfig | undefined;
+    if (!config || at < (config.facts_at ?? 0)) return { config: config ?? null, renamed: false };
+    const renamed = facts.fullName !== config.full_name;
+    if (!renamed && facts.private === config.private && at - (config.facts_at ?? 0) <= sameForMs) return { config, renamed };
+    const change = { full_name: facts.fullName, name_key: renamed ? facts.fullName.toLowerCase() : config.name_key, private: facts.private, facts_at: at };
+    tx.update(ref, change);
+    return { config: { ...config, ...change }, renamed };
+  });
+  if (result.renamed) await releaseName(db, facts.fullName.toLowerCase(), repoId);
+  return result.config;
 }
 
 /** The App can no longer act here, or the repository has a new owner. Pull requests stay as they are. */
@@ -147,14 +171,9 @@ export async function prGateForDelivery(db: Firestore, payload: Record<string, u
     await endPrGate(db, config.repo_id, config.installation_id, 'transferred', receivedAt);
     return null;
   }
-  const isPrivate = repository.private !== false;
-  if (repository.full_name !== config.full_name || isPrivate !== config.private) {
-    const name_key = repository.full_name.toLowerCase();
-    await row(db, config.repo_id).update({ full_name: repository.full_name, name_key, private: isPrivate });
-    await releaseName(db, name_key, config.repo_id);
-  }
+  const current = await recordPrGateFacts(db, config.repo_id, { fullName: repository.full_name, private: repository.private !== false }, receivedAt);
   // The gate's pages are public, so it does nothing on a private repository.
-  return isPrivate ? null : key;
+  return !current || current.private ? null : key;
 }
 
 const clients = new WeakMap<Firestore, GitHubPrApi>();
