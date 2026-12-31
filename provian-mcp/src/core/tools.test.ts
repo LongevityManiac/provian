@@ -896,7 +896,7 @@ describe('tool copy never instructs an npx install', () => {
     // Proves the absence assertions above are falsifiable: the exact pre-fix
     // wording registers against the same needle.
     const preFix =
-      'Use the safe SDK prepared-registration flow or local `npx @provian/mcp@2.0.2` with PROVIAN_KEYSTORE_PASSPHRASE.';
+      'Use the safe SDK prepared-registration flow or local `npx @provian/mcp@2.0.3` with PROVIAN_KEYSTORE_PASSPHRASE.';
     expect(preFix).toMatch(NPX_INSTRUCTION);
   });
 });

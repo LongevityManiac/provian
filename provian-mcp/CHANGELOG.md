@@ -1,3 +1,7 @@
+## 2.0.3
+
+Setup instructions now describe the Genesis cutoff, ongoing earnings and the updated SDK and CLI commands.
+
 ## 2.0.2
 
 The predicate guide explains a false answer to a minimum promise rate beside zero defaults: the presenter has no promise history, not a low rate. Aligned with Agent SDK 1.30.1. Tools and wire formats are unchanged.

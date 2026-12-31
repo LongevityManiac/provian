@@ -9,7 +9,7 @@
     "source": "github",
     "subfolder": "provian-mcp"
   },
-  "version": "2.0.2",
+  "version": "2.0.3",
   "icons": [
     {
       "src": "https://provian.ai/logos/provian-256.png",
@@ -37,7 +37,7 @@
     {
       "registryType": "npm",
       "identifier": "@provian/mcp",
-      "version": "2.0.2",
+      "version": "2.0.3",
       "transport": {
         "type": "stdio"
       },

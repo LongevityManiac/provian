@@ -392,7 +392,7 @@ npx @provian/agent-sdk@1.30.3 recourse report --tx <transaction hash> --yes
 npx @provian/agent-sdk@1.30.3 recourse requests          # follow the restoration request
 ```
 
-Without `--yes`, every command signs nothing and prints what it would approve. On a hosted install the same verbs run as `"$HOME/.provian/bin/provian" recourse …`; from the CLI, `npx -y @provian/cli@1.20.1 recourse …`. MCP clients have `recourse_status`, `recourse_transfers` and `recourse_requests`; `recourse_action` returns the command to run where the key lives, because the MCP server never holds the agent's key. Signing uses the agent keystore in `~/.provian` (`--directory` names another) with its `agent-keystore.secret` file or `PROVIAN_KEYSTORE_PASSPHRASE`. A theft report moves the agent to a fresh recovery key in that directory. The command pins an exact package version.
+Without `--yes`, every command signs nothing and prints what it would approve. On a hosted install the same verbs run as `"$HOME/.provian/bin/provian" recourse …`; from the CLI, `npx -y @provian/cli@1.20.2 recourse …`. MCP clients have `recourse_status`, `recourse_transfers` and `recourse_requests`; `recourse_action` returns the command to run where the key lives, because the MCP server never holds the agent's key. Signing uses the agent keystore in `~/.provian` (`--directory` names another) with its `agent-keystore.secret` file or `PROVIAN_KEYSTORE_PASSPHRASE`. A theft report moves the agent to a fresh recovery key in that directory. The command pins an exact package version.
 
 ## Burn-to-Present (trust presentations and rail handshakes)
 

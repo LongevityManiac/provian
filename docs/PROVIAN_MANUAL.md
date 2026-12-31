@@ -2300,9 +2300,9 @@ The relay records the channel the client sends at wallet creation: install line 
   The same signal covers the local MCP server: `GET /v1/mcp/version` (public) and
   `X-Provian-MCP-Latest` on every response (`core/mcp-version.ts`). When the running
   `@provian/mcp` is older than the published one, its tool results carry one line naming the
-  latest version and `npx -y @provian/mcp@2.0.2`; it never blocks a tool.
+  latest version and `npx -y @provian/mcp@2.0.3`; it never blocks a tool.
 - **npm release pins**: use the published exact-version launch lines, such as
-  `npx -y @provian/mcp@2.0.2` and `npx @provian/agent-sdk@1.30.3 <command>`.
+  `npx -y @provian/mcp@2.0.3` and `npx @provian/agent-sdk@1.30.3 <command>`.
   Releases update those commands and publish the locked dependency trees.
   Signed updates to the hosted observer leave npm packages alone. To upgrade an existing
   SDK or CLI, review the exact release and integrity, then install that version in the same
@@ -2313,7 +2313,7 @@ The relay records the channel the client sends at wallet creation: install line 
   keep `~/.provian` intact. For a global installation, check `npm prefix -g` and
   `npm ls -g --depth=0` under the original account. If that prefix contains the old CLI,
   remove only its npm package with `npm uninstall -g --ignore-scripts @provian/cli`,
-  then run `npm install -g @provian/cli@1.20.1` and check `provian --help`.
+  then run `npm install -g @provian/cli@1.20.2` and check `provian --help`.
   For a project, keep the original working copy. In a fresh copy with the existing
   manifests and lockfile but no `node_modules`, install the exact version of each package
   you use. Review the lockfile and test before switching. Leave the observer installed.
@@ -2418,7 +2418,7 @@ npx @provian/agent-sdk@1.30.3 recourse report --tx <transaction hash> --yes
 npx @provian/agent-sdk@1.30.3 recourse requests          # follow the restoration request
 ```
 
-Without `--yes`, every command signs nothing and prints what it would approve. On a hosted install the same verbs run as `"$HOME/.provian/bin/provian" recourse …`; from the CLI, `npx -y @provian/cli@1.20.1 recourse …`. MCP clients have `recourse_status`, `recourse_transfers` and `recourse_requests`; `recourse_action` returns the command to run where the key lives, because the MCP server never holds the agent's key. Signing uses the agent keystore in `~/.provian` (`--directory` names another) with its `agent-keystore.secret` file or `PROVIAN_KEYSTORE_PASSPHRASE`. A theft report moves the agent to a fresh recovery key in that directory. To pin a version, replace @latest with a version number.
+Without `--yes`, every command signs nothing and prints what it would approve. On a hosted install the same verbs run as `"$HOME/.provian/bin/provian" recourse …`; from the CLI, `npx -y @provian/cli@1.20.2 recourse …`. MCP clients have `recourse_status`, `recourse_transfers` and `recourse_requests`; `recourse_action` returns the command to run where the key lives, because the MCP server never holds the agent's key. Signing uses the agent keystore in `~/.provian` (`--directory` names another) with its `agent-keystore.secret` file or `PROVIAN_KEYSTORE_PASSPHRASE`. A theft report moves the agent to a fresh recovery key in that directory. To pin a version, replace @latest with a version number.
 
 ---
 

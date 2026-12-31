@@ -4,7 +4,7 @@
  * mcp.json must not advertise descriptor-only "tools" whose schemas drift from
  * the REST endpoints they describe, nor claim a retired PVT-weighted economic
  * vote as live. The descriptor's tools array is IMPORTED from the shared tool core that
- * the /mcp endpoint and `npx @provian/mcp@2.0.2` actually serve
+ * the /mcp endpoint and `npx @provian/mcp@2.0.3` actually serve
  * (src/mcp/core/tools.ts), so the advertised tool set cannot drift from
  * reality by construction. These tests pin that invariant, the corrected
  * proof-of-possession auth instructions (wallet-create was falsely described
@@ -103,10 +103,10 @@ describe('discovery doc truthfulness', () => {
             transport: 'stdio',
             package: '@provian/mcp',
             command: 'npx',
-            args: ['-y', '@provian/mcp@2.0.2'],
+            args: ['-y', '@provian/mcp@2.0.3'],
           },
         },
-        auth: { instructions: 'Local `npx @provian/mcp@2.0.2` runs the durable flow.' },
+        auth: { instructions: 'Local `npx @provian/mcp@2.0.3` runs the durable flow.' },
       };
       const violations = uninstallableAdvertisements(preFix);
       expect(violations).toContain('descriptor text references an npx install');

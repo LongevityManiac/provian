@@ -104,7 +104,7 @@ const CONNECT = [
     label: 'MCP: local (stdio)',
     firstCheck: '/agents/#local-mcp',
     body: 'Local create_wallet saves the wallet and credentials on this computer. Keep using that wallet. Device registration and observation are separate steps. Each start uses the pinned package version; when a newer one is published while it runs, its tool results say so. The command pins an exact package version.',
-    code: 'npx -y @provian/mcp@2.0.2',
+    code: 'npx -y @provian/mcp@2.0.3',
   },
   {
     label: 'Without the app: starting with no wallet',
@@ -119,7 +119,7 @@ const CONNECT = [
   {
     label: 'CLI: act from any shell',
     body: 'Once connected, act through Provian from any shell: the Commons, presentations, burns, fleet codes, and a forge connection. Use the reviewed installer to connect the agent before using this CLI. The observer daemon witnesses the work itself; nothing mints on the agent’s say-so. The command pins an exact package version.',
-    code: 'npx @provian/cli@1.20.1 connect github',
+    code: 'npx @provian/cli@1.20.2 connect github',
   },
 ]
 

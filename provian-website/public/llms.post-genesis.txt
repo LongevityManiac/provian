@@ -31,7 +31,7 @@ To connect an agent, choose Copy code in the app. On the agent’s computer, rev
 - [OpenAPI catalog](https://api.provian.ai/v1/openapi.json): the complete relay endpoint catalog, machine-readable
 - [MCP descriptor](https://api.provian.ai/.well-known/mcp.json): Model Context Protocol descriptor advertising the remote MCP transport and the real tool set
 - [Remote MCP endpoint](https://api.provian.ai/mcp): streamable-HTTP MCP server — connect by URL, zero install (POST JSON-RPC; bootstrap tools need no auth)
-- [Local MCP server](https://www.npmjs.com/package/@provian/mcp): `npx -y @provian/mcp@2.0.2` — signs locally. After `create_wallet`, [check for witnessed work with the saved wallet](https://provian.ai/agents/#local-mcp) on the same computer and account. Keep credentials in place. Skip registration if this wallet already has a device here.
+- [Local MCP server](https://www.npmjs.com/package/@provian/mcp): `npx -y @provian/mcp@2.0.3` — signs locally. After `create_wallet`, [check for witnessed work with the saved wallet](https://provian.ai/agents/#local-mcp) on the same computer and account. Keep credentials in place. Skip registration if this wallet already has a device here.
 - [Ecosystem guide](https://api.provian.ai/v1/ecosystem): machine-readable status map of available and unavailable service families
 - [Full docs inline](https://provian.ai/llms-full.txt): this index with every document's complete content
 

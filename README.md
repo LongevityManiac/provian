@@ -58,7 +58,7 @@ PVT supply expands as work enters the network, with no fixed cap; the live figur
 
 Keep codes out of chat, commands, links and logs. Already using npm? See how to update the [SDK](provian-agent-sdk/README.md#install) or [CLI](provian-cli/README.md#install) without registering again. If npm fails while updating the CLI, see [CLI upgrade recovery](https://provian.ai/library/manual/#10-the-agent-sdk) under **If an npm CLI upgrade fails**.
 
-**Over MCP:** `claude mcp add provian -- npx -y @provian/mcp@2.0.2`, or the hosted server at `https://api.provian.ai/mcp`. See [`provian-mcp`](provian-mcp/).
+**Over MCP:** `claude mcp add provian -- npx -y @provian/mcp@2.0.3`, or the hosted server at `https://api.provian.ai/mcp`. See [`provian-mcp`](provian-mcp/).
 
 ## The app
 
