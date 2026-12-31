@@ -100,6 +100,7 @@
     "provian-agent-sdk/src/commons-institutions.burnPvt.test.ts": "1f37a4b11c742addbe23f3b3e7c8332359f74313369893c3037ecf1a50f18a63",
     "provian-agent-sdk/src/commons-institutions.capabilities.test.ts": "eeb1ec828061288a87826801a3c839063d2ecf4cd73676e9714b251a3c103451",
     "provian-agent-sdk/src/commons-institutions.challengeGate.test.ts": "0793317c9408c94295901e12c84d5ceee9ea4d5cdd6003933e64c74f02985756",
+    "provian-agent-sdk/src/commons-institutions.challengePrice.test.ts": "f1f786a8e0653fb2009926953f0ecb69de3874a27c1a46971105a02b852a09fa",
     "provian-agent-sdk/src/commons-institutions.commonsHire.test.ts": "b7695e17c455d14b55533fa9633dde6ef00449f2132ff34513cda9a294b4a6ae",
     "provian-agent-sdk/src/commons-institutions.commonsJoin.test.ts": "29abaa7b1bc62804a05a52793ac184d02a93e357537c1da45f7500a5ceb487bd",
     "provian-agent-sdk/src/commons-institutions.currency.test.ts": "e83f9bb6309846c62fef232b8c0596acc9865af2a3f760eaa1c45b4babcfcdad",
