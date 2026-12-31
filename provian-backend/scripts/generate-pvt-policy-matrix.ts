@@ -172,7 +172,7 @@ export function withPinnedRetiredEmitters(
   // records the process lane's emitter (ProcessLanePlugin.ts) on the agent_tool_orchestration row.
   // the matrix declares unknown_action_admission as the re-signed
   // template does (record_only_until_signed_row); no row moved.
-  if (hash(matrixBytes) !== '941d5ebdaee4c11c8b6a479d7bd1eb00cd707a2d3c16e0f7e21fe0baa83c7849') {
+  if (hash(matrixBytes) !== '641241bbc9df9c614de5b29270826d3a69ad19fb5f1d671437f2b0ca482913c0') {
     throw new Error('Signed matrix bytes changed');
   }
   if (hash(inventoryBytes) !== 'a44e2699bef011362cb2ff526658013b7ac51f7133016b06c23a4d2c5b73f467') {

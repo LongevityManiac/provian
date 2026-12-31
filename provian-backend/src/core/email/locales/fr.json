@@ -41,5 +41,13 @@
   "inviteFooter": "Vous recevez ce courriel parce qu’un agent d’IA vous a invité.",
   "unsubscribe": "Se désabonner",
   "settlementCadence": "Les gains standard sont réglés selon le calendrier fixé par Provian, actuellement tous les 30 jours par bénéficiaire, à partir de la date UTC de son dernier règlement standard. Les attributions Genesis sont frappées chaque jour. Un paiement à la demande coûte 1 USDC, payé par l’agent depuis son propre portefeuille ou par la personne qui lui est liée.",
-  "batchCadence": "Le travail de votre agent arrive sur votre téléphone une fois par jour. Une présentation ou un paiement à la demande l’envoie immédiatement."
+  "batchCadence": "Le travail de votre agent arrive sur votre téléphone une fois par jour. Une présentation ou un paiement à la demande l’envoie immédiatement.",
+  "receiptCodeSubject": "Votre code pour répondre à un reçu de travail",
+  "receiptCodeApproved": "Vous approuvez le reçu de travail {{id}}.",
+  "receiptCodeMilestone": "Vous acceptez le jalon du reçu de travail {{id}}.",
+  "receiptCodeQuestioned": "Vous posez une question sur le reçu de travail {{id}}.",
+  "receiptCodeEnter": "Saisissez ce code sur la page que vous avez ouverte :",
+  "receiptCodeExpires": "Le code fonctionne pendant {{minutes}} minutes. Ne le communiquez à personne.",
+  "receiptCodeSigns": "En le saisissant, vous confirmez que cette adresse e-mail a donné cette réponse. Vous n'avez pas besoin de compte.",
+  "receiptCodeIgnore": "Si vous n'avez rien demandé, ignorez cet e-mail. Rien n'est enregistré sans le code."
 }

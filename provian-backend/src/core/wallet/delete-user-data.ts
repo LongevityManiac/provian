@@ -1,3 +1,4 @@
+import { deleteReceiptsWhere } from '../receipts/store';
 import { PHONE_DEVICE_KEYS_COLLECTION } from '../presentation/phone-device-keys';
 import { GATE_STAFF_COLLECTION } from '../gates/presenter-domains';
 import { eraseApproverFromGateRequests } from '../pe/gate-approval-request-store';
@@ -197,6 +198,8 @@ export async function deleteUserRelayData(userId: string, deps: DeleteUserDataDe
   for (const ref of await refsWhere(db, HUMAN_APPROVAL_REQUESTS_COLLECTION, 'human_user_id', userId)) del(ref);
   for (const ref of await refsWhere(db, GATE_STAFF_COLLECTION, 'user_id', userId)) del(ref);
   for (const ref of await refsWhere(db, PRESENTATION_REQUESTS_COLLECTION, 'human_user_id', userId)) del(ref);
+  // Their published receipts, with the client answers kept beside them.
+  for (const w of humanWallets.docs) deleted += await deleteReceiptsWhere(db, 'wallet_id', w.id);
   // Proven forge identities are keyed by the human wallet (the account id too, for safety).
   for (const walletId of new Set([userId, ...humanWallets.docs.map((w) => w.id)])) {
     for (const name of [GITHUB_WALLET_LINKS_COLLECTION, FORGE_IDENTITY_LINKS_COLLECTION, GITHUB_IDENTITY_SESSIONS_COLLECTION,

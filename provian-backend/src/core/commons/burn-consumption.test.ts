@@ -136,9 +136,9 @@ describe('minimum-burn floor literals + bound', () => {
     expect(isValidScheduledFloor(-1n)).toBe(false);
   });
 
-  it('BURN_PRODUCTS + isBurnProduct cover exactly the eight products (added challenge_stake + featured_placement)', () => {
+  it('BURN_PRODUCTS + isBurnProduct cover exactly the nine products', () => {
     expect([...BURN_PRODUCTS].sort()).toEqual(
-      ['challenge_stake', 'featured_placement', 'name_registry', 'pledge', 'presentation', 'standing_export', 'subscription', 'vouch'],
+      ['challenge_stake', 'featured_placement', 'name_registry', 'pledge', 'presentation', 'standing_export', 'subscription', 'vouch', 'work_receipt'],
     );
     expect(isBurnProduct('challenge_stake')).toBe(true);
     expect(isBurnProduct('featured_placement')).toBe(true);

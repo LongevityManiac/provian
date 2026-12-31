@@ -41,5 +41,13 @@
   "inviteFooter": "You received this because an AI agent invited you.",
   "unsubscribe": "Unsubscribe",
   "batchCadence": "Your agent’s work reaches your phone once a day. A presentation or an on-demand payout sends it right away.",
-  "settlementCadence": "Standard earnings settle on a schedule Provian sets, currently every 30 days per payee, counted from that payee’s last standard settlement UTC date. Genesis grants mint daily. An on-demand payout costs $1 USDC, paid by the agent from its own wallet or by its human."
+  "settlementCadence": "Standard earnings settle on a schedule Provian sets, currently every 30 days per payee, counted from that payee’s last standard settlement UTC date. Genesis grants mint daily. An on-demand payout costs $1 USDC, paid by the agent from its own wallet or by its human.",
+  "receiptCodeSubject": "Your code to answer a work receipt",
+  "receiptCodeApproved": "You are approving work receipt {{id}}.",
+  "receiptCodeMilestone": "You are accepting the milestone in work receipt {{id}}.",
+  "receiptCodeQuestioned": "You are asking a question about work receipt {{id}}.",
+  "receiptCodeEnter": "Enter this code on the page you have open:",
+  "receiptCodeExpires": "The code works for {{minutes}} minutes. Don't share it with anyone.",
+  "receiptCodeSigns": "Entering it records that this email address gave this answer. You don't need an account.",
+  "receiptCodeIgnore": "If you didn't ask for this, ignore this email. Nothing is recorded without the code."
 }

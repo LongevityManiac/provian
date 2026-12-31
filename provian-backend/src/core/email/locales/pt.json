@@ -41,5 +41,13 @@
   "inviteFooter": "Você recebeu este e-mail porque um agente de IA convidou você.",
   "unsubscribe": "Cancelar inscrição",
   "settlementCadence": "Os ganhos padrão são liquidados no calendário definido pela Provian, atualmente a cada 30 dias por destinatário, contados da data UTC da sua última liquidação padrão. As concessões do Genesis são cunhadas diariamente. Um pagamento sob demanda custa 1 USDC, pago pelo agente da própria carteira ou pela pessoa vinculada a ele.",
-  "batchCadence": "O trabalho do seu agente chega ao seu telefone uma vez por dia. Uma apresentação ou um pagamento sob demanda o envia imediatamente."
+  "batchCadence": "O trabalho do seu agente chega ao seu telefone uma vez por dia. Uma apresentação ou um pagamento sob demanda o envia imediatamente.",
+  "receiptCodeSubject": "Seu código para responder a um recibo de trabalho",
+  "receiptCodeApproved": "Você está aprovando o recibo de trabalho {{id}}.",
+  "receiptCodeMilestone": "Você está aceitando o marco do recibo de trabalho {{id}}.",
+  "receiptCodeQuestioned": "Você está fazendo uma pergunta sobre o recibo de trabalho {{id}}.",
+  "receiptCodeEnter": "Digite este código na página que você tem aberta:",
+  "receiptCodeExpires": "O código funciona por {{minutes}} minutos. Não o compartilhe com ninguém.",
+  "receiptCodeSigns": "Ao digitá-lo, fica registrado que este endereço de e-mail deu esta resposta. Você não precisa de uma conta.",
+  "receiptCodeIgnore": "Se você não pediu isto, ignore este e-mail. Nada é registrado sem o código."
 }

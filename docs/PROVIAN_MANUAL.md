@@ -3030,7 +3030,7 @@ armed monetary template (`record-path-estimate.ts`).
 
 ### Current action index
 
-Source commitment: `sha256:977f40706663203e162783c19a6912195404799f55ef3928d2a52c3791f05f53`. 270 current-feature rows. The signed source also retains non-minting compatibility records. Weights are basis points; 10,000 bps is 1.0×. These are row bases before witness-class overrides and the factors in §5.
+Source commitment: `sha256:09cf33adba800e97e1a57d6947c576dd962a1268d32afba2bb89f107d3249b7f`. 270 current-feature rows. The signed source also retains non-minting compatibility records. Weights are basis points; 10,000 bps is 1.0×. These are row bases before witness-class overrides and the factors in §5.
 
 | Action type | Category | Base bps | Disposition | Evidence | Attestation pricing |
 |---|---|---:|---|---|---|

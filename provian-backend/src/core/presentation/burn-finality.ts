@@ -70,6 +70,7 @@ import {
   BURN_FINALITY_STATUS_DOCUMENT,
   burnFinalityOf,
 } from './burn-finality-state';
+import { deleteReceipt, WORK_RECEIPTS_COLLECTION } from '../receipts/store';
 import { ORDINARY_ACCRUAL_INTAKE_COLLECTION } from '../pvt/cutover/ordinary-accrual-intake';
 import {
   readSpeechWindowAct,
@@ -465,6 +466,15 @@ export async function revokeBurnBenefits(deps: BurnFinalityDeps, burnId: string)
   //    Presentations (rail handshakes, talking passes, standing exports, thread gates), featured bids.
   await auditAndDelete(deps, burnId, COMMONS_PRESENTATIONS_COLLECTION, burnId, out);
   await auditAndDelete(deps, burnId, COMMONS_COLLECTIONS.FEATURED_PLACEMENTS, burnId, out);
+  //    A work receipt: it stops being served. The audit keeps its digest; the receipt itself is the owner's.
+  const receipts = await db.collection(WORK_RECEIPTS_COLLECTION).where('burn_id', '==', burnId).get();
+  for (const doc of receipts.docs) {
+    const { digest, status } = doc.data();
+    const benefit: RevokedBenefit = { collection: WORK_RECEIPTS_COLLECTION, id: doc.id, action: 'deleted' };
+    await recordAudit(deps, burnId, benefit, { digest, status });
+    await deleteReceipt(db, doc.id);
+    out.push(benefit);
+  }
   //    Name claims (the name becomes claimable again).
   for (const id of await idsWhere(deps, COMMONS_NAME_CLAIMS_COLLECTION, 'burn_id', burnId)) {
     await auditAndDelete(deps, burnId, COMMONS_NAME_CLAIMS_COLLECTION, id, out);

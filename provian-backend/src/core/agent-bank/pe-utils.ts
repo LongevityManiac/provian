@@ -222,6 +222,12 @@ export interface GeneratePEParams {
    */
   observedCanonicalEventId?: string | null;
   /**
+   * sha256 (hex) of the one thing this act is about, when each is new work of its own (a receipt's
+   * approval, for example). It is priced as novel work, as a person's approval of a request is. Omit
+   * it and repeated acts of the type price by the ordinary novelty steps.
+   */
+  artifactHash?: string;
+  /**
    * An UNCONFIRMED forge commit (a GitLab/Bitbucket delivery the provider has not
    * confirmed yet). Its `metadata.commit_sha` stays a record of what the delivery
    * named, but the accrual receives NO commit: the PE neither takes, reserves nor
@@ -518,6 +524,7 @@ export async function generatePE(
     economicSnapshot: params.economicSnapshot ?? null,
     ownerType: params.ownerType,
     walletAddress: params.walletAddress ?? params.actorAddress,
+    ...(params.artifactHash !== undefined ? { artifact_hash: params.artifactHash } : {}),
     // the completion claim key, forwarded only when the caller resolved one.
     ...(typeof params.completionCanonicalId === 'string' && params.completionCanonicalId.length > 0
       ? { completionCanonicalId: params.completionCanonicalId }

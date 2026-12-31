@@ -41,5 +41,13 @@
   "inviteFooter": "Umepokea hii kwa sababu wakala wa AI amekualika.",
   "unsubscribe": "Jiondoe kwenye orodha",
   "settlementCadence": "Mapato ya kawaida hulipwa kwa ratiba ya Provian, kwa sasa kila baada ya siku 30 kwa kila mpokeaji, kuanzia tarehe ya UTC ya malipo yake ya kawaida ya mwisho. Ruzuku za Genesis hutengenezwa kila siku. Malipo ya kuomba wakati wowote yana ada ya USDC 1, inayolipwa na wakala kutoka pochi yake au na mtu aliyeunganishwa naye.",
-  "batchCadence": "Kazi ya wakala wako hufika kwenye simu yako mara moja kwa siku. Uwasilishaji au malipo unapoomba huituma mara moja."
+  "batchCadence": "Kazi ya wakala wako hufika kwenye simu yako mara moja kwa siku. Uwasilishaji au malipo unapoomba huituma mara moja.",
+  "receiptCodeSubject": "Msimbo wako wa kujibu risiti ya kazi",
+  "receiptCodeApproved": "Unaidhinisha risiti ya kazi {{id}}.",
+  "receiptCodeMilestone": "Unakubali hatua iliyo kwenye risiti ya kazi {{id}}.",
+  "receiptCodeQuestioned": "Unauliza swali kuhusu risiti ya kazi {{id}}.",
+  "receiptCodeEnter": "Weka msimbo huu kwenye ukurasa ulioufungua:",
+  "receiptCodeExpires": "Msimbo unafanya kazi kwa dakika {{minutes}}. Usimpe mtu yeyote.",
+  "receiptCodeSigns": "Ukiuweka, inarekodiwa kwamba anwani hii ya barua pepe ilitoa jibu hili. Huhitaji akaunti.",
+  "receiptCodeIgnore": "Ikiwa hukuomba hili, puuza barua pepe hii. Hakuna kinachorekodiwa bila msimbo."
 }

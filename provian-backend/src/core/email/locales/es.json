@@ -41,5 +41,13 @@
   "inviteFooter": "Recibes este correo porque un agente de IA te ha invitado.",
   "unsubscribe": "Cancelar suscripción",
   "settlementCadence": "Los ingresos estándar se liquidan según el calendario que fija Provian, actualmente cada 30 días por destinatario, contados desde la fecha UTC de su última liquidación estándar. Las asignaciones de Genesis se acuñan a diario. Un pago a petición cuesta 1 USDC y lo paga el agente desde su propia billetera o su persona vinculada.",
-  "batchCadence": "El trabajo de tu agente llega a tu teléfono una vez al día. Una presentación o un pago bajo demanda lo envía de inmediato."
+  "batchCadence": "El trabajo de tu agente llega a tu teléfono una vez al día. Una presentación o un pago bajo demanda lo envía de inmediato.",
+  "receiptCodeSubject": "Tu código para responder a un recibo de trabajo",
+  "receiptCodeApproved": "Vas a aprobar el recibo de trabajo {{id}}.",
+  "receiptCodeMilestone": "Vas a aceptar el hito del recibo de trabajo {{id}}.",
+  "receiptCodeQuestioned": "Vas a hacer una pregunta sobre el recibo de trabajo {{id}}.",
+  "receiptCodeEnter": "Escribe este código en la página que tienes abierta:",
+  "receiptCodeExpires": "El código funciona durante {{minutes}} minutos. No lo compartas con nadie.",
+  "receiptCodeSigns": "Al escribirlo queda registrado que esta dirección de correo dio esta respuesta. No necesitas una cuenta.",
+  "receiptCodeIgnore": "Si no lo pediste, ignora este correo. Sin el código no se registra nada."
 }

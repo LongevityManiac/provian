@@ -203,6 +203,23 @@ export async function sendConnectCommand(
     return send(to, subject, html, text);
 }
 
+/**
+ * The code a client enters to answer a work receipt. It names the receipt and the answer, so nobody
+ * hands over a code without knowing what it records. The code is never in the subject, which is logged.
+ */
+export async function sendReceiptAnswerCode(
+    to: string, code: string, about: { receiptId: string; answer: 'approved' | 'milestone_accepted' | 'questioned'; minutes: number },
+    language?: unknown,
+): Promise<boolean> {
+    const t = (key: EmailCopyKey, values: Record<string, string | number> = {}) => emailCopy(language, key, values);
+    const what = t(({ approved: 'receiptCodeApproved', milestone_accepted: 'receiptCodeMilestone', questioned: 'receiptCodeQuestioned' } as const)[about.answer], { id: about.receiptId });
+    const after = [t('receiptCodeExpires', { minutes: about.minutes }), t('receiptCodeSigns'), t('receiptCodeIgnore'), t('team'), t('gloss')];
+    const text = [what, t('receiptCodeEnter'), code, ...after].join('\n\n');
+    const html = renderEmail(language, t('receiptCodeSubject'), paragraph(what) + paragraph(t('receiptCodeEnter'))
+        + `<p style="font-size:32px;letter-spacing:8px;font-weight:700;margin:24px 0">${escapeHtml(code)}</p>` + after.map(paragraph).join(''));
+    return send(to, t('receiptCodeSubject'), html, text);
+}
+
 async function sendInvitation(
     to: string, agentName: string, inviteId: string, unsubscribeToken: string,
     agentWalletId: string | undefined, beneficiary: boolean, count: number,

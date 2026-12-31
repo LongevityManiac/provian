@@ -36,7 +36,7 @@
     "conformance": 152,
     "cut_line": 162,
     "emitter_additions": 86,
-    "statically_discovered_emitters": 123
+    "statically_discovered_emitters": 124
   },
   "rows": [
     {
@@ -2111,7 +2111,9 @@
         "backend_conformance_catalog": false,
         "firestore_cut_line": false,
         "validated_emitter_additions": true,
-        "static_emitter_files": []
+        "static_emitter_files": [
+          "provian-backend/src/core/receipts/answers.ts"
+        ]
       }
     },
     {
@@ -8043,5 +8045,5 @@
       }
     }
   ],
-  "content_sha256": "sha256:977f40706663203e162783c19a6912195404799f55ef3928d2a52c3791f05f53"
+  "content_sha256": "sha256:09cf33adba800e97e1a57d6947c576dd962a1268d32afba2bb89f107d3249b7f"
 }

@@ -127,7 +127,7 @@ async function collectDay(db: Firestore, dayKey: string, keepAnchoredIn: string 
   return out;
 }
 
-async function readOnChainRoot(contract: ethers.Contract, batchId: string, blockNumber?: number): Promise<string | null> {
+export async function readOnChainRoot(contract: ethers.Contract, batchId: string, blockNumber?: number): Promise<string | null> {
   const batch = blockNumber === undefined
     ? await contract.getBatch(batchId)
     : await contract.getBatch(batchId, { blockTag: blockNumber });

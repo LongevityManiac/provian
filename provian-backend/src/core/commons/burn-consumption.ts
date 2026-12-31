@@ -77,7 +77,9 @@ export type BurnProduct =
   | 'challenge_stake'
   // a featured-placement BID on the wants board or either job board — a scarce good like
   // a name claim: one burn = one bid, ranked by the burn's verified on-chain amount, never refunded.
-  | 'featured_placement';
+  | 'featured_placement'
+  // a published work receipt: one burn covers the whole receipt, at the Provenance Envelope fact fee.
+  | 'work_receipt';
 
 /** The runtime enumeration of {@link BurnProduct} (the type is erased). */
 export const BURN_PRODUCTS: readonly BurnProduct[] = Object.freeze([
@@ -89,6 +91,7 @@ export const BURN_PRODUCTS: readonly BurnProduct[] = Object.freeze([
   'presentation',
   'challenge_stake',
   'featured_placement',
+  'work_receipt',
 ]);
 
 /** Runtime guard for a caller-supplied product string. */
@@ -158,6 +161,9 @@ export const BURN_FLOOR_LAUNCH_LITERALS: Readonly<Record<BurnProduct, bigint>> =
   // `claimFilingFee` literal ratified, not a new number). Schedulable like every other floor.
   challenge_stake: 15n * ONE_PVT_ATOMIC,
   featured_placement: 15n * ONE_PVT_ATOMIC,
+  // a receipt costs the Provenance Envelope fact fee; the publish route reads that tier's live floor
+  // (`resolvePresentationFloorAtomic(db, 'pe_fact')`), so the two can never differ.
+  work_receipt: 5n * ONE_PVT_ATOMIC,
 });
 
 /**

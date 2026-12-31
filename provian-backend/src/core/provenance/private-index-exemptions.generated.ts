@@ -488,6 +488,22 @@ export const PRIVATE_LOOKUP_EXEMPTIONS: Readonly<Record<string, readonly string[
   "witness_webhook_deliveries": [
     "expire_at"
   ],
+  "work_receipt_answers_v1": [
+    "expire_at",
+    "statement"
+  ],
+  "work_receipt_chunks_v1": [
+    "json"
+  ],
+  "work_receipt_parts_v1": [
+    "expire_at",
+    "json"
+  ],
+  "work_receipts_v1": [
+    "expire_at",
+    "receipt_json",
+    "statement"
+  ],
   "x402_tx_mint_claims": [
     "body",
     "claim_id",

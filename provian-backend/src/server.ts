@@ -156,6 +156,7 @@ import { createPledgesRouter } from './routes/pledges';
 import { createPEVerifyRouter } from './routes/pe-verify';
 import { createPresentRouter } from './routes/present';
 import { createAgentHaltsRouter } from './routes/agent-halts';
+import { createReceiptsRouter } from './routes/receipts';
 import { createAgentHostPublishRouter, createAgentHostsRouter } from './routes/agent-hosts';
 import { isOpenApiPath } from './routes/middleware/open-api-cors';
 import { buildPeSchema } from './core/schema/pe-schema';
@@ -175,7 +176,9 @@ import { createWalletAttestationRouter } from './routes/wallet-attestation';
 import {
 } from './core/agent-wallet/proof-of-possession';
 import { createConformanceRouter } from './routes/conformance';
-import { validateEmailConfig, sendConnectCommand } from './email';
+import { validateEmailConfig, sendConnectCommand, sendReceiptAnswerCode } from './email';
+import { readOnChainRoot } from './core/meter/meter-anchor';
+import { completeReceiptAnchors } from './core/receipts/publish';
 import {
   buildDeviceRegisterCommand,
   mintCommandIdempotencyKey,
@@ -4088,6 +4091,15 @@ app.use('/v1/present', createPresentRouter({
 }));
 // An owner halts their agent at every gate, or lifts the halt. The owner's signature authorizes it.
 app.use('/v1/agent-halts', createAgentHaltsRouter({ db, cache }));
+// Work receipts: the issuer's signature and burn publish one; a code sent to a client's email answers one.
+app.use('/v1/receipts', createReceiptsRouter({
+  db, cache, peBuffer, recordPEAccrual, publicBaseUrl: resolveRelayUrl(), sendCode: sendReceiptAnswerCode,
+  readAnchorRoot: async (batchId) => {
+    const contract = buildPeAnchorReadContract(() => getChainProvider('base'));
+    if (contract === null) throw new Error('anchor_contract_unavailable');
+    return readOnChainRoot(contract, batchId);
+  },
+}));
 // The signed files behind https://<agent>.provian.ai/.well-known/…, and the agent's own publish routes.
 app.use('/v1/agent-hosts', createAgentHostsRouter({ db }));
 app.use('/v1/agent/wallet', createAgentHostPublishRouter({ db, authenticateAgent }));
@@ -5519,7 +5531,12 @@ app.post('/v1/internal/scheduler/daily-pe-anchor', async (req, res) => {
     const { LEGACY_DAILY_PE_ANCHOR_RETIRED } = await import('./core/pvt/daily-pe-anchor');
     const { runDailyMeterAnchor } = await import('./core/meter/meter-anchor');
     const meter = await runDailyMeterAnchor({ db, peAnchorContract: anchorContract });
-    res.status(meter.complete ? 200 : 503).json({ legacy_pe_anchor: LEGACY_DAILY_PE_ANCHOR_RETIRED, meter });
+    // A receipt published before its day was anchored gets the proof now. Failing here never holds up the anchor.
+    const receipts = await completeReceiptAnchors(db).catch((error: unknown) => {
+      console.error('[Scheduler] receipt anchor completion failed:', error);
+      return null;
+    });
+    res.status(meter.complete ? 200 : 503).json({ legacy_pe_anchor: LEGACY_DAILY_PE_ANCHOR_RETIRED, meter, receipts });
   } catch (error) {
     console.error('[Scheduler] daily-pe-anchor error:', error);
     res.status(500).json({ error: 'Internal server error' });
@@ -5543,7 +5560,8 @@ app.post('/v1/internal/scheduler/meter-anchor-now', async (req, res) => {
       return;
     }
     const { anchorMeterSegment } = await import('./core/meter/meter-anchor');
-    res.json({ segment: await anchorMeterSegment({ db, peAnchorContract: anchorContract }) });
+    const segment = await anchorMeterSegment({ db, peAnchorContract: anchorContract });
+    res.json({ segment, receipts: await completeReceiptAnchors(db) });
   } catch (error) {
     console.error('[Scheduler] meter-anchor-now error:', error);
     res.status(500).json({ error: 'Internal server error' });

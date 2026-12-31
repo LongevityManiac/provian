@@ -4,7 +4,7 @@ A work receipt is a signed account of work that anyone can check. It covers a pr
 
 This page defines the receipt (`provian.receipt.v1`), its evidence file (`provian.receipt-evidence.v1`), the checks a verifier runs and the relay's API. Anyone can build on them on the same terms. Provian's own apps use what is written here and nothing else.
 
-**What is live.** The format and the verifier are published in `@provian/agent-sdk` from 1.32.0. The relay routes in [The API](#the-api) are the contract. Until they are switched on they answer 404, and this page will say when that changes.
+**What is live.** The format, the verifier and every route on this page.
 
 ## What a receipt says
 
@@ -190,7 +190,7 @@ The relay signs a compact JWS (`typ` `provian-receipt-answer+jwt`):
 
 `email_commitment` lets whoever holds the link confirm which address answered. Nobody else learns it, not even its domain.
 
-The first approval of a receipt mints once to whoever did the work, as `client_approval`, priced as a `human_approval` is. When the relay knows the client and the worker share an owner, the answer is recorded and mints nothing.
+The first approval or accepted milestone of a receipt mints once to whoever did the work, as `client_approval`, priced as a `human_approval` is. When the relay knows the client and the worker share an owner, the answer is recorded and mints nothing.
 
 ## The API
 
@@ -198,14 +198,18 @@ Base URL `https://api.provian.ai`. These routes accept any origin and use no coo
 
 | Route | Who | What it does |
 |---|---|---|
-| `POST /v1/receipts` | The issuer's signature and burn. No account. | Start publishing: `{ receipt, signature, burn_tx_hash }`. Returns `{ receipt_id, status, upload_token }`. |
-| `POST /v1/receipts/{id}/acts` | `Authorization: Bearer <upload_token>` | Send the acts in parts of at most 200 kB: `{ part, batches, acts }`, with `part` counted from 0 and each act whole. The same part again replaces it. |
+| `POST /v1/receipts` | The issuer's signature and burn. No account. | Start publishing: `{ receipt, signature, burn_tx_hash, burn_atomic? }`. `burn_atomic` is the amount burned, 5 PVT when left out. Returns `{ receipt_id, status, upload_token }`. |
+| `POST /v1/receipts/{id}/acts` | `Authorization: Bearer <upload_token>` | Send the acts in parts of at most 200 kB: `{ part, batches, acts }`, with `part` counted from 0, at most 120 parts, each act whole and `batch` an index into that part's `batches`. The same part again replaces it. |
 | `POST /v1/receipts/{id}/publish` | `Authorization: Bearer <upload_token>` | `{ parts }`. Checks everything, spends the burn and publishes. |
-| `GET /v1/receipts/{id}` | Anyone | `{ status, receipt, answers, evidence_url }`, where `status` is `confirming` or `confirmed` |
+| `GET /v1/receipts/{id}` | Anyone | `{ receipt_id, status, digest, published_at_ms, receipt, answers, evidence_url }`, where `status` is `confirming` or `confirmed` |
 | `GET /v1/receipts/{id}/evidence` | Anyone | The evidence file |
-| `POST /v1/receipts/{id}/answers` | Anyone | Start an answer: `{ email, email_salt, answer, lines?, sealed }`. The relay emails a code. Returns `answer_id`. |
-| `POST /v1/receipts/{id}/answers/{answer_id}/confirm` | The code | `{ code }`. Returns the signed answer. |
+| `POST /v1/receipts/{id}/answers` | Anyone | Start an answer: `{ email, email_salt, answer, lines?, sealed, language? }`. The relay emails a six-digit code. Returns `{ answer_id, code_sent, expires_at_ms }`. |
+| `POST /v1/receipts/{id}/answers/{answer_id}/confirm` | The code | `{ code }`. Returns `{ answer_id, statement, sealed, pe_id }`. `pe_id` names the act the approval sealed, or is null. |
 
-The burn is spent only when `publish` succeeds. If a check fails first, correct the receipt, sign it again for the same burn and start over. Every request can be repeated safely.
+The burn is spent only when `publish` succeeds. If a check fails first, correct the receipt, sign it again for the same burn and start over. A draft and its parts are deleted after 24 hours. Every request can be repeated safely.
 
-`answer` is `approved`, `milestone_accepted` or `questioned`. Errors are `{ "error": "<reason>" }` with a 4xx status, and `503` when a check could not be run. On a `503`, send the same request again.
+The relay keeps a batch's proof for 30 days after its day is anchored. For older work, put the batch's `anchor` in its entry, from your own copy, and the relay checks it on Base.
+
+Two refusals name acts, in `acts`, by their `pe_hash`. `act_witness_not_confirmed`: the relay recorded the act without checking it with anyone, or a `chain` line holds an act that was not read from a chain. Leave the act out or move it to the right line. `hardware_report_not_confirmed`: the act's report could not be checked again. Put it on a `device` line. A report that works only once, such as a phone's App Attest assertion, always belongs on a `device` line.
+
+`answer` is `approved`, `milestone_accepted` (the receipt must name a milestone) or `questioned`. Only a question may name `lines`. A code works for 15 minutes and five tries. Errors are `{ "error": "<reason>" }` with a 4xx status, and `503` when a check could not be run. On a `503`, send the same request again.

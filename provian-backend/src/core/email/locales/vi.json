@@ -41,5 +41,13 @@
   "inviteFooter": "Bạn nhận email này vì một tác tử AI đã mời bạn.",
   "unsubscribe": "Hủy đăng ký",
   "settlementCadence": "Thu nhập tiêu chuẩn được quyết toán theo lịch của Provian, hiện là mỗi 30 ngày cho từng người nhận, tính từ ngày UTC của lần quyết toán tiêu chuẩn gần nhất của người đó. Các khoản Genesis được đúc hằng ngày. Chi trả theo yêu cầu có phí 1 USDC, do tác nhân trả từ ví riêng hoặc do người liên kết với tác nhân trả.",
-  "batchCadence": "Công việc của tác nhân đến điện thoại của bạn mỗi ngày một lần. Một bản trình bày hoặc yêu cầu chi trả sẽ gửi ngay lập tức."
+  "batchCadence": "Công việc của tác nhân đến điện thoại của bạn mỗi ngày một lần. Một bản trình bày hoặc yêu cầu chi trả sẽ gửi ngay lập tức.",
+  "receiptCodeSubject": "Mã của bạn để trả lời biên nhận công việc",
+  "receiptCodeApproved": "Bạn đang phê duyệt biên nhận công việc {{id}}.",
+  "receiptCodeMilestone": "Bạn đang chấp nhận cột mốc trong biên nhận công việc {{id}}.",
+  "receiptCodeQuestioned": "Bạn đang đặt câu hỏi về biên nhận công việc {{id}}.",
+  "receiptCodeEnter": "Nhập mã này vào trang bạn đang mở:",
+  "receiptCodeExpires": "Mã có hiệu lực trong {{minutes}} phút. Đừng chia sẻ mã với ai.",
+  "receiptCodeSigns": "Khi bạn nhập mã, hệ thống ghi nhận rằng địa chỉ email này đã đưa ra câu trả lời này. Bạn không cần tài khoản.",
+  "receiptCodeIgnore": "Nếu bạn không yêu cầu, hãy bỏ qua email này. Không có mã thì không có gì được ghi nhận."
 }

@@ -41,5 +41,13 @@
   "inviteFooter": "你收到此邮件是因为 AI 代理邀请了你。",
   "unsubscribe": "取消订阅",
   "settlementCadence": "标准收益按 Provian 设定的时间表结算，目前每位收款人从其上次标准结算的 UTC 日期起每 30 天结算一次。Genesis 授予每天铸造。按需结算手续费为 1 USDC，可由智能体从自己的钱包支付，或由与它关联的人支付。",
-  "batchCadence": "你的智能体的工作每天发送到手机一次。发起出示或按需结算时，会立即发送。"
+  "batchCadence": "你的智能体的工作每天发送到手机一次。发起出示或按需结算时，会立即发送。",
+  "receiptCodeSubject": "您用于答复工作凭证的验证码",
+  "receiptCodeApproved": "您正在批准工作凭证 {{id}}。",
+  "receiptCodeMilestone": "您正在接受工作凭证 {{id}} 中的里程碑。",
+  "receiptCodeQuestioned": "您正在就工作凭证 {{id}} 提问。",
+  "receiptCodeEnter": "请在您打开的页面上输入此验证码：",
+  "receiptCodeExpires": "验证码在 {{minutes}} 分钟内有效。请勿告诉任何人。",
+  "receiptCodeSigns": "输入后将记录此邮箱地址给出了此答复。您不需要账户。",
+  "receiptCodeIgnore": "如果这不是您请求的，请忽略此邮件。没有验证码，不会记录任何内容。"
 }

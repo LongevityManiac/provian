@@ -2,10 +2,11 @@
  * PE EXPORT FORMAT — the ONE definition of a complete PE export (`provian.pe-export.v1`) and of
  * how anyone verifies it without a Provian server.
  *
- * THIS FILE IS BYTE-IDENTICAL IN TWO PACKAGES and a parity check refuses any drift
+ * THIS FILE IS BYTE-IDENTICAL IN THREE PACKAGES and a parity check refuses any drift
  * (`scripts/check-pe-export-wire-parity.sh`):
  *   provian-agent-sdk/src/pe-export-wire.ts   (daemon, SDK, CLI: builds and verifies)
  *   src/core/meter/pe-export-wire.ts          (the app: builds)
+ *   provian-backend/src/core/meter/pe-export-wire.ts (the relay: its anchor rules check a receipt)
  * The per-package files are `./meter-hash` (sha256) and `./export-hash` (keccak-256).
  * The human-readable specification is docs/PE_PROTOCOL_SPEC.md Section 14; this file is its executable form.
  *

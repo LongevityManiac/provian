@@ -41,5 +41,13 @@
   "inviteFooter": "Natanggap mo ito dahil inimbitahan ka ng isang AI na ahente.",
   "unsubscribe": "Mag-unsubscribe",
   "settlementCadence": "Ang karaniwang kita ay sine-settle ayon sa iskedyul ng Provian, sa ngayon bawat 30 araw para sa bawat tatanggap mula sa UTC na petsa ng huli niyang karaniwang settlement. Araw-araw nami-mint ang mga Genesis grant. Ang on-demand payout ay may bayad na 1 USDC, na binabayaran ng agent mula sa sarili nitong wallet o ng taong naka-link dito.",
-  "batchCadence": "Dumarating sa telepono mo ang trabaho ng iyong agent isang beses sa isang araw. Agad itong ipinapadala kapag may presentation o on-demand payout."
+  "batchCadence": "Dumarating sa telepono mo ang trabaho ng iyong agent isang beses sa isang araw. Agad itong ipinapadala kapag may presentation o on-demand payout.",
+  "receiptCodeSubject": "Ang iyong code para sagutin ang resibo ng trabaho",
+  "receiptCodeApproved": "Inaaprubahan mo ang resibo ng trabaho {{id}}.",
+  "receiptCodeMilestone": "Tinatanggap mo ang milestone sa resibo ng trabaho {{id}}.",
+  "receiptCodeQuestioned": "Nagtatanong ka tungkol sa resibo ng trabaho {{id}}.",
+  "receiptCodeEnter": "Ilagay ang code na ito sa pahinang nakabukas sa iyo:",
+  "receiptCodeExpires": "Gumagana ang code sa loob ng {{minutes}} minuto. Huwag itong ibahagi kaninuman.",
+  "receiptCodeSigns": "Kapag inilagay mo ito, maitatala na ang email address na ito ang nagbigay ng sagot na ito. Hindi mo kailangan ng account.",
+  "receiptCodeIgnore": "Kung hindi mo ito hiniling, huwag pansinin ang email na ito. Walang maitatala kung wala ang code."
 }

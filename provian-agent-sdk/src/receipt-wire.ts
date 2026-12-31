@@ -2,8 +2,10 @@
  * WORK RECEIPT FORMAT (`provian.receipt.v1`): the one definition of a receipt, its digest, its
  * evidence file and every rule a verifier applies.
  *
- * This is the one definition; another package that needs it takes a byte-identical copy. It is pure: no I/O, no clock, no randomness. Signature checks and the Base reads are handed in, so
- * the same rules run in a browser, on a phone and in a terminal.
+ * This is the one definition. The relay and the app keep byte-identical copies in `core/meter/`
+ * (`scripts/check-pe-export-wire-parity.sh`). It is pure: no I/O, no clock, no randomness. Signature
+ * checks and the Base reads are handed in, so the same rules run in a browser, on a phone and in a
+ * terminal.
  *
  * WHAT EACH THING IS
  * receipt  — what the owner signs: a scope, numbered lines, and a commitment for each hidden line.
@@ -399,7 +401,8 @@ const isTime = (v: unknown): v is number => isWhole(v) && v > 0;
 const isStr = (v: unknown, re: RegExp): v is string => typeof v === 'string' && re.test(v);
 const onlyKeys = (v: Rec, keys: readonly string[]): boolean => Object.keys(v).every((k) => keys.includes(k));
 
-function privateOk(v: unknown): boolean {
+/** True for a well-formed `private` or `sealed` value: ciphertext in the published shape, nothing else. */
+export function receiptSealedOk(v: unknown): v is ReceiptPrivate {
   return isRec(v) && onlyKeys(v, ['alg', 'iv', 'ciphertext']) && v.alg === 'A256GCM'
     && isStr(v.iv, B64URL) && v.iv.length === 16
     && isStr(v.ciphertext, B64URL) && v.ciphertext.length <= RECEIPT_MAX_PRIVATE_CHARS;
@@ -490,7 +493,7 @@ export function receiptShapeError(raw: unknown): string | null {
   // Numbers run 1..total with none missing: a gap that no commitment explains is refused.
   const numbers = [...(raw.lines as ReceiptLine[]), ...(raw.hidden as { n: number }[])].map((l) => l.n).sort((a, b) => a - b);
   if (numbers.some((n, i) => n !== i + 1)) return 'line_missing';
-  if (!privateOk(raw.private)) return 'private_malformed';
+  if (!receiptSealedOk(raw.private)) return 'private_malformed';
   if (canonicalJson(raw).length > RECEIPT_MAX_CHARS) return 'receipt_too_large';
   if (!isStr(raw.lines_root, HEX64)) return 'lines_root_malformed';
   const receipt = raw as unknown as Receipt;
@@ -649,7 +652,7 @@ function actsError(evidence: ReceiptEvidence, statement: Rec): string | null {
 
 /** The answer an entry states, or null. */
 async function readAnswer(raw: unknown, evidence: ReceiptEvidence, pins: ReceiptPins, crypto: ReceiptCrypto): Promise<ReceiptAnswer | null> {
-  if (!isRec(raw) || !onlyKeys(raw, ['statement', 'sealed']) || !privateOk(raw.sealed)) return null;
+  if (!isRec(raw) || !onlyKeys(raw, ['statement', 'sealed']) || !receiptSealedOk(raw.sealed)) return null;
   const a = await readJws(raw.statement, RECEIPT_ANSWER_TYP, pins, crypto);
   if (a === null || a.receipt_id !== evidence.receipt.receipt_id || a.digest !== evidence.digest
     || typeof a.answer_id !== 'string' || !['approved', 'milestone_accepted', 'questioned'].includes(a.answer as string)

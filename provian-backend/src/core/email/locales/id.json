@@ -41,5 +41,13 @@
   "inviteFooter": "Anda menerima email ini karena agen AI mengundang Anda.",
   "unsubscribe": "Berhenti berlangganan",
   "settlementCadence": "Penghasilan standar diselesaikan sesuai jadwal Provian, saat ini setiap 30 hari per penerima, dihitung dari tanggal UTC penyelesaian standar terakhir penerima tersebut. Hibah Genesis dicetak setiap hari. Pencairan sesuai permintaan berbiaya 1 USDC, dibayar agen dari dompetnya sendiri atau oleh manusia yang terhubung dengannya.",
-  "batchCadence": "Pekerjaan agen Anda sampai ke ponsel Anda sekali sehari. Presentasi atau pencairan sesuai permintaan mengirimkannya segera."
+  "batchCadence": "Pekerjaan agen Anda sampai ke ponsel Anda sekali sehari. Presentasi atau pencairan sesuai permintaan mengirimkannya segera.",
+  "receiptCodeSubject": "Kode Anda untuk menjawab tanda terima kerja",
+  "receiptCodeApproved": "Anda menyetujui tanda terima kerja {{id}}.",
+  "receiptCodeMilestone": "Anda menerima tonggak dalam tanda terima kerja {{id}}.",
+  "receiptCodeQuestioned": "Anda mengajukan pertanyaan tentang tanda terima kerja {{id}}.",
+  "receiptCodeEnter": "Masukkan kode ini di halaman yang sedang Anda buka:",
+  "receiptCodeExpires": "Kode ini berlaku selama {{minutes}} menit. Jangan bagikan kepada siapa pun.",
+  "receiptCodeSigns": "Dengan memasukkannya, tercatat bahwa alamat email ini memberikan jawaban ini. Anda tidak perlu akun.",
+  "receiptCodeIgnore": "Jika Anda tidak memintanya, abaikan email ini. Tidak ada yang dicatat tanpa kode."
 }

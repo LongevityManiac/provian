@@ -57,6 +57,7 @@ export const STATICALLY_EMITTED_ACTION_TYPES: readonly string[] = Object.freeze(
   'commons_vote_cast',
   'commons_vouch_given',
   'commons_vouch_received',
+  'client_approval',
   'compute_session',
   'corroboration_signal',
   'court_escalated',
