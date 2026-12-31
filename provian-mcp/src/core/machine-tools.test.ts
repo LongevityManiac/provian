@@ -1,5 +1,9 @@
 /** Receipts, signed requests and one-step gate answers: run on this machine, or the exact command to run there. */
-import { describe, expect, it, vi } from 'vitest';
+import { spawnSync } from 'child_process';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { callProvianTool } from './tools';
 import type { InstalledProvianAnswer, ToolContext } from './types';
 
@@ -55,11 +59,26 @@ describe('make_receipt', () => {
     expect(parse(await callProvianTool('make_receipt', { receipt_id: ID, publish: true }, machine({ status: 'no_answer' }).ctx)).error).toContain('never burns a second time');
   });
 
-  it('gives the exact command where Provian is not installed, quoted for the shell', async () => {
-    const out = parse(await callProvianTool('make_receipt', { from: '2026-12-01', notes: ["Dana's $(call)"] }, machine({ status: 'not_installed' }).ctx));
-    expect(out).toMatchObject({ status: 'run_this_command', done: false });
-    if (process.platform !== 'win32') expect(out.run.hosted).toBe(`"$HOME/.provian/bin/provian" receipt-draft --from=2026-12-01 '--note=Dana'\\''s $(call)'`);
-    expect(out.run.cli).toMatch(/^npx -y @provian\/cli@[\d.]+ receipt draft /);
+  it('gives the exact command where Provian is not installed', async () => {
+    const plain = parse(await callProvianTool('make_receipt', { from: '2026-12-01', hide: [2, 5] }, machine({ status: 'not_installed' }).ctx));
+    expect(plain).toMatchObject({ status: 'run_this_command', done: false, run: { hosted: '"$HOME/.provian/bin/provian" receipt-draft --from=2026-12-01 --hide=2,5' } });
+    expect(plain.run.cli).toMatch(/^npx -y @provian\/cli@[\d.]+ receipt draft --from=2026-12-01 --hide=2,5$/);
+    const packed = parse(await callProvianTool('make_receipt', { from: '2026-12-01', notes: ["Dana's $(call)"] }, machine({ status: 'not_installed' }).ctx));
+    expect(packed.run.hosted).toMatch(/^"\$HOME\/\.provian\/bin\/provian" receipt-draft --args=[A-Za-z0-9_-]+$/);
+    expect(packed.arguments).toEqual(['--from=2026-12-01', "--note=Dana's $(call)"]);
+  });
+
+  it("on the hosted server takes a project's id and refuses its name", async () => {
+    const { ctx } = hosted();
+    const refused = await callProvianTool('make_receipt', { project: 'Zephyr Rebuild' }, ctx);
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0].text).toContain('project');
+    expect(refused.content[0].text).not.toContain('Zephyr');
+    expect(await callProvianTool('make_receipt', { project: `prj_${'9a'.repeat(16)}x` }, ctx)).toMatchObject({ isError: true });
+    expect(parse(await callProvianTool('make_receipt', { project: `prj_${'9a'.repeat(16)}` }, ctx)).run.npx).toContain(`--project=prj_${'9a'.repeat(16)}`);
+    const local = machine();
+    await callProvianTool('make_receipt', { project: 'Zephyr Rebuild' }, local.ctx);
+    expect(local.runProvian.mock.calls[0][0]).toContain('--project=Zephyr Rebuild');
   });
 
   it('on the hosted server returns the command and refuses the names without repeating them', async () => {
@@ -128,5 +147,37 @@ describe('signed requests and gates', () => {
     const [args] = runProvian.mock.calls[0];
     expect([args[0], JSON.parse(args[1].replace('--challenge-json=', '')), ...args.slice(2)]).toEqual(['respond', expect.objectContaining(challenge), '--tier=reputation', '--yes=true']);
     expect(parse(await callProvianTool('answer_gate', { challenge, confirm: true }, machine({ status: 'no_answer' }).ctx)).error).toContain('may have burned');
+  });
+});
+
+describe('a printed command in a real shell', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'printed-command-'));
+  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // Stands in for npx: prints the arguments it was given, and nothing else is printed unless the text ran.
+  fs.writeFileSync(path.join(dir, 'npx'), `#!/bin/sh\nexec "${process.execPath}" -e 'console.log(JSON.stringify(process.argv.slice(1)))' -- "$@"\n`, { mode: 0o755 });
+  const env = { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH ?? ''}` };
+  const shells: [string, string[]][] = [['sh', ['-c']], ['bash', ['-c']], ['zsh', ['-c']], ['pwsh', ['-NoProfile', '-NonInteractive', '-Command']]];
+  const here = shells.filter(([name]) => process.platform !== 'win32' && spawnSync(name, name === 'pwsh' ? ['-Version'] : ['-c', 'exit 0'], { env }).status === 0);
+  const run = (shell: [string, string[]], command: string): string => spawnSync(shell[0], [...shell[1], command], { env, encoding: 'utf8' }).stdout.trim();
+  const HOSTILE = ["x\u2019; echo PWNED; \u2018", "x\u201b; echo PWNED; \u201a", "x'; echo PWNED; '", 'x"; echo PWNED; "', '$(echo PWNED)', '`echo PWNED`', 'x & echo PWNED', '%PATH% | echo PWNED', 'é\n; echo PWNED'];
+
+  it.skipIf(process.platform === 'win32')('passes on what a gate wrote unchanged and runs none of it', { timeout: 60_000 }, async () => {
+    expect(here.map(([name]) => name)).toContain('sh');
+    for (const audience of HOSTILE) {
+      const out = parse(await callProvianTool('answer_gate', { challenge: { audience, challenge: 'c'.repeat(32) }, confirm: true }, hosted().ctx));
+      for (const shell of here) {
+        const got = run(shell, out.run.npx);
+        expect([shell[0], got.split('\n').length]).toEqual([shell[0], 1]);
+        const packed = (JSON.parse(got) as string[]).find((a) => a.startsWith('--args='))!;
+        const args = JSON.parse(Buffer.from(packed.slice('--args='.length), 'base64url').toString('utf8')) as string[];
+        expect(args).toEqual(out.arguments);
+        expect((JSON.parse(args[0].replace('--challenge-json=', '')) as { audience: string }).audience).toBe(audience.trim());
+      }
+    }
+  });
+
+  it.skipIf(!here.some(([name]) => name === 'pwsh'))('RED control: quoting for sh alone lets PowerShell run a curly quote\'s words', { timeout: 30_000 }, () => {
+    const pwsh = shells[3];
+    expect(run(pwsh, `npx respond '--challenge-json={"audience":"${HOSTILE[0]}"}'`).split('\n')).toContain('PWNED');
   });
 });

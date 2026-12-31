@@ -27,6 +27,15 @@ describe('receipt commands', () => {
     expect(await cmdReceiptAct(['--yes', 'publish', ID], { ...deps, receiptMachine })).toMatchObject({ error: 'reached the machine' });
   });
 
+  it('takes every argument from --args, in one word or on stdin, and nothing beside it', async () => {
+    const list = JSON.stringify([ID]);
+    await cmdReceiptAct(['show', `--args=${Buffer.from(list).toString('base64url')}`], deps);
+    await cmdReceiptAct(['show', '--args=-'], { ...deps, readStdin: async () => list });
+    expect(receiptFetch.mock.calls.map(([url]) => url)).toEqual(Array(2).fill(`https://relay.test/v1/receipts/${ID}`));
+    for (const args of [['--args=-', ID], ['--args=e30'], ['--args=%%%']]) expect(await cmdReceiptAct(['show', ...args], { ...deps, readStdin: async () => list })).toMatchObject({ status: 'error', code: 'USAGE' });
+    expect(receiptFetch).toHaveBeenCalledTimes(2);
+  });
+
   it('spells the next step as this CLI does', async () => {
     expect(cliReceiptCommand(`receipt-publish ${ID} --yes`)).toBe(`provian receipt publish ${ID} --yes`);
     expect((await cmdReceiptAct(['show'], deps))?.error).toMatch(/^Usage: provian receipt show /);

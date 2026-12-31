@@ -16,7 +16,7 @@ import { buildPeV2 } from '../../../provian-agent-sdk/src/meter/pe-builder';
 import { actInclusionProofFor } from '../../../provian-agent-sdk/src/meter/prove';
 import { MemoryPeStore, type StoredPeV2 } from '../../../provian-agent-sdk/src/meter/pe-store';
 import { draftReceipt, hideLines, listReceipts, loadReceipt, openReceiptText, receiptPreview, saveReceipt, sealReceiptText, type DraftReceiptOptions } from '../../../provian-agent-sdk/src/receipt-build';
-import { downloadEvidence, getReceipt, publishReceipt, type ReceiptWallet } from '../../../provian-agent-sdk/src/receipt-publish';
+import { downloadEvidence, getReceipt, publishReceipt, type PublishReceiptOptions, type ReceiptWallet } from '../../../provian-agent-sdk/src/receipt-publish';
 import type { ReceiptRecorder } from '../../../provian-agent-sdk/src/receipt-recorder';
 import { createFakeFirestore } from '../core/pvt/__test-helpers__/fake-firestore';
 import { actLeafOf, actRecordOf, batchLeafOf, merkleRootOf, METER_GENESIS_PREV_HASH, peHashOf, PE_V2_SCHEMA, type PeV2 } from '../core/meter/meter-wire';
@@ -177,7 +177,7 @@ async function setup() {
   const draft = (over: Partial<DraftReceiptOptions> = {}) => draftReceipt({
     issuer: { kind: 'agent', address: ADDRESS }, source: { stores: [store], batchProofs: { getBatchProofs } }, dir, now: NOW, recorder: NO_PROJECTS, fromMs: T0, ...over,
   });
-  const publish = (id: string, w = wallet()) => publishReceipt(id, { wallet: w, relayUrl: 'https://relay.test', fetchFn, dir, sleep: async () => undefined, now: () => NOW });
+  const publish = (id: string, w = wallet(), over: Partial<PublishReceiptOptions> = {}) => publishReceipt(id, { wallet: w, batchProofs: { getBatchProofs }, relayUrl: 'https://relay.test', fetchFn, dir, sleep: async () => undefined, now: () => NOW, ...over });
   const read = { relayUrl: 'https://relay.test', fetchFn, dir };
   return {
     fake, store, seal, dir, codes, sent, burns, wallet, fetchFn, draft, publish, read, getBatchProofs,
@@ -396,7 +396,7 @@ describe('publishing', () => {
       }
       return r.fetchFn(url, init);
     }) as unknown as typeof fetch;
-    const out = await publishReceipt(id, { wallet: r.wallet(), relayUrl: 'https://relay.test', fetchFn, dir: r.dir, sleep: async (ms) => { waits.push(ms); }, now: () => NOW });
+    const out = await publishReceipt(id, { wallet: r.wallet(), batchProofs: { getBatchProofs: r.getBatchProofs }, relayUrl: 'https://relay.test', fetchFn, dir: r.dir, sleep: async (ms) => { waits.push(ms); }, now: () => NOW });
     expect(out.status).toBe('confirming');
     expect([starts, busy.length, r.signatures(), waits[0]]).toEqual([2, 0, 1, 7_000]);
   });
@@ -452,6 +452,105 @@ describe('publishing', () => {
   });
 });
 
+describe('nothing is burned for a receipt that cannot be published', () => {
+  it('a wallet Provian does not know, or one of another account, is refused before the burn', async () => {
+    const r = await setup();
+    const { receipt_id: id } = await r.draft({ issuer: { kind: 'person', address: ADDRESS } });
+    await expect(r.publish(id)).rejects.toMatchObject({ code: 'ISSUER_NOT_FOUND', burn: null });
+    r.fake.store.set('wallets/hw_1', { address: ADDRESS, user_id: 'someone_else', type: 'human' });
+    await expect(r.publish(id)).rejects.toMatchObject({ code: 'ACT_OF_ANOTHER_ACCOUNT', burn: null });
+    expect([r.signatures(), r.burns.size]).toEqual([0, 0]);
+    r.fake.store.set('wallets/hw_1', { address: ADDRESS, user_id: ACTOR, type: 'human' });
+    expect((await r.publish(id)).status).toBe('confirming');
+    expect(r.signatures()).toBe(1);
+  });
+
+  it('every check runs again for a burn made elsewhere, before anything is signed for it', async () => {
+    const r = await setup();
+    const state = await r.draft();
+    const burn = { name: null, tx_hash: `0x${'cd'.repeat(32)}`, amount_atomic: FIVE.toString() };
+    saveReceipt({ ...state, burn, batches: state.batches.map((b) => ({ ...b, seq: b.seq + 1 })) }, r.dir);
+    const sign = jest.fn(async () => null);
+    await expect(r.publish(state.receipt_id, { ...r.wallet(), burn: null, sign })).rejects.toMatchObject({ code: 'WOULD_NOT_VERIFY', message: expect.stringContaining(`--burn-tx ${burn.tx_hash}`) });
+    expect(sign).not.toHaveBeenCalled();
+  });
+
+  it('a draft whose batch the relay dropped, or could not say, stops before the burn', async () => {
+    const r = await setup();
+    const { receipt_id: id } = await r.draft();
+    const down = { batchProofs: { getBatchProofs: async () => ({ status: 503, error: 'down', body: null }) } };
+    await expect(r.publish(id, r.wallet(), down)).rejects.toMatchObject({ code: 'BATCHES_NOT_CHECKED' });
+    await expect(r.publish(id, r.wallet(), { batchProofs: null })).rejects.toMatchObject({ code: 'BATCHES_NOT_CHECKED' });
+    r.fake.store.delete(`meter_batches_v1/${'2'.repeat(64)}`);
+    await expect(r.publish(id)).rejects.toMatchObject({ code: 'DRAFT_TOO_OLD', burn: null });
+    expect(r.signatures()).toBe(0);
+  });
+
+  it('keeps the anchor of a day that landed since the draft', async () => {
+    const r = await setup();
+    const { receipt_id: id, batches } = await r.draft();
+    const open = batches.findIndex((b) => b.anchor === undefined);
+    const { batch_hash, device_id, actor_id, seq, acts_root } = batches[open];
+    keepBatch(r.fake, { batch_hash, device_id, actor_id, seq, acts_root }, (r.fake.store.get(`meter_batches_v1/${batch_hash}`) as { act_leaves: string[] }).act_leaves, true);
+    await r.publish(id);
+    expect(loadReceipt(id, r.dir)?.batches[open].anchor).toMatchObject({ segment: seq });
+  });
+});
+
+describe('a published receipt is never lost', () => {
+  /** Published, and the answer never came. */
+  const lost = async (r: Rig, over: Partial<DraftReceiptOptions> = {}) => {
+    const state = await r.draft(over);
+    const out = await r.publish(state.receipt_id);
+    const { published_at_ms: _unheard, ...unheard } = loadReceipt(state.receipt_id, r.dir)!;
+    saveReceipt(unheard, r.dir);
+    return { id: state.receipt_id, link: out.link, unheard };
+  };
+  /** The first look finds nothing, then the start says the burn is spent. `after` answers the second look. */
+  const refusing = (r: Rig, after?: () => Response): typeof fetch => {
+    let looks = 0;
+    return (async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST' && url.endsWith('/v1/receipts')) return new Response('{"error":"burn_already_used"}', { status: 409 });
+      if (init?.method === 'GET') {
+        looks += 1;
+        if (looks === 1) return new Response('{"error":"receipt_not_found"}', { status: 404 });
+        if (after) return after();
+      }
+      return r.fetchFn(url, init);
+    }) as unknown as typeof fetch;
+  };
+
+  it('a refused burn that already published this receipt gives its link', async () => {
+    const r = await setup();
+    const { id, link } = await lost(r);
+    expect(await r.publish(id, r.wallet(), { fetchFn: refusing(r) })).toMatchObject({ link, receipt_id: id });
+    expect(loadReceipt(id, r.dir)).toMatchObject({ published_at_ms: NOW });
+    expect(loadReceipt(id, r.dir)?.closed).toBeUndefined();
+    expect(r.signatures()).toBe(1);
+  });
+
+  it('RED: when Provian cannot say, the draft is not closed; when it says no, it is', async () => {
+    const r = await setup();
+    const { id } = await lost(r);
+    await expect(r.publish(id, r.wallet(), { fetchFn: refusing(r, () => new Response('{}', { status: 503 })) })).rejects.toMatchObject({ code: 'RELAY_UNREACHABLE' });
+    expect(loadReceipt(id, r.dir)?.closed).toBeUndefined();
+    await expect(r.publish(id, r.wallet(), { fetchFn: refusing(r, () => new Response('{"error":"receipt_not_found"}', { status: 404 })) })).rejects.toMatchObject({ code: 'BURN_ALREADY_USED' });
+    expect(loadReceipt(id, r.dir)?.closed).toBe('burn_already_used');
+    // Even a closed draft is looked up first.
+    expect(await r.publish(id)).toMatchObject({ receipt_id: id, status: 'confirming' });
+  });
+
+  it('what was hidden after it was published is not in it, and the draft follows the published receipt', async () => {
+    const r = await setup();
+    const { id, link, unheard } = await lost(r, { hide: [2] });
+    saveReceipt(hideLines(unheard, [1, 3]), r.dir);
+    const out = await r.publish(id);
+    expect(out).toMatchObject({ link, hidden_count: 1, changed: [expect.stringContaining('already published')] });
+    expect(loadReceipt(id, r.dir)?.lines.map((l) => l.hidden)).toEqual([false, true, false, false]);
+    expect(r.signatures()).toBe(1);
+  });
+});
+
 describe('the commands', () => {
   const machineOf = (r: Rig, ownerType: 'agent' | 'human' = 'agent') => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'receipt-home-'));
@@ -494,6 +593,45 @@ describe('the commands', () => {
     const shown = await run('receipt-show', [done.json.link as string]);
     expect(shown.json).toMatchObject({ status: 'ok', hidden_count: 1, names: { notes: { 5: SECRETS.note } }, answers: [] });
     expect(r.signatures()).toBe(0);
+  });
+
+  it('checks the wallet before it asks a person to burn, and takes a corrected burn', async () => {
+    const r = await setup();
+    const { run, dir } = machineOf(r, 'human');
+    const id = (await run('receipt-draft', ['--from', '2026-10-01', '--address', owner.address])).json.receipt_id as string;
+    expect((await run('receipt-publish', [id, '--yes'])).json).toMatchObject({ status: 'error', code: 'ISSUER_NOT_FOUND', burned: false });
+    r.fake.store.set('wallets/hw_1', { address: ADDRESS, user_id: ACTOR, type: 'human' });
+    expect((await run('receipt-publish', [id, '--yes'])).json).toMatchObject({ status: 'burn_needed' });
+    const [typo, right] = [`0x${'c0'.repeat(32)}`, `0x${'cd'.repeat(32)}`];
+    r.burns.set('theirs', { hash: right, amount: FIVE.toString() });
+    const burn = (tx: string) => ['--burn-tx', tx, '--burn-amount-atomic', FIVE.toString()];
+    const first = await run('receipt-publish', [id, '--yes', ...burn(typo)]);
+    expect(await run('receipt-publish', [id, '--yes', '--signature', await owner.signMessage(first.json.sign_this_text as string)])).toMatchObject({ code: 1, json: { error: expect.stringContaining('--burn-tx') } });
+    const second = await run('receipt-publish', [id, '--yes', ...burn(right)]);
+    expect(second.json).toMatchObject({ status: 'signature_needed', sign_this_text: expect.stringContaining(right) });
+    expect(loadReceipt(id, dir)?.burn).toMatchObject({ name: null, tx_hash: right });
+    expect((await run('receipt-publish', [id, '--yes', '--signature', await owner.signMessage(second.json.sign_this_text as string)])).json).toMatchObject({ status: 'published' });
+  });
+
+  it('never burns twice for one request, and never changes a receipt that is out', async () => {
+    const r = await setup();
+    const { run, dir } = machineOf(r);
+    const asked = ['--from', '2026-10-01'];
+    const id = (await run('receipt-draft', asked)).json.receipt_id as string;
+    const tx = `0x${'cd'.repeat(32)}`;
+    r.burns.set('mine', { hash: tx, amount: FIVE.toString() });
+    saveReceipt({ ...loadReceipt(id, dir)!, burn: { name: 'receipt-burn-x-0', tx_hash: tx, amount_atomic: FIVE.toString() }, closed: 'burn_already_used' }, dir);
+    expect((await run('receipt-publish', [...asked, '--yes'])).json).toMatchObject({ code: 'BURN_LOST', error: expect.stringContaining('--new') });
+    expect(listReceipts(dir)).toHaveLength(1);
+    // Published, and the answer was lost.
+    const { closed: _closed, ...open } = loadReceipt(id, dir)!;
+    saveReceipt({ ...open, burn: { ...open.burn!, name: null } }, dir);
+    const done = (await run('receipt-publish', [id, '--yes'])).json;
+    const { published_at_ms: _unheard, ...unheard } = loadReceipt(id, dir)!;
+    saveReceipt(unheard, dir);
+    const refused = (await run('receipt-draft', [id, '--hide', '2'])).json;
+    expect(refused).toMatchObject({ status: 'error', code: 'ALREADY_PUBLISHED', error: expect.stringContaining(done.link as string) });
+    expect(loadReceipt(id, dir)).toMatchObject({ published_at_ms: expect.any(Number), receipt: { hidden: [] } });
   });
 
   it('an unfinished receipt is finished first, and a repeated request returns the published one', async () => {
