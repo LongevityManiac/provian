@@ -32,7 +32,7 @@ function recordsComplete(collection:string,state:DocumentData|undefined):boolean
 
 export const PRIVATE_STORE_COLLECTIONS=new Set([
  'agent_owner_halts_v1', 'agent_web_bot_auth_v1',
- 'work_receipts_v1', 'work_receipt_parts_v1', 'work_receipt_chunks_v1', 'work_receipt_answers_v1',
+ 'owner_email_hashes_v1', 'work_receipts_v1', 'work_receipt_parts_v1', 'work_receipt_chunks_v1', 'work_receipt_answers_v1',
  'github_pr_gate_repositories_v1', 'github_maintainer_sessions_v1',
  'recourse_shared_transfers_v1', 'recourse_shared_ledger_cursors_v1', 'recourse_contract_births_v1',
  'recourse_private_issuance_addresses_v1', 'recourse_private_issuance_batches_v1',

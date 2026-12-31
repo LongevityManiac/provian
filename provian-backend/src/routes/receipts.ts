@@ -6,11 +6,13 @@
  * an app's identity. The contract is docs/WORK_RECEIPTS.md.
  */
 import { createHash } from 'crypto';
+import { Readable } from 'stream';
+import { pipeline } from 'stream/promises';
 import { Router, type Request, type Response } from 'express';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { PeGenerationDeps } from '../core/agent-bank/pe-utils';
 import { confirmAnswer, parseAnswerRequest, startAnswer, type AnswerDeps } from '../core/receipts/answers';
-import { publishReceipt, putActs, readEvidence, startReceipt, type ReceiptDeps } from '../core/receipts/publish';
+import { evidenceText, publishReceipt, putActs, startReceipt, type ReceiptDeps } from '../core/receipts/publish';
 import { readAnswers, readPublished, ReceiptError } from '../core/receipts/store';
 import { rateLimitIpKey } from '../rate-limit-bucket';
 
@@ -34,9 +36,12 @@ class RateLimited extends Error {
   }
 }
 
+const PUBLISHES_AT_ONCE = 3;
+
 export function createReceiptsRouter(deps: ReceiptsRouterDeps): Router {
   const router = Router();
   const { db, cache } = deps;
+  let publishing = 0;
   const ipOf = (req: Request): string => rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown');
   const limit = async (req: Request, what: string, perMinute: number): Promise<void> => {
     const r = await cache.checkRateLimit(`rl:receipts:${what}:ip:${ipOf(req)}`, perMinute, 60);
@@ -56,7 +61,10 @@ export function createReceiptsRouter(deps: ReceiptsRouterDeps): Router {
       const body = await run(req, res);
       if (!res.headersSent) res.json(body);
     } catch (error) {
-      if (error instanceof RateLimited) {
+      if (res.headersSent) {
+        console.error('[Receipts] response cut short:', error instanceof Error ? error.message : error);
+        res.destroy();
+      } else if (error instanceof RateLimited) {
         res.set('Retry-After', String(error.retryAfter));
         res.status(429).json({ error: 'rate_limited' });
       } else if (error instanceof ReceiptError) {
@@ -78,7 +86,14 @@ export function createReceiptsRouter(deps: ReceiptsRouterDeps): Router {
   }));
   router.post('/:id/publish', route(async (req) => {
     await limit(req, 'publish', 10);
-    return publishReceipt(deps, req.params.id, bearer(req), req.body);
+    // Each one holds a whole evidence file in memory while it is checked.
+    if (publishing >= PUBLISHES_AT_ONCE) throw new RateLimited(5);
+    publishing += 1;
+    try {
+      return await publishReceipt(deps, req.params.id, bearer(req), req.body);
+    } finally {
+      publishing -= 1;
+    }
   }));
 
   router.get('/:id', route(async (req) => {
@@ -86,15 +101,24 @@ export function createReceiptsRouter(deps: ReceiptsRouterDeps): Router {
     const row = await readPublished(db, req.params.id);
     return {
       receipt_id: row.receipt_id, status: row.status, digest: row.digest, published_at_ms: row.published_at_ms,
-      receipt: JSON.parse(row.receipt_json) as unknown, answers: await readAnswers(db, row.receipt_id),
+      receipt: JSON.parse(row.receipt_json) as unknown, answers: await readAnswers(db, row),
       evidence_url: `${deps.publicBaseUrl}/v1/receipts/${row.receipt_id}/evidence`,
     };
   }));
   router.get('/:id/evidence', route(async (req, res) => {
     await limit(req, 'evidence', 20);
-    const evidence = await readEvidence(db, req.params.id);
-    res.setHeader('Content-Disposition', `attachment; filename="${evidence.receipt.receipt_id}.json"`);
-    return evidence;
+    const row = await readPublished(db, req.params.id);
+    const text = evidenceText(db, row);
+    // The first piece comes before the headers, so a read that fails at once still answers 503.
+    const first = (await text.next()).value as string;
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${row.receipt_id}.json"`);
+    // A failure after this closes the connection: a cut file never reads as a whole one.
+    await pipeline(Readable.from((async function* () {
+      yield first;
+      yield* text;
+    })(), { objectMode: false }), res);
+    return undefined;
   }));
 
   router.post('/:id/answers', route(async (req) => {

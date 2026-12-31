@@ -1,4 +1,5 @@
 import { recordRotationEpoch, verifyRotationCosign } from '../core/presentation/continuity-approvals';
+import { rememberOwnerEmail } from '../core/receipts/owner-emails';
 import { observeActorSession, observeWalletSession } from '../core/jurisdiction/mint-compliance';
 import { agentWalletFirstRecordLine, agentWalletFirstRecordMints } from '../core/pvt/agent-wallet-first-record';
 import { revokeAgentKeyReadPasses } from './middleware/agent-auth';
@@ -531,6 +532,7 @@ export async function mintAgentDeviceInviteToken(
     used: false,
     email_hash: emailHash,
   });
+  await rememberOwnerEmail(db, agentWallet.id, emailHash);
 
   return { ok: true, token, expiresAt };
 }

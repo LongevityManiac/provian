@@ -2899,12 +2899,6 @@
       "indexes": []
     },
     {
-      "collectionGroup": "work_receipts_v1",
-      "fieldPath": "expire_at",
-      "ttl": true,
-      "indexes": []
-    },
-    {
       "collectionGroup": "work_receipt_parts_v1",
       "fieldPath": "expire_at",
       "ttl": true,

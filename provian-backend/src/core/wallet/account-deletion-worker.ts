@@ -24,6 +24,8 @@ import { HUMAN_APPROVAL_REQUESTS_COLLECTION } from '../pe/human-approval-request
 import { approvalSignalRef } from '../pe/human-approval-request-store';
 import { PRESENTATION_REQUESTS_COLLECTION } from '../pe/presentation-request';
 import { decodePrivateRecord, encodePrivateRecord } from '../provenance/private-store';
+import { OWNER_EMAIL_HASHES_COLLECTION } from '../receipts/owner-emails';
+import { deleteReceiptPage } from '../receipts/store';
 import { APP_OUTPUT_KEYS_COLLECTION } from '../pvt/output-signing-keys';
 import { GITHUB_IDENTITY_SESSIONS_COLLECTION } from '../witnesses/github-identity-link';
 import { SERVICE_INSTALLS_COLLECTION } from '../witnesses/service-installs';
@@ -87,6 +89,7 @@ function accountRecords(userId: string): ErasureSpec[] {
         ? pendingApprovalRef(db, row.agent_wallet_id, id) : null,
     }),
     owned(PRESENTATION_REQUESTS_COLLECTION, 'human_user_id', userId),
+    owned(OWNER_EMAIL_HASHES_COLLECTION, 'owner_id', userId),
     owned(GATE_STAFF_COLLECTION, 'user_id', userId),
     ...[...USER_DATA_LEGACY_COLLECTIONS, PASSKEY_BACKUPS_COLLECTION, DEVICE_AUTH_SECRETS_COLLECTION]
       .map(name => owned(name, 'user_id', userId)),
@@ -184,6 +187,9 @@ async function runStep(deps: WorkerDeps, progress: Progress, started: number, gu
         patch: () => ({ profile_inactive: true, profile_left_at: started }),
       }));
       return page.next ? { ...progress, after: page.next } : { ...progress, after: null, substep: substep + 1 };
+    }
+    if (substep === ownerForgeCollections.length + 2) {
+      return await deleteReceiptPage(db, target, guard) ? progress : { ...progress, after: null, substep: substep + 1 };
     }
     if (progress.walletId) {
       const address: unknown = (await db.collection('wallets').doc(target).get()).get('address');
