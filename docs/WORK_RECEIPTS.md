@@ -241,7 +241,7 @@ A burn can't be undone. Do these in this order, each time you publish or try aga
 
 1. **Is it published already?** `GET /v1/receipts/{id}`. With this digest, show its link and stop. With another digest, an earlier version went out: if its `lines_root` is yours, follow that receipt instead of your draft. No answer is not a no.
 2. **Will Provian take it from this wallet?** `POST /v1/receipts/preflight` with the issuer and the `actor_id` in the batches. Keep `minimum_burn_atomic`.
-3. **Does Provian still hold every batch?** Ask `POST /v1/meter/batch-proofs` for each batch that has no `anchor` in your draft, and add the anchors it returns. If one is `missing`, draft the receipt again. If a batch gets no answer, ask again later.
+3. **Does Provian still hold every batch?** Ask `POST /v1/meter/batch-proofs` (`/v1/meter/mobile/batch-proofs` from a phone), as the device that recorded the work, for each batch that has no `anchor` in your draft, and add the anchors it returns. If one is `missing`, draft the receipt again. If a batch gets no answer, ask again later.
 4. **Does it pass?** Run the published verifier over the evidence you will send, and check its size.
 5. **Is there enough?** At least `minimum_burn_atomic` in PVT, and ETH for the transaction.
 6. **Burn once.** Save the signed transaction and its hash with the draft before you send it. After a crash, send that same transaction again. Sign a second one only when the first can never land.
