@@ -4,6 +4,8 @@ import { compactPresentationToken } from './presentation-verify';
 import { loadOrCreateRequestKey } from './request-key';
 import { publishRequestDirectory, removeRequestDirectory, signatureAgentFor, signatureAgentHeader } from './web-bot-auth';
 import { currentProtocolDeployment } from './protocol-runtime';
+import { ReceiptBuildError } from './receipt-build';
+import { isReceiptVerb, runReceiptVerb, type ReceiptMachine } from './receipt-verbs';
 /**
  * act-verbs — the shell commands a hosted agent runs to ACT through Provian.
  *
@@ -151,6 +153,10 @@ export const ACT_VERBS: readonly ActVerbSpec[] = Object.freeze([
   { name: 'pes', group: 'Your PEs', usage: 'pes [--limit n]', summary: 'The PEs this device can present now (anchored, newest first), from its own live store only — pass one to respond/present with --pe' },
   { name: 'export-pes', group: 'Your PEs', usage: 'export-pes [--out <file>]', summary: 'Export every PE you own in one file (provian.pe-export.v1): your chains, batches and receipts, PEs from your paid PE Archive, PEs sealed to you (the relay mailbox drained first), pre-meter records. Anchored PEs carry their proof to the on-chain day root; pending PEs carry none until the next daily anchor; pre-meter records are checked against their own hash; anything not included is listed under incomplete' },
   { name: 'verify-export', group: 'Your PEs', usage: 'verify-export <file> [--rpc-url <url>] [--offline]', summary: 'Verify a PE export: every line offline, then each day root on Base through one RPC (no Provian server contacted). Exit 0 ok, 1 failed, 3 incomplete (everything in the file verifies, but it names PEs it does not carry; listed under missing)' },
+  { name: 'receipt-draft', group: 'Work receipts', usage: 'receipt-draft (--from <date> [--to <date>] | --project <name> | --pe <pe_id>…) [--title "…"] [--client "…"] [--milestone "…"] [--note "…"]… [--hide 2,5] | receipt-draft <receipt_id> --hide 2,5|none', summary: 'Preview a receipt of your own work: every line in plain words, who saw it, and what is left out and why. Nothing is burned or published. Names and notes are encrypted; Provian never sees them' },
+  { name: 'receipt-publish', group: 'Work receipts', usage: 'receipt-publish (<receipt_id> | the same options as receipt-draft) --yes [--new] [--burn-tx <hash> --burn-amount-atomic <n>]', summary: 'Publish a receipt: burns 5 PVT once from your own wallet, signs it and prints the link to give a client. If anything fails, run it again: it uses the same receipt and the same burn' },
+  { name: 'receipt-show', group: 'Work receipts', usage: 'receipt-show <receipt_id or link>', summary: 'Read a published receipt and the clients\' answers (free, no account)' },
+  { name: 'receipt-evidence', group: 'Work receipts', usage: 'receipt-evidence <receipt_id or link> [--out <file>] [--rpc-url <url>] [--offline]', summary: 'Download a receipt\'s evidence file and check it, as receipt-check does (free, no account)' },
   { name: 'receipt-check', group: 'Work receipts', usage: 'receipt-check <file> [--rpc-url <url>] [--offline]', summary: 'Check a work receipt\'s evidence file: the owner\'s signature, every act, the burn and the anchors, through one Base RPC (free, no account, no Provian server contacted). Exit 0 verified, 1 failed, 3 nothing failed but not verified (its day is not anchored on Base yet, or --offline), 4 the check could not be run' },
 ]);
 
@@ -185,7 +191,7 @@ export function renderActHelp(): string[] {
         : group === 'Outputs'
           ? 'Outputs  (whoever builds on an output you signed adds to your consumption.* facts; no gas, nothing sent)'
           : group === 'Work receipts'
-            ? 'Work receipts  (anyone can check one: free, no account, no wallet)'
+            ? 'Work receipts  (publishing one burns 5 PVT; anyone can check one: free, no account, no wallet)'
             : 'Your PEs (they live with you; an export carries everything needed to verify each one against Base without Provian)');
     for (const v of ACT_VERBS.filter((x) => x.group === group)) {
       lines.push(`  ${v.name.padEnd(width)}${v.summary}`);
@@ -415,6 +421,13 @@ export interface ActDeps {
   /** Where `~/.provian/request-keys` lives (default: this user's home). */
   home?: string;
   checkReceipt?: typeof verifyReceiptFile;
+  /** This machine's stores and account for a receipt (default: `openReceiptMachine`). */
+  receiptMachine?(): Promise<ReceiptMachine>;
+  /** The transport receipts are published and read over (default: the guarded fetch). */
+  receiptFetch?: typeof fetch;
+  /** How a receipt command is written in the text it prints (default: this install's own command). */
+  receiptCommand?: (sub: string) => string;
+  sleep?: (ms: number) => Promise<void>;
   verifyExport?(file: string, options: VerifyPeExportOptions): Promise<PeExportVerification>;
   /** Drop the given threads from the local mailbox once read (default: ~/.provian/messages). */
   clearMailbox?(threadIds: readonly string[]): void;
@@ -572,6 +585,15 @@ export async function runActVerb(verb: string, args: readonly string[], deps: Ac
     } catch (err) {
       // Not a verdict: the file could not be read or Base could not be asked.
       return { status: 'unavailable', error: (err as Error).message };
+    }
+  }
+
+  if (isReceiptVerb(verb)) {
+    try {
+      return await runReceiptVerb(verb, p, deps, rpcUrlOf(p, deps.env), spec.usage);
+    } catch (err) {
+      if (err instanceof ReceiptBuildError && err.code === 'USAGE') throw new ActUsageError(err.message);
+      throw err;
     }
   }
 
@@ -1348,7 +1370,7 @@ export async function runActVerbCli(verb: string, args: readonly string[], deps:
     process.stdout.write(`${line}\n`, (error) => { if (error) reject(error); else resolve(); });
   }),
 }): Promise<number> {
-  const secrets: string[] = [];
+  const secrets: string[] = deps.env.PROVIAN_OWNER_KEY ? [deps.env.PROVIAN_OWNER_KEY.trim()] : [];
   const wrapped: ActDeps = {
     ...deps,
     loadAgent: () => {
