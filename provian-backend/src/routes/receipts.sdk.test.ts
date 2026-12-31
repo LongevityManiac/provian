@@ -15,12 +15,13 @@ import { runActVerbCli, type ActDeps } from '../../../provian-agent-sdk/src/act-
 import { buildPeV2 } from '../../../provian-agent-sdk/src/meter/pe-builder';
 import { actInclusionProofFor } from '../../../provian-agent-sdk/src/meter/prove';
 import { MemoryPeStore, type StoredPeV2 } from '../../../provian-agent-sdk/src/meter/pe-store';
-import { draftReceipt, hideLines, listReceipts, loadReceipt, openReceiptText, receiptPreview, saveReceipt, type DraftReceiptOptions } from '../../../provian-agent-sdk/src/receipt-build';
+import { draftReceipt, hideLines, listReceipts, loadReceipt, openReceiptText, receiptPreview, saveReceipt, sealReceiptText, type DraftReceiptOptions } from '../../../provian-agent-sdk/src/receipt-build';
 import { downloadEvidence, getReceipt, publishReceipt, type ReceiptWallet } from '../../../provian-agent-sdk/src/receipt-publish';
 import type { ReceiptRecorder } from '../../../provian-agent-sdk/src/receipt-recorder';
 import { createFakeFirestore } from '../core/pvt/__test-helpers__/fake-firestore';
 import { actLeafOf, actRecordOf, batchLeafOf, merkleRootOf, METER_GENESIS_PREV_HASH, peHashOf, PE_V2_SCHEMA, type PeV2 } from '../core/meter/meter-wire';
 import { anchoredLeafOf } from '../core/meter/pe-export-wire';
+import { receiptAnswerAad, receiptEmailCommitmentOf } from '../core/meter/receipt-wire';
 import { createReceiptsRouter } from './receipts';
 
 const owner = new ethers.Wallet(`0x${'11'.repeat(32)}`);
@@ -38,6 +39,8 @@ const env = { ATTESTATION_SIGNING_KEY: JSON.stringify({ ...pair.privateKey.expor
 const PINS = { keys: { k1: JWK.x }, minimumBurnAtomic: FIVE.toString() };
 const SECRETS = { project: 'Zephyr Rebuild', client: 'Northwind Traders', title: 'December invoice', note: 'Agreed with Dana by phone', hiddenNote: 'Dana still owes for November' };
 const REPO = 'acme/secret-client-repo';
+
+const NO_PROJECTS: ReceiptRecorder = { recorderProjects: () => [], recorderProjectActs: () => [], recorderMeasures: () => { throw new Error('not asked for'); } };
 
 const temps: string[] = [];
 const servers: { close(): void }[] = [];
@@ -102,13 +105,14 @@ async function setup() {
   await seal(2, 'agent_token_transfer', { verified: true, tx_hash: `0x${'de'.repeat(32)}` });
 
   const burns = new Map<string, { hash: string; amount: string }>();
+  const codes: string[] = [];
   const app = express();
   app.use(express.json({ limit: '200kb' }));
   app.get('/v1/present/floor', (_req, res) => { res.json({ floors: { pe_fact: { floor_atomic: FIVE.toString() } } }); });
   app.use('/v1/receipts', createReceiptsRouter({
     db, env, now: () => NOW, publicBaseUrl: 'https://api.test', peBuffer: {} as never, recordPEAccrual: (async () => undefined) as never,
     cache: { checkRateLimit: async () => ({ allowed: true }), checkRateLimitStrict: async () => ({ allowed: true }) },
-    readAnchorRoot: async () => null, sendCode: async () => true,
+    readAnchorRoot: async () => null, sendCode: async (_to: string, code: string) => { codes.push(code); return true; },
     recordBurn: (async (_d: unknown, p: { walletId: string; amountAtomic: string; txHash: string }) => {
       const burnId = crypto.createHash('sha256').update(`base:${p.txHash}`).digest('hex');
       if (![...burns.values()].some((b) => b.hash === p.txHash)) return { ok: false, status: 400, error: 'x', reason: 'tx_not_found' };
@@ -171,12 +175,12 @@ async function setup() {
     },
   });
   const draft = (over: Partial<DraftReceiptOptions> = {}) => draftReceipt({
-    issuer: { kind: 'agent', address: ADDRESS }, source: { stores: [store], batchProofs: { getBatchProofs } }, dir, now: NOW, recorder: null, fromMs: T0, ...over,
+    issuer: { kind: 'agent', address: ADDRESS }, source: { stores: [store], batchProofs: { getBatchProofs } }, dir, now: NOW, recorder: NO_PROJECTS, fromMs: T0, ...over,
   });
   const publish = (id: string, w = wallet()) => publishReceipt(id, { wallet: w, relayUrl: 'https://relay.test', fetchFn, dir, sleep: async () => undefined, now: () => NOW });
   const read = { relayUrl: 'https://relay.test', fetchFn, dir };
   return {
-    fake, store, seal, dir, sent, burns, wallet, fetchFn, draft, publish, read, getBatchProofs,
+    fake, store, seal, dir, codes, sent, burns, wallet, fetchFn, draft, publish, read, getBatchProofs,
     signatures: () => signatures, calls: () => calls, stop: (n: number) => { stopAt = n; calls = 0; },
   };
 }
@@ -210,14 +214,14 @@ describe('drafting from this machine', () => {
     const recorder: ReceiptRecorder = {
       recorderProjects: () => [{ project_ref: `prj_${'9a'.repeat(16)}`, name: SECRETS.project, paths: ['/work/zephyr'] }],
       recorderProjectActs: () => ['pe_own_0', 'pe_own_1'],
-      recorderMeasures: () => ({ measures: { active_ms: 5_400_000, commits: 3, sessions: 0 }, tools: ['claude-code'], models: [], from_ms: T0, to_ms: T0 + 60_000 }),
+      recorderMeasures: () => ({ measures: { active_ms: 5_400_000, commits: 3, sessions: 0, directed_share_bps: 9_000 }, tools: ['claude-code'], models: [], person_unknown: ['cursor'], from_ms: T0, to_ms: T0 + 60_000 }),
     };
     const state = await r.draft({ recorder, project: '/work/zephyr' });
     const project = receiptPreview(state);
     expect(project.lines.map((l) => l.words)[1]).toBe("1 h 30 min active, 3 commits, 2026-10-01 08:00 UTC to 2026-10-01 08:01 UTC (kept by the owner's own recorder; signed by the owner, not proven)");
     expect(project).toMatchObject({ acts: 2, scope: { kind: 'project' }, private_text: { project: SECRETS.project } });
     expect(JSON.stringify(state.receipt)).not.toContain(SECRETS.project);
-    await expect(r.draft({ project: SECRETS.project })).rejects.toThrow(/recorder isn't set up/);
+    await expect(r.draft({ project: SECRETS.project })).rejects.toMatchObject({ code: 'RECORDER_NOT_SET_UP' });
     await expect(r.draft({ fromMs: undefined })).rejects.toMatchObject({ code: 'NOTHING_SELECTED' });
     await expect(r.draft({ fromMs: undefined, toMs: T0 - 1 })).rejects.toMatchObject({ code: 'NOTHING_TO_SHOW' });
   });
@@ -366,6 +370,55 @@ describe('publishing', () => {
     const out = await r.publish(state.receipt_id);
     expect(out.changed).toEqual(['1 act moved to "seen by the recording machine": the hardware report could not be checked again']);
     expect((await getReceipt(state.receipt_id, r.read)).receipt.lines[0]).toMatchObject({ witness: 'device' });
+  });
+
+  it('a busy relay, a check that is down and a draft past its day are tried again with the same burn', async () => {
+    const r = await setup();
+    const { receipt_id: id } = await r.draft();
+    const busy = [
+      new Response('{"error":"rate_limited"}', { status: 429, headers: { 'retry-after': '7' } }),
+      new Response('{"error":"hardware_check_unavailable"}', { status: 503 }),
+    ];
+    let starts = 0;
+    const waits: number[] = [];
+    const fetchFn = (async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/v1/receipts')) starts += 1;
+      if (url.endsWith('/publish')) {
+        const reply = busy.shift();
+        if (reply !== undefined) return reply;
+        // A day passes before the third try, so the relay itself answers draft_expired.
+        const row = r.fake.store.get(`work_receipts_v1/${id}`) as Record<string, unknown>;
+        if (starts === 1) r.fake.store.set(`work_receipts_v1/${id}`, { ...row, draft_until_ms: NOW });
+      }
+      return r.fetchFn(url, init);
+    }) as unknown as typeof fetch;
+    const out = await publishReceipt(id, { wallet: r.wallet(), relayUrl: 'https://relay.test', fetchFn, dir: r.dir, sleep: async (ms) => { waits.push(ms); }, now: () => NOW });
+    expect(out.status).toBe('confirming');
+    expect([starts, busy.length, r.signatures(), waits[0]]).toEqual([2, 0, 1, 7_000]);
+  });
+
+  it("shows a client's address only when it is the one the relay confirmed", async () => {
+    const r = await setup();
+    const state = await r.draft();
+    const out = await r.publish(state.receipt_id);
+    const answer = async (email: string, claimed: string, text: string): Promise<void> => {
+      const salt = 'ab'.repeat(16);
+      const at = `https://relay.test/v1/receipts/${state.receipt_id}/answers`;
+      const post = async (url: string, body: unknown) => {
+        const reply = await r.fetchFn(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        expect(reply.status).toBe(200);
+        return await reply.json() as { answer_id: string };
+      };
+      const sealed = sealReceiptText(state.link_key, receiptAnswerAad(state.receipt_id), { email: claimed, email_salt: salt, text });
+      const { answer_id } = await post(at, { email, email_salt: salt, answer: 'questioned', lines: [1], sealed });
+      await post(`${at}/${answer_id}/confirm`, { code: r.codes[r.codes.length - 1] });
+    };
+    await answer('dana@northwind.example', 'dana@northwind.example', 'What was this?');
+    await answer('mallory@evil.example', 'dana@northwind.example', 'All fine');
+    expect(receiptEmailCommitmentOf('a@b.example', 'ab'.repeat(16))).not.toBe(receiptEmailCommitmentOf('c@b.example', 'ab'.repeat(16)));
+    const { answer_texts } = await getReceipt(out.link, r.read);
+    expect(answer_texts).toHaveLength(2);
+    expect(answer_texts).toEqual(expect.arrayContaining([{ email: 'dana@northwind.example', text: 'What was this?' }, { text: 'All fine' }]));
   });
 
   it('RED: with no ETH, too little PVT, a tampered draft or no relay, it stops before the burn', async () => {

@@ -18,14 +18,16 @@ import {
   type ReceiptLeftOut, type ReceiptState,
 } from './receipt-build';
 import {
-  actPricingIsSealed, receiptAnswerAad, receiptDigestOf, receiptPrivateAad, receiptRedactedDigestOf, receiptSigningText, redactAct,
+  actPricingIsSealed, receiptAnswerAad, receiptDigestOf, receiptEmailCommitmentOf, receiptPrivateAad, receiptRedactedDigestOf, receiptSigningText, redactAct,
   verifyReceiptEvidence, RECEIPT_EVIDENCE_SCHEMA, RECEIPT_ISS, RECEIPT_SPEC_URL, RECEIPT_STATEMENT_TYP,
-  type Receipt, type ReceiptAct, type ReceiptAnswerEntry, type ReceiptBatch, type ReceiptReport, type ReceiptWitness,
+  type Receipt, type ReceiptAct, type ReceiptAnswer, type ReceiptAnswerEntry, type ReceiptBatch, type ReceiptReport, type ReceiptWitness,
 } from './receipt-wire';
 
 const MAX_PARTS = 120;
 /** The relay waits up to 45 seconds for a burn to be mined before it answers. */
 const REQUEST_TIMEOUT_MS = 90_000;
+/** The relay keeps 2 MB of the evidence file free for the answers that come later. */
+const EVIDENCE_MAX_CHARS = RECEIPT_MAX_FILE_BYTES - 2 * 1024 * 1024 - 100_000;
 const NO_BURN = `0x${'0'.repeat(64)}`;
 
 /** Something stopped a receipt. `burn` is set once its burn is signed; running it again uses that burn. */
@@ -185,7 +187,7 @@ async function rehearse(state: ReceiptState): Promise<void> {
   const report = await verifyReceiptEvidence(evidence, { keys: { rehearsal: x }, minimumBurnAtomic: amount }, nodeReceiptCrypto, null);
   const failed = report.checks.find((c) => c.result === 'fail' && c.check !== 'owner_signature');
   if (failed !== undefined) throw new ReceiptPublishError(`this receipt would not pass its own check (${failed.reason ?? failed.check}); nothing was burned`, 'WOULD_NOT_VERIFY', state.receipt_id);
-  if (JSON.stringify(evidence).length > RECEIPT_MAX_FILE_BYTES - 100_000 || receiptParts(state).length > MAX_PARTS) {
+  if (JSON.stringify(evidence).length > EVIDENCE_MAX_CHARS || receiptParts(state).length > MAX_PARTS) {
     throw new ReceiptPublishError('this receipt is too large to publish; choose a shorter period. Nothing was burned', 'TOO_LARGE', state.receipt_id);
   }
 }
@@ -308,7 +310,7 @@ export async function publishReceipt(receiptId: string, options: PublishReceiptO
       continue;
     }
     // Another run took over the upload, or a draft expired in between: start the upload again.
-    if ((reason === 'upload_token_invalid' || reason === 'part_missing' || reason === 'receipt_changed') && restarts < 2) {
+    if ((reason === 'upload_token_invalid' || reason === 'part_missing' || reason === 'receipt_changed' || reason === 'draft_expired') && restarts < 2) {
       restarts += 1;
       continue;
     }
@@ -316,6 +318,7 @@ export async function publishReceipt(receiptId: string, options: PublishReceiptO
       keep({ ...state, closed: reason });
       throw new ReceiptPublishError(`the burn ${burn.tx_hash} can't publish this receipt (${reason === 'burn_revoked' ? 'it did not become final on Base' : 'it was used already'}). Draft the receipt again to publish it with a new burn`, reason.toUpperCase(), receiptId, burn);
     }
+    if (reply.status === 429 || reply.status >= 500) throw stop(`Provian can't finish this receipt right now (${reason})`, reason.toUpperCase());
     throw stop(`Provian refused this receipt: ${reason}`, reason.toUpperCase());
   }
 }
@@ -412,8 +415,8 @@ export interface PublishedReceiptView {
   readonly evidence_url: string;
   /** The names and notes, when the link's key is known. */
   readonly private_text: Record<string, unknown> | null;
-  /** Each answer in the client's words, when the link's key is known. */
-  readonly answer_texts: readonly (Record<string, unknown> | null)[];
+  /** Each answer in the client's words, when the link's key is known. `email` is there only when it matches what the relay signed. */
+  readonly answer_texts: readonly ({ readonly email?: string; readonly text?: string } | null)[];
 }
 
 /** Read a published receipt by its id or its link. */
@@ -426,8 +429,26 @@ export async function getReceipt(ref: string, options: ReceiptReadOptions = {}):
   return {
     ...view,
     private_text: key === null ? null : openReceiptText(key, receiptPrivateAad(id), view.receipt.private),
-    answer_texts: view.answers.map((a) => (key === null ? null : openReceiptText(key, receiptAnswerAad(id), a.sealed))),
+    answer_texts: view.answers.map((a) => (key === null ? null : answerText(a, openReceiptText(key, receiptAnswerAad(id), a.sealed)))),
   };
+}
+
+/** What an answer's statement says. The evidence file is where its signature is checked. */
+export function readAnswerStatement(statement: string): Partial<ReceiptAnswer> {
+  try {
+    return JSON.parse(Buffer.from(statement.split('.')[1], 'base64url').toString('utf8')) as Partial<ReceiptAnswer>;
+  } catch {
+    return {};
+  }
+}
+
+/** The relay can't read the sealed words, so an address the sender merely claims is never shown as theirs. */
+function answerText(answer: ReceiptAnswerEntry, opened: Record<string, unknown> | null): PublishedReceiptView['answer_texts'][number] {
+  if (opened === null) return null;
+  const { email, email_salt: salt, text } = opened;
+  const confirmed = typeof email === 'string' && typeof salt === 'string'
+    && receiptEmailCommitmentOf(email, salt) === readAnswerStatement(answer.statement).email_commitment;
+  return { ...(confirmed ? { email } : {}), ...(typeof text === 'string' ? { text } : {}) };
 }
 
 /** Download a receipt's evidence file and check it with the published verifier. */

@@ -28,7 +28,7 @@ import {
   receiptsDir, saveReceipt, type ReceiptRequest, type ReceiptSource, type ReceiptState,
 } from './receipt-build';
 import {
-  downloadEvidence, getReceipt, parseReceiptRef, publishReceipt, ReceiptNeedsEth, ReceiptPublishError, ReceiptSignatureNeeded, type ReceiptWallet,
+  downloadEvidence, getReceipt, parseReceiptRef, publishReceipt, readAnswerStatement, ReceiptNeedsEth, ReceiptPublishError, ReceiptSignatureNeeded, type ReceiptWallet,
 } from './receipt-publish';
 import type { Receipt } from './receipt-wire';
 import { loadCredentials } from './scripts/credentials';
@@ -111,7 +111,7 @@ const on = (p: ParsedActArgs, key: string): boolean => p.flags[key] === true || 
 function bareFlags(p: ParsedActArgs): ParsedActArgs {
   const flags = { ...p.flags };
   const positionals = [...p.positionals];
-  for (const key of ['yes', 'new', 'offline']) {
+  for (const key of ['yes', 'new', 'offline', 'figures']) {
     const v = flags[key];
     if (typeof v !== 'string' || v === 'true' || v === 'false') continue;
     flags[key] = true;
@@ -182,10 +182,10 @@ function requestOf(p: ParsedActArgs): ReceiptRequest {
     ...(from !== undefined ? { fromMs: parseWhen(from, false) } : {}), ...(to !== undefined ? { toMs: parseWhen(to, true) } : {}),
     ...(p.lists.pe !== undefined ? { peIds: p.lists.pe.flatMap((v) => v.split(',')).map((v) => v.trim()).filter((v) => v !== '') } : {}),
     ...pick('project'), ...pick('title'), ...pick('client'), ...pick('milestone'),
-    ...(p.lists.note !== undefined ? { notes: p.lists.note } : {}), ...(hide !== undefined ? { hide: numbersOf(hide) } : {}),
+    ...(p.lists.note !== undefined ? { notes: p.lists.note } : {}), ...(on(p, 'figures') ? { recorded: true } : {}), ...(hide !== undefined ? { hide: numbersOf(hide) } : {}),
   };
 }
-const SELECTS = ['from', 'to', 'pe', 'project', 'title', 'client', 'milestone', 'note'];
+const SELECTS = ['from', 'to', 'pe', 'project', 'title', 'client', 'milestone', 'note', 'figures'];
 
 const dirOf = (deps: ActDeps): string => receiptsDir(deps.home);
 
@@ -335,12 +335,7 @@ function failed(error: unknown, command: Command): ActResult {
   };
 }
 
-/** What an answer's statement says. The evidence file is where its signature is checked. */
 function answerOf(statement: string): Record<string, unknown> {
-  try {
-    const { answer, lines, answered_at_ms } = JSON.parse(Buffer.from(statement.split('.')[1], 'base64url').toString('utf8')) as { answer?: unknown; lines?: unknown; answered_at_ms?: number };
-    return { answer, ...(lines !== undefined ? { lines } : {}), answered_at: new Date(answered_at_ms ?? 0).toISOString() };
-  } catch {
-    return { answer: 'unreadable' };
-  }
+  const { answer, lines, answered_at_ms } = readAnswerStatement(statement);
+  return { answer: answer ?? 'unreadable', ...(lines !== undefined ? { lines } : {}), ...(answered_at_ms !== undefined ? { answered_at: new Date(answered_at_ms).toISOString() } : {}) };
 }

@@ -350,6 +350,8 @@ export function receiptWitnessOf(act: ActRecord, deviceId: string): 'device' | '
   }
   const metadata = (act.pricing.metadata ?? {}) as Record<string, unknown>;
   if (metadata.verified === false) return null;
+  // A Solana transaction is named by its signature.
+  if (metadata.verified === true && metadata.chain === 'solana' && typeof metadata.signature === 'string') return 'chain';
   const event = [metadata.canonical_event_id, metadata.tx_hash, metadata.txHash, metadata.transaction_hash, metadata.settlementTxHash].find((v) => typeof v === 'string' && v !== '');
   return metadata.verified === true && typeof event === 'string' && TX_EVENT.test(event) ? 'chain' : 'relay';
 }
@@ -449,6 +451,8 @@ export interface ReceiptRequest {
   readonly notes?: readonly string[];
   /** Figures to add as `measure` lines, beside what the recorder supplies. */
   readonly measures?: readonly { readonly fromMs: number; readonly toMs: number; readonly measures: ReceiptMeasures; readonly tools?: readonly string[]; readonly models?: readonly string[] }[];
+  /** Add the recorder's figures for the period. A project's are always added. */
+  readonly recorded?: boolean;
   /** Line numbers to hide. */
   readonly hide?: readonly number[];
 }
@@ -459,12 +463,12 @@ export interface DraftReceiptOptions extends ReceiptRequest {
   /** Where drafts are kept (default `~/.provian/receipts`). */
   readonly dir?: string;
   readonly now?: number;
-  readonly recorder?: ReceiptRecorder | null;
+  readonly recorder?: ReceiptRecorder;
 }
 
 export function receiptRequestHash(issuer: Receipt['issuer'], request: ReceiptRequest): string {
-  const { fromMs, toMs, peIds, project, title, client, milestone, notes, measures, hide } = request;
-  return createHash('sha256').update(canonicalJson({ issuer: issuer.address, fromMs, toMs, peIds, project, title, client, milestone, notes, measures, hide })).digest('hex');
+  const { fromMs, toMs, peIds, project, title, client, milestone, notes, measures, recorded, hide } = request;
+  return createHash('sha256').update(canonicalJson({ issuer: issuer.address, fromMs, toMs, peIds, project, title, client, milestone, notes, measures, recorded, hide })).digest('hex');
 }
 
 /** Draft a receipt, keep it in one private file and return it. Nothing is burned or published. */
@@ -476,15 +480,13 @@ export async function draftReceipt(options: DraftReceiptOptions): Promise<Receip
   }
   const toMs = options.toMs === undefined ? undefined : Math.min(options.toMs, now);
   if (fromMs !== undefined && fromMs > (toMs ?? now)) throw new ReceiptBuildError('the start is after the end', 'RANGE_BACKWARDS');
-  const recorder = options.recorder === undefined ? installedRecorder : options.recorder;
+  const recorder = options.recorder ?? installedRecorder;
   const project = options.project === undefined ? null : projectOf(options.project, recorder);
 
+  // Null until this machine's first batch is accepted: no act can be shown then, only figures and notes.
   const actor = await receiptActorOf(source.stores);
-  if (actor === null) {
-    throw new ReceiptBuildError('this machine has sent no batch to Provian yet, so there is no work to prove. The observer sends one every hour', 'NOTHING_SENT_YET');
-  }
   const ids = peIds === undefined ? null : new Set(peIds);
-  const projectIds = project === null || recorder === null ? null
+  const projectIds = project === null ? null
     : new Set(recorder.recorderProjectActs({ projectRef: project.project_ref, ...(fromMs !== undefined ? { fromMs } : {}), ...(toMs !== undefined ? { toMs } : {}) }));
   const named = (id: string): boolean => (ids === null || ids.has(id)) && (projectIds === null || projectIds.has(id));
   const wanted: Wanted = (pe) => named(pe.pe_id) && pe.timestamp >= (fromMs ?? 0) && pe.timestamp <= (toMs ?? now);
@@ -539,9 +541,11 @@ export async function draftReceipt(options: DraftReceiptOptions): Promise<Receip
   const times = acts.map((a) => a.act.timestamp);
   const first = times.reduce((a, b) => Math.min(a, b), Infinity);
   const measured = [...(options.measures ?? [])];
-  if (project !== null && recorder !== null) {
-    const m = recorder.recorderMeasures({ projectRef: project.project_ref, fromMs: fromMs ?? 1, toMs: toMs ?? now });
-    const measures = Object.fromEntries(Object.entries(m.measures).filter(([, v]) => typeof v === 'number' && v > 0)) as ReceiptMeasures;
+  if (project !== null || options.recorded === true) {
+    const m = recorder.recorderMeasures({ ...(project !== null ? { projectRef: project.project_ref } : {}), fromMs: fromMs ?? 1, toMs: toMs ?? now });
+    // How much a person directed is only partly known when a tool's records don't say. The line has no way to say so, so it leaves it out.
+    const partly = m.person_unknown.length > 0 ? ['person_messages', 'directed_share_bps'] : [];
+    const measures = Object.fromEntries(Object.entries(m.measures).filter(([k, v]) => typeof v === 'number' && v > 0 && !partly.includes(k))) as ReceiptMeasures;
     if (Object.keys(measures).length > 0) measured.push({ fromMs: m.from_ms, toMs: m.to_ms, measures, tools: m.tools, models: m.models });
   }
   const labels = (v: readonly string[] | undefined): string[] | undefined => {
@@ -567,7 +571,7 @@ export async function draftReceipt(options: DraftReceiptOptions): Promise<Receip
   };
   const state = sealDraft({
     v: 1, receipt_id: `rcp_${randomBytes(16).toString('hex')}`, request: receiptRequestHash(options.issuer, options), created_at_ms: now,
-    issuer: options.issuer, actor_id: actor,
+    issuer: options.issuer, actor_id: actor ?? 'none',
     scope: {
       kind: options.milestone !== undefined ? 'milestone' : project !== null ? 'project' : 'range',
       ...(project !== null ? { project_ref: project.project_ref } : {}),
@@ -582,13 +586,13 @@ export async function draftReceipt(options: DraftReceiptOptions): Promise<Receip
   return hidden;
 }
 
-function projectOf(wanted: string, recorder: ReceiptRecorder | null): { project_ref: string; name: string } {
-  if (recorder === null) throw new ReceiptBuildError("the project recorder isn't set up on this machine, so a receipt can't be made by project yet. Use dates instead", 'RECORDER_NOT_SET_UP');
+function projectOf(wanted: string, recorder: ReceiptRecorder): { project_ref: string; name: string } {
   const all = recorder.recorderProjects();
+  if (all.length === 0) throw new ReceiptBuildError('no folder on this machine belongs to a project yet. Give one to a project with `provian recorder project`, or use dates instead', 'RECORDER_NOT_SET_UP');
   const hits = all.filter((p) => p.project_ref === wanted || p.name === wanted || p.paths.includes(path.resolve(wanted)));
   if (hits.length === 1) return hits[0];
   throw new ReceiptBuildError(hits.length === 0
-    ? `there is no project called ${wanted} here${all.length > 0 ? `; there is ${all.map((p) => p.name).join(', ')}` : ''}`
+    ? `there is no project called ${wanted} here; there is ${all.map((p) => p.name).join(', ')}`
     : `${hits.length} projects are called ${wanted}; use the project id (${hits.map((p) => p.project_ref).join(', ')})`, 'PROJECT_NOT_FOUND');
 }
 
