@@ -798,6 +798,11 @@ export class ProvianObserver {
     try {
       const result = await this.client[SUBMIT_OBSERVED_PE](this.reportFor(pe, captureSession, pluginName, builtIn));
       if (result && 'pe_id' in result) {
+        if (pe.projectRefs?.length) {
+          try { this.config.onProjectAct?.(result.pe_id, pe.projectRefs, pe.occurredAtMs ?? pe.windowEnd); } catch (err) {
+            this.log('warn', 'recorder.project_act_not_noted', { error: (err as Error).message });
+          }
+        }
         // A hook may have stored this Git effect while the watcher was
         // waiting. A replay cannot establish fresh work or claim a new window.
         if (builtIn && pluginName === 'git' && pe.actionType === 'coding_session' &&

@@ -84,6 +84,8 @@ import type { CommonsInstitutionsConfig } from './commons-institutions';
 import { acknowledgeCommonsHeartbeat, actionRequiredNotice, clearMailboxThreads, unreadMailNotice } from './commons-messaging';
 import { replyPolicyInstruction } from './reply-policy';
 import { cliPrefix } from './cli-command';
+import { runRecorderCommand, type RecorderCliDeps } from './recorder/cli';
+import { RecorderInputError } from './recorder/projects';
 
 /** Public Base RPC (same default as `sweep.ts` / `presentation-verify.ts`); --rpc-url / PROVIAN_BASE_RPC_URL override. */
 const DEFAULT_BASE_RPC_URL = 'https://mainnet.base.org';
@@ -92,7 +94,7 @@ const DEFAULT_BASE_RPC_URL = 'https://mainnet.base.org';
 // The verb catalog
 // ---------------------------------------------------------------------------
 
-export type ActVerbGroup = 'Presentations' | 'Commons' | 'On-chain' | 'Outputs' | 'Your PEs' | 'Work receipts';
+export type ActVerbGroup = 'Presentations' | 'Commons' | 'On-chain' | 'Outputs' | 'Your PEs' | 'Work receipts' | 'Recorder';
 
 export interface ActVerbSpec {
   readonly name: string;
@@ -152,6 +154,7 @@ export const ACT_VERBS: readonly ActVerbSpec[] = Object.freeze([
   { name: 'export-pes', group: 'Your PEs', usage: 'export-pes [--out <file>]', summary: 'Export every PE you own in one file (provian.pe-export.v1): your chains, batches and receipts, PEs from your paid PE Archive, PEs sealed to you (the relay mailbox drained first), pre-meter records. Anchored PEs carry their proof to the on-chain day root; pending PEs carry none until the next daily anchor; pre-meter records are checked against their own hash; anything not included is listed under incomplete' },
   { name: 'verify-export', group: 'Your PEs', usage: 'verify-export <file> [--rpc-url <url>] [--offline]', summary: 'Verify a PE export: every line offline, then each day root on Base through one RPC (no Provian server contacted). Exit 0 ok, 1 failed, 3 incomplete (everything in the file verifies, but it names PEs it does not carry; listed under missing)' },
   { name: 'receipt-check', group: 'Work receipts', usage: 'receipt-check <file> [--rpc-url <url>] [--offline]', summary: 'Check a work receipt\'s evidence file: the owner\'s signature, every act, the burn and the anchors, through one Base RPC (free, no account, no Provian server contacted). Exit 0 verified, 1 failed, 3 nothing failed but not verified (its day is not anchored on Base yet, or --offline), 4 the check could not be run' },
+  { name: 'recorder', group: 'Recorder', usage: 'recorder connect|project|status|report|share-actions|disconnect|prove …', summary: 'Keep your own record of the work done on this computer and send its figures to an app you connect. `provian recorder` lists the commands' },
 ]);
 
 const VERB_NAMES: ReadonlySet<string> = new Set(ACT_VERBS.map((v) => v.name));
@@ -175,7 +178,7 @@ export function renderActHelp(): string[] {
     '',
   ];
   const width = Math.max(...ACT_VERBS.map((v) => v.name.length)) + 2;
-  for (const group of ['Presentations', 'Commons', 'On-chain', 'Outputs', 'Your PEs', 'Work receipts'] as const) {
+  for (const group of ['Presentations', 'Commons', 'On-chain', 'Outputs', 'Your PEs', 'Work receipts', 'Recorder'] as const) {
     lines.push(group === 'Presentations'
       ? 'Presentations  (the foundational burn: answer a challenge from any requester, a gate, a counterparty or the Commons)'
       : group === 'Commons'
@@ -186,6 +189,8 @@ export function renderActHelp(): string[] {
           ? 'Outputs  (whoever builds on an output you signed adds to your consumption.* facts; no gas, nothing sent)'
           : group === 'Work receipts'
             ? 'Work receipts  (anyone can check one: free, no account, no wallet)'
+            : group === 'Recorder'
+            ? 'Recorder  (no wallet or Provian account needed; prompts, code, commands and file names never leave this machine)'
             : 'Your PEs (they live with you; an export carries everything needed to verify each one against Base without Provian)');
     for (const v of ACT_VERBS.filter((x) => x.group === group)) {
       lines.push(`  ${v.name.padEnd(width)}${v.summary}`);
@@ -415,6 +420,7 @@ export interface ActDeps {
   /** Where `~/.provian/request-keys` lives (default: this user's home). */
   home?: string;
   checkReceipt?: typeof verifyReceiptFile;
+  recorder?: RecorderCliDeps;
   verifyExport?(file: string, options: VerifyPeExportOptions): Promise<PeExportVerification>;
   /** Drop the given threads from the local mailbox once read (default: ~/.provian/messages). */
   clearMailbox?(threadIds: readonly string[]): void;
@@ -530,6 +536,8 @@ export async function runActVerb(verb: string, args: readonly string[], deps: Ac
   const spec = ACT_VERBS.find((v) => v.name === verb);
   if (!spec) throw new ActUsageError(`Unknown command ${verb}. Run: provian help`);
   const p = parseActArgs(args);
+  // Local, and for people with no wallet: it never loads the agent's identity.
+  if (verb === 'recorder') return runRecorderCommand(bool(p, 'help') ? { positionals: [], flags: {} } : p, deps.recorder);
   if (bool(p, 'help')) return { command: spec.name, usage: `provian ${spec.usage}`, summary: spec.summary };
 
   // ------------------------------------------------------------- Your PEs
@@ -1372,7 +1380,7 @@ export async function runActVerbCli(verb: string, args: readonly string[], deps:
     else if (verb === 'receipt-check' && result && result.status === 'unavailable') code = 4;
   } catch (err) {
     result = errorResultOf(err);
-    code = err instanceof ActUsageError ? 2 : 1;
+    code = err instanceof ActUsageError || err instanceof RecorderInputError ? 2 : 1;
   }
   // Mail the daemon delivered and the agent has not read rides every verb's output, so it reaches the
   // agent through whatever it already runs — no harness hook needed.

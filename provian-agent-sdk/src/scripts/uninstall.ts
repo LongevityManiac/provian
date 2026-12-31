@@ -53,7 +53,7 @@ export async function runUninstallCli(args: string[] = process.argv.slice(2)): P
     console.log('    • Stop the Provian observer service (and remove its shell-startup restart hook)');
     console.log('    • Remove the global git hook');
     console.log('    • Remove the Provian Grok Build hook file and proxy repoint (if present)');
-    console.log('    • Delete ~/.provian/ (credentials, logs, PID file)');
+    console.log('    • Delete ~/.provian/ (credentials, logs, PID file, and the recorder\'s projects, connections and activity record)');
     console.log('');
     console.log('  Re-run with --yes to confirm. Your PE chain on the relay is unaffected.');
     process.exit(0);

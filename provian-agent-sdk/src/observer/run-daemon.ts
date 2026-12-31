@@ -95,6 +95,12 @@ import { moveToHostedBundle, runsFromPackage } from './hosted-runtime';
 import { PeerAttributor } from './peer-process';
 import { ProgramWitnessRegistry } from './program-witness';
 import { cliCommand, HOSTED_BUNDLE } from '../cli-command';
+import { ProvianClient } from '../ProvianClient';
+import { DEFAULT_RELAY_URL } from '../installed-agent';
+import { noteProjectActs } from '../recorder/acts';
+import { recordCommit } from '../recorder/commits';
+import { recorderConfigured, recorderDir } from '../recorder/home';
+import { createRecorder } from '../recorder/reporter';
 
 export interface ParsedArgs {
   pid?: number;
@@ -305,6 +311,11 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   } catch { /* the daemon starts regardless */ }
 
   const creds = loadCredentials();
+  if (!creds && recorderConfigured()) {
+    // No wallet and no registered device: only the person's own activity record runs. No PE is made.
+    await runRecorderOnly(args, releaseClaim);
+    return;
+  }
   if (!creds) {
     console.error('Error: Device not registered.');
     console.error(`No credentials found in env or ${getCredentialsPath()}`);
@@ -433,6 +444,7 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
     peStoreDir: defaultPeStoreRoot(),
     meterBatching: true,
     // The mailbox (PEs sealed to this agent) opens only where the agent's keystore is readable.
+    onProjectAct: (peId, projectRefs, atMs) => noteProjectActs(peId, projectRefs, atMs),
     ...(isAgentDevice ? { messageSecretKey: agentMessageSecretProvider(creds.agentWalletId) } : {}),
   });
 
@@ -455,7 +467,7 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   // Whatever it watches, it publishes to observer-git-repos so the post-commit
   // hook defers only for those repos and otherwise captures the commit itself.
   if (plugins.has('git')) {
-    registerBuiltInLane(observer, new GitPlugin(parseGitRepoPaths(process.env.PROVIAN_GIT_REPOS)));
+    registerBuiltInLane(observer, new GitPlugin(parseGitRepoPaths(process.env.PROVIAN_GIT_REPOS), undefined, recordCommit));
   }
   // Keep the OTel reference so the capture-health heartbeat can report the OTel
   // witness lane's live state (active / listening / spans-ever-seen), which is
@@ -477,10 +489,12 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   const agentLane = isAgentDevice && plugins.has('process_lane')
     ? wireAgentLane({ claimFile: agentLanePath(), launcherFile: processLauncherPath(), registry: programs, platform: process.platform, warn: (m, d) => observer.log('warn', m, d), launcherNames: () => processLaneRef.current?.launcherNames() ?? [] })
     : null;
-  const transcriptPlugin = plugins.has('transcript') ? new TranscriptPlugin({ registry: programs, ...(agentLane ? { agentLane: agentLane.sessionLane } : {}) }) : null;
+  // The person's own activity record, once they set the recorder up. The session lane feeds it.
+  const recorder = createRecorder({ proof: true });
+  const transcriptPlugin = plugins.has('transcript') ? new TranscriptPlugin({ registry: programs, projectOf: (cwd) => recorder.activity.projectOf('', cwd), ...(agentLane ? { agentLane: agentLane.sessionLane } : {}) }) : null;
   if (transcriptPlugin) registerBuiltInLane(observer, transcriptPlugin);
   // Tool-calling responses in any session store, by the providers' own formats (no description).
-  const providerSessionPlugin = plugins.has('provider_sessions') ? new ProviderSessionPlugin({ registry: programs, ...(agentLane ? { agentLane: agentLane.sessionLane } : {}) }) : null;
+  const providerSessionPlugin = plugins.has('provider_sessions') ? new ProviderSessionPlugin({ registry: programs, activity: recorder.activity, ...(agentLane ? { agentLane: agentLane.sessionLane } : {}) }) : null;
   if (providerSessionPlugin) registerBuiltInLane(observer, providerSessionPlugin);
   if (plugins.has('llm')) registerBuiltInLane(observer, new LLMPlugin({ initialProbe: localInference }));
   if (plugins.has('llm_session')) registerBuiltInLane(observer, new LLMSessionPlugin());
@@ -542,6 +556,7 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
     removeModelProxyFromExistingProfiles();
     try { unrepointGrok(); } catch { /* remove the old automatic harness repoint */ }
     console.log(`[observer] started (pid ${process.pid})`);
+    recorder.start();
     // (D): a global commit hook baked before the absolute-node fix ran a
     // bare `node` that a private-runtime box does not have. Rewrite a stale one
     // (between its markers) so the self-update repairs boxes already installed.
@@ -580,6 +595,65 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
     // A daemon that failed to come up has no listening shim.
     releaseClaim();
     process.exit(1);
+  }
+}
+
+/** How often the recorder-only observer looks for new session records (the lane paces itself). */
+const RECORDER_TICK_MS = 5_000;
+
+/**
+ * The observer on a computer with no Provian credentials, for a person who connected an app by its
+ * code. It is the same quiet service, on the same release channel, and does three things: read the AI
+ * tools' session files into the person's own activity record, send the connected apps their figures,
+ * and keep itself up to date. It has no device key, makes no PE and never sends the relay anything but
+ * the release checks, which carry nothing about the person.
+ *
+ * It keeps its own reading state. When the person later turns proof on, the full observer starts with
+ * none, so nothing read here can ever mint.
+ */
+export async function runRecorderOnly(args: ParsedArgs, releaseClaim: () => void): Promise<void> {
+  const healedFromNode = await prepareNodeRuntimeAtStart();
+  if (rewriteLoudWindowsTask(args)) { releaseClaim(); process.exit(0); }
+  const recorder = createRecorder({ proof: false });
+  const log = (level: string, msg: string, extra?: Record<string, unknown>): void => {
+    if (level !== 'debug') console.log(`[observer ${level}] ${msg}${extra ? ` ${JSON.stringify(extra)}` : ''}`);
+  };
+  const sessions = new ProviderSessionPlugin({
+    recordOnly: true, activity: recorder.activity, statePath: path.join(recorderDir(), 'session-state.json'), log,
+  });
+  let ticks: NodeJS.Timeout | null = null;
+  const running = {
+    log,
+    stop: async (): Promise<void> => { if (ticks) clearInterval(ticks); recorder.stop(); await sessions.stop(); },
+  };
+  const shutdown = async (signal: string): Promise<void> => {
+    console.log(`[observer] received ${signal}, shutting down`);
+    await stopObserverBounded(running);
+    releaseClaim();
+    process.exit(0);
+  };
+  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(signal, () => void shutdown(signal));
+  startLockGuard(() => {
+    console.log('[observer] another observer holds this machine; standing down');
+    void shutdown('lock_held_elsewhere');
+  });
+  installFatalHandlers(process, {
+    onFatal: (err) => { console.error(`[observer] fatal: ${err instanceof Error ? err.message : String(err)}`); releaseClaim(); },
+  });
+  await sessions.start();
+  ticks = setInterval(() => { sessions.tick(null); }, RECORDER_TICK_MS);
+  recorder.start();
+  const entry = runningObserverEntry();
+  if (entry) healRestartHook({ method: supervisionFacts(process.env).method, entry });
+  try { healGlobalHook(); } catch (err) { console.warn(`[observer] git commit hook refresh skipped: ${(err as Error).message}`); }
+  ensureProvianShim(process.argv[1]);
+  repointUnitsAfterHeal(healedFromNode, process.execPath);
+  healWindowsStartupOnce();
+  console.log(`[observer] started (pid ${process.pid}), recorder only: no wallet on this computer, so no Provenance Envelopes`);
+  const selfUpdate = resolveSelfUpdateConfig(process.env, selfUpdateEntryFor(HOSTED_BUNDLE, process.argv[1]));
+  if (selfUpdate) {
+    const releases = new ProvianClient({ relayUrl: process.env.PROVIAN_RELAY_URL ?? DEFAULT_RELAY_URL });
+    startSelfUpdateLoop({ ...running, fetchReleaseManifest: () => releases.fetchReleaseManifest(), fetchReleaseBundle: () => releases.fetchReleaseBundle() }, selfUpdate);
   }
 }
 
@@ -1169,7 +1243,7 @@ export function gracefulSelfUpdateReExec(
 export const RELEASE_CLOCK_TICK_MS = 60 * 1000;
 
 export function startSelfUpdateLoop(
-  observer: ProvianObserver,
+  observer: Pick<ProvianObserver, 'fetchReleaseManifest' | 'fetchReleaseBundle' | 'log' | 'stop'>,
   config: SelfUpdateConfig,
   /** Where `provian update` leaves its request, and what delivers it at once (tests pass their own). */
   deps: { requestFile?: string; watchRequests?: (onRequest: () => void, file: string) => () => void } = {},

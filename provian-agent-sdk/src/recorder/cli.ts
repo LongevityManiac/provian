@@ -1,0 +1,146 @@
+/**
+ * `provian recorder …`: the recorder's commands. Each prints one JSON object, like every other command.
+ */
+import os from 'os';
+import { HOSTED_BUNDLE, cliCommand } from '../cli-command';
+import { spawnSync } from '../quiet-child';
+import {
+  addRecorderProject, connectRecorder, disconnectRecorder, moveRecorderProject, recorderStatus,
+  reportRecorderNow, shareRecorderActions, type RecorderOptions,
+} from './index';
+import { RecorderInputError } from './projects';
+
+export const RECORDER_COMMANDS: ReadonlyArray<{ readonly usage: string; readonly summary: string }> = [
+  { usage: 'recorder connect <app> --code <code>', summary: 'Connect this computer to an app with the one-time code it shows, and start recording. No wallet or Provian account is needed' },
+  { usage: 'recorder project add <folder> --name "<project>" [--app <app>]', summary: 'Give a folder or repository to a project, for good. Its subfolders and worktrees count too' },
+  { usage: 'recorder project list', summary: 'Your projects, their folders and the apps they are reported to' },
+  { usage: 'recorder project move <folder> --to "<project>" [--app <app>]', summary: 'Give a folder to another project from now on, a new one if the name is new. Recorded work stays with the project it was recorded under' },
+  { usage: 'recorder status', summary: 'What is connected, what was last reported, and today\'s figures' },
+  { usage: 'recorder report', summary: 'Send the connected apps what is new now (it also happens every few minutes)' },
+  { usage: 'recorder share-actions <app> [--off]', summary: 'Let an app see each action of the AI tools on this computer: its type, tool, time and result. Never what it said or touched. --off stops it' },
+  { usage: 'recorder disconnect <app>', summary: 'Stop at once and delete that connection\'s key' },
+  { usage: 'recorder prove', summary: 'Turn on proof: make your own wallet and start your Provenance Envelopes from that day' },
+];
+
+/** Where a person pairs this computer with their own wallet. */
+export const PAIR_URL = 'https://provian.ai/pair';
+
+export interface RecorderCliDeps extends RecorderOptions {
+  readonly env?: NodeJS.ProcessEnv;
+  /** Make sure the observer runs and the commit hook is in place. Returns what it did, in words. */
+  readonly ensureObserver?: () => Promise<{ running: boolean; detail: string }>;
+  readonly observerRunning?: () => boolean;
+  readonly openUrl?: (url: string) => boolean;
+}
+
+function need(value: string | undefined, usage: string): string {
+  if (!value) throw new RecorderInputError(`Usage: provian ${usage}`);
+  return value;
+}
+
+export async function runRecorderCommand(
+  args: { readonly positionals: readonly string[]; readonly flags: Readonly<Record<string, string | boolean>> },
+  deps: RecorderCliDeps = {},
+): Promise<Record<string, unknown>> {
+  const [command, a, b] = args.positionals;
+  const flag = (name: string): string | undefined => { const v = args.flags[name]; return typeof v === 'string' && v ? v : undefined; };
+  const usage = (start: string): string => RECORDER_COMMANDS.find((c) => c.usage.startsWith(start))!.usage;
+  const env = deps.env ?? process.env;
+
+  if (command === 'connect') {
+    // The installer passes the code in the environment, so it never shows in the process list.
+    const code = flag('code') ?? env.PROVIAN_RECORDER_CODE;
+    const connection = await connectRecorder({ app: need(a, usage('recorder connect')), code: need(code, usage('recorder connect')) }, deps);
+    const observer = await (deps.ensureObserver ?? ensureRecorderObserver)();
+    const { projects } = recorderStatus(deps);
+    return {
+      connected: connection, observer,
+      sends: 'active time, sessions, AI tools and models, tokens, commits, files and lines changed, and how much you directed, for the projects you add',
+      never_sends: 'prompts, code, commands, file names or conversations',
+      ...(projects.length ? { projects } : { next: `Say which folder belongs to which project: ${cliCommand('recorder project add <folder> --name "<project>"')}` }),
+    };
+  }
+  if (command === 'project') {
+    if (a === 'list') return { projects: recorderStatus(deps).projects };
+    if (a === 'add') {
+      const app = flag('app');
+      const project = addRecorderProject({ folder: need(b, usage('recorder project add')), name: need(flag('name'), usage('recorder project add')), ...(app ? { app } : {}) }, deps);
+      // Added before any app was connected, a project is still recorded from now on.
+      const observer = (deps.observerRunning ?? (await observerCheck()))() ? null : await (deps.ensureObserver ?? ensureRecorderObserver)();
+      return { project, ...(observer ? { observer } : {}), reported: await reportRecorderNow(deps) };
+    }
+    if (a === 'move') {
+      const app = flag('app');
+      return { project: moveRecorderProject({ folder: need(b, usage('recorder project move')), to: need(flag('to'), usage('recorder project move')), ...(app ? { app } : {}) }, deps) };
+    }
+    throw new RecorderInputError(`Usage: provian ${usage('recorder project add')} | list | move`);
+  }
+  if (command === 'status') return { ...recorderStatus(deps), observer_running: (deps.observerRunning ?? (await observerCheck()))() };
+  if (command === 'report') return { reported: await reportRecorderNow(deps) };
+  if (command === 'share-actions') {
+    const on = args.flags.off === undefined;
+    const connection = shareRecorderActions(need(a, usage('recorder share-actions')), on, deps);
+    return {
+      connection,
+      ...(on ? { sends: 'each action of the AI tools on this computer from now on: its type, tool, time and result', never_sends: 'what it was asked, the command, the file or the output' } : { stopped: true }),
+    };
+  }
+  if (command === 'disconnect') {
+    const r = await disconnectRecorder(need(a, usage('recorder disconnect')), deps);
+    return { disconnected: r.app, app_told: r.app_told, note: 'Nothing more is sent to it and its key is deleted. Your own record stays on this computer.' };
+  }
+  if (command === 'prove') {
+    const { proof_since_ms: since } = recorderStatus(deps);
+    if (since !== null) return { proof_since_ms: since, note: 'Proof is already on here. Work since then has Provenance Envelopes. Earlier work stays recorded, not proven.' };
+    return {
+      open: PAIR_URL, opened: (deps.openUrl ?? openUrl)(PAIR_URL),
+      steps: [
+        'Install the Provian app on your phone. It makes your own wallet.',
+        `Open ${PAIR_URL} on this computer, scan the code with the app and confirm.`,
+        'Run the line the page gives you, here. It registers this computer to your wallet.',
+      ],
+      note: 'Your Provenance Envelopes start that day. Work recorded before it stays recorded and is never shown as proven. Your projects and apps stay connected.',
+    };
+  }
+  return { commands: RECORDER_COMMANDS.map((c) => ({ usage: `provian ${c.usage}`, summary: c.summary })) };
+}
+
+async function observerCheck(): Promise<() => boolean> {
+  const { isObserverRunning } = await import('../observer/service.js');
+  return () => isObserverRunning() !== null;
+}
+
+/** Start the observer (as a service that comes back by itself) and put the commit hook in place. */
+async function ensureRecorderObserver(): Promise<{ running: boolean; detail: string }> {
+  if (!HOSTED_BUNDLE) return { running: (await observerCheck())(), detail: 'Start the observer to record: install it with the line the app shows' };
+  const { ensureInstallerNodeAvailable } = await import('../observer/node-runtime-heal.js');
+  const { installService, isObserverRunning, restartService } = await import('../observer/service.js');
+  const { installGlobal } = await import('../hook-install.js');
+  const { loadCredentials } = await import('../scripts/credentials.js');
+  const { OTLP_DEFAULT_PORT } = await import('../observer/plugins/OTelPlugin.js');
+  const { requestUpdateCheck } = await import('../observer/self-update-io.js');
+  const notes: string[] = [];
+  try { installGlobal(); } catch (err) { notes.push(`commits are not counted yet: the git hook could not be installed (${(err as Error).message})`); }
+  try {
+    await ensureInstallerNodeAvailable();
+    const running = isObserverRunning() !== null;
+    if (running && !process.env.PROVIAN_BUNDLE_PATH) requestUpdateCheck();
+    else {
+      // The installer just replaced the program a running observer was started from.
+      const agent = loadCredentials()?.ownerType === 'agent';
+      const env: Record<string, string> = agent ? { OTEL_EXPORTER_OTLP_ENDPOINT: `http://localhost:${OTLP_DEFAULT_PORT}` } : {};
+      const result = running ? restartService({ env }) : installService({ env });
+      notes.push(...(result.notes ?? []));
+      for (let i = 0; i < 20 && isObserverRunning() === null; i++) await new Promise((r) => setTimeout(r, 500));
+    }
+  } catch (err) { notes.push(`the observer could not be started (${(err as Error).message})`); }
+  const up = isObserverRunning() !== null;
+  return { running: up, detail: [up ? 'recording' : `not running yet; start it with ${cliCommand('observe --if-not-running')}`, ...notes].join('. ') };
+}
+
+function openUrl(url: string): boolean {
+  const p = os.platform();
+  const [file, args] = p === 'darwin' ? ['open', [url]] : p === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]] : ['xdg-open', [url]];
+  if (p === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) return false;
+  try { return spawnSync(file as string, args as string[], { stdio: 'ignore', timeout: 10_000 }).status === 0; } catch { return false; }
+}
