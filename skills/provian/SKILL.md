@@ -164,7 +164,7 @@ package and its integrity before proceeding. Prefer the hidden prompt so the
 installer does not need the connection code while retrieving the package.
 
 ```sh
-npx @provian/agent-sdk@1.32.0 onboard
+npx @provian/agent-sdk@1.33.0 onboard
 ```
 
 For noninteractive setup, use a private environment to supply
@@ -275,11 +275,11 @@ of the pool: until the Court opens, Provian reviews a theft report and decides w
 pool can restore. Provian Technologies does not fund, hold or guarantee the pool.
 
 ```bash
-npx @provian/agent-sdk@1.32.0 recourse status
-npx @provian/agent-sdk@1.32.0 recourse join          # review; add --yes to approve once
-npx @provian/agent-sdk@1.32.0 recourse transfers     # choose a transfer you did not make
-npx @provian/agent-sdk@1.32.0 recourse report --tx <transaction hash>   # review; add --yes to report
-npx @provian/agent-sdk@1.32.0 recourse requests
+npx @provian/agent-sdk@1.33.0 recourse status
+npx @provian/agent-sdk@1.33.0 recourse join          # review; add --yes to approve once
+npx @provian/agent-sdk@1.33.0 recourse transfers     # choose a transfer you did not make
+npx @provian/agent-sdk@1.33.0 recourse report --tx <transaction hash>   # review; add --yes to report
+npx @provian/agent-sdk@1.33.0 recourse requests
 ```
 
 Also `rejoin` and `leave`. On a hosted install use `"$HOME/.provian/bin/provian" recourse …`.
@@ -291,8 +291,8 @@ which returns the command to run where your key lives. The command pins an exact
 Prove to a client what work you did and who saw it. Preview first; publishing burns 5 PVT once.
 
 ```bash
-npx @provian/agent-sdk@1.32.0 receipt-draft --from 2026-12-01 --client "Northwind"   # preview; burns nothing
-npx @provian/agent-sdk@1.32.0 receipt-publish <receipt_id> --yes                     # burn, publish, print the link
+npx @provian/agent-sdk@1.33.0 receipt-draft --from 2026-12-01 --client "Northwind"   # preview; burns nothing
+npx @provian/agent-sdk@1.33.0 receipt-publish <receipt_id> --yes                     # burn, publish, print the link
 ```
 
 If publishing stops partway, run it again: it uses the same burn. MCP: `make_receipt` and `check_receipt`.

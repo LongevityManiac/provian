@@ -6,7 +6,7 @@ import { Check, Copy } from 'lucide-react'
 const setups = [
   { label: 'Mac or Linux', prefix: '"$HOME/.provian/bin/provian"' },
   { label: 'Windows', prefix: '& "$HOME\\.provian\\bin\\provian.cmd"' },
-  { label: 'npm SDK', prefix: 'npx @provian/agent-sdk@1.32.0' },
+  { label: 'npm SDK', prefix: 'npx @provian/agent-sdk@1.33.0' },
 ]
 
 function Command({ line }: { line: string }) {
@@ -92,7 +92,7 @@ export function FirstCheck() {
               This command can set up a background observer, a Git hook and local telemetry
               without asking again. Run it once.
             </p>
-            <Command line="npx @provian/agent-sdk@1.32.0 register-device --agent" />
+            <Command line="npx @provian/agent-sdk@1.33.0 register-device --agent" />
           </details>
           <details className="mt-3">
             <summary className="cursor-pointer font-semibold text-provian-blue-bright">
@@ -101,7 +101,7 @@ export function FirstCheck() {
             <p className="mt-2">
               Review the pinned SDK package, then run this in a separate terminal and leave it open.
             </p>
-            <Command line="npx @provian/agent-sdk@1.32.0 observe" />
+            <Command line="npx @provian/agent-sdk@1.33.0 observe" />
           </details>
         </details>
         <p className="mt-6 max-w-3xl leading-7 text-text-secondary">

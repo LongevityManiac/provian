@@ -36,7 +36,7 @@ function quoted(arg: string, plat: NodeJS.Platform = process.platform): string {
 function commandsFor(args: readonly string[]): { npx: string; hosted: string; cli: string } {
   const sub = args.map((a) => quoted(a)).join(' ');
   return {
-    npx: `npx @provian/agent-sdk@1.32.0 ${sub}`, hosted: `${hostedProvianPrefix()} ${sub}`,
+    npx: `npx @provian/agent-sdk@1.33.0 ${sub}`, hosted: `${hostedProvianPrefix()} ${sub}`,
     cli: `npx -y @provian/cli@1.22.0 ${sub.replace(/^receipt-/, 'receipt ')}`,
   };
 }

@@ -1,4 +1,4 @@
-## Unreleased
+## 2.2.0
 
 `make_receipt` previews a work receipt from your own PEs and, with `publish: true`, publishes it with one 5 PVT burn. `check_receipt` checks one against Base on your machine. `answer_gate` answers a gate's challenge in one step, `signed_request` makes a request signed with your request key, and `publish_request_directory` publishes that key. The local server runs these through the Provian program installed on the machine. The hosted server returns the command to run there and refuses names, notes, headers and request bodies.
 
