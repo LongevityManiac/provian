@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import dns from 'dns/promises';
+import type { IncomingHttpHeaders } from 'http';
 import { Agent, request } from 'https';
 import { isPrivateIp } from '../net/private-ip';
 import { pinnedLookup } from '../net/pinned-lookup';
@@ -34,7 +35,19 @@ export function objectOf(v: unknown): Record<string, unknown> {
 export const GITHUB_OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,38})$/;
 export const GITHUB_REPO_RE = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
 export class GitHubPrApiError extends Error {
-  constructor(public readonly status: number) { super(`github_pr_api_${status}`); }
+  /** `retryAfterMs` is set only when GitHub refused for its rate limit, which passes; any other refusal does not. */
+  constructor(public readonly status: number, public readonly retryAfterMs: number | null = null) { super(`github_pr_api_${status}`); }
+}
+const MAX_RATE_LIMIT_WAIT_MS = 3_600_000;
+/** How long GitHub's rate limit asks us to wait; null when this answer is not about a rate limit. */
+export function gitHubRateLimitWaitMs(status: number, headers: IncomingHttpHeaders, body: string, now = Date.now()): number | null {
+  if (status !== 403 && status !== 429) return null;
+  const after = Number(headers['retry-after'] ?? NaN); const reset = Number(headers['x-ratelimit-reset'] ?? NaN);
+  const wait = Number.isFinite(after) ? after * 1000
+    : headers['x-ratelimit-remaining'] === '0' && Number.isFinite(reset) ? reset * 1000 - now
+    // GitHub's advice when it names no time is to wait at least a minute.
+    : status === 429 || headers['x-ratelimit-remaining'] === '0' || /rate limit/i.test(body) ? 60_000 : null;
+  return wait === null ? null : Math.max(1000, Math.min(MAX_RATE_LIMIT_WAIT_MS, wait));
 }
 
 /** Fixed HTTPS origin, all-address DNS validation, pinned socket, no redirects, bounded body. */
@@ -63,7 +76,9 @@ export async function githubPrRequest(method: string, path: string, token: strin
         res.on('error', reject);
         res.on('end', () => {
           const status = res.statusCode ?? 0;
-          if (status < 200 || status >= 300) { reject(new GitHubPrApiError(status)); return; }
+          if (status < 200 || status >= 300) {
+            reject(new GitHubPrApiError(status, gitHubRateLimitWaitMs(status, res.headers, Buffer.concat(chunks).toString('utf8')))); return;
+          }
           try { resolve(size ? JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown : null); }
           catch { reject(new Error('github_response_invalid')); }
         });
@@ -88,6 +103,8 @@ const MAX_CACHED_TOKENS = 500;
 
 export class GitHubPrApi implements PrGateSetupApi {
   private readonly tokens = new Map<string, { value: string; until: number }>();
+  /** Outside repositories GitHub is rate-limiting, and until when. Asking sooner would only extend it. */
+  private readonly limited = new Map<string, number>();
   /** `installationOf` names the installation a maintainer turned an outside repository's gate on under. */
   constructor(private readonly env: NodeJS.ProcessEnv = process.env,
     private readonly installationOf: (repoId: number) => Promise<number | null> = async () => null) {}
@@ -150,7 +167,7 @@ export class GitHubPrApi implements PrGateSetupApi {
         ownerId: Number(ownerId), private: repository.private !== false };
     } catch (e) {
       // 301: the repository was renamed. 404: no installation. 403/422: the App lacks a permission the gate needs.
-      if (e instanceof GitHubPrApiError && [301, 403, 404, 422].includes(e.status)) return null;
+      if (e instanceof GitHubPrApiError && e.retryAfterMs === null && [301, 403, 404, 422].includes(e.status)) return null;
       throw e;
     }
   }
@@ -165,8 +182,15 @@ export class GitHubPrApi implements PrGateSetupApi {
     if (!isPrGateRepository(repo) || !allowed[method]?.test(suffix)) throw new Error('github_gate_path_refused');
     // An outside repository is addressed by id, so a rename or a new repository under its old name changes nothing.
     const base = isOwnPrGateRepository(repo) ? `/repos/${PR_GATE_REPOSITORIES[repo].name}` : `/repositories/${prGateRepoId(repo)}`;
+    const wait = (this.limited.get(repo) ?? 0) - Date.now();
+    if (wait > 0) throw new GitHubPrApiError(429, wait);
+    this.limited.delete(repo);
     try { return await githubPrRequest(method, `${base}${suffix}`, await this.token(repo), body); }
     catch (e) {
+      if (e instanceof GitHubPrApiError && e.retryAfterMs !== null && !isOwnPrGateRepository(repo)) {
+        if (this.limited.size >= MAX_CACHED_TOKENS) this.limited.clear();
+        this.limited.set(repo, Date.now() + e.retryAfterMs);
+      }
       // GitHub revokes a token when the App is uninstalled; never keep using one it refused.
       if (e instanceof GitHubPrApiError && e.status === 401) this.tokens.delete(repo);
       throw e;

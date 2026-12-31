@@ -4,16 +4,18 @@
  *
  * npm exec / npx resolves a multi-bin package by looking for a bin whose name
  * matches the package name with the scope stripped ("agent-sdk"). Without this
- * bin, `npx @provian/agent-sdk@1.32.0 <command>` fails with "could not determine
+ * bin, `npx @provian/agent-sdk@1.33.0 <command>` fails with "could not determine
  * executable to run" - and every doc, in-code help string, and relay email
- * template invokes the SDK exactly that way (`npx @provian/agent-sdk@1.32.0
+ * template invokes the SDK exactly that way (`npx @provian/agent-sdk@1.33.0
  * register-device --agent-token <token>`, `... request-link --token <t>`).
  *
  * This dispatcher makes the documented form real: it maps the first argument
  * onto the package's OWN bin map (read from package.json at runtime, so new
  * bins are dispatchable with zero changes here) and execs the target script
- * with the remaining args, propagating the exit code.
+ * with the remaining args, propagating the exit code. An act verb with no bin of
+ * its own (`receipt-publish`, `signed-fetch`, …) runs through `act.js`.
  */
+import { resolveActVerb } from '../act-verbs';
 import { cliCommand } from '../cli-command';
 import { spawn } from '../quiet-child';
 import * as fs from 'fs';
@@ -97,6 +99,9 @@ export function resolveDispatch(
     return { kind: 'exit', exitCode: 0, message: manifest.version ?? 'unknown' };
   }
   const rel = bins[command];
+  if (!rel && resolveActVerb(['', '', command]) !== null) {
+    return { kind: 'run', command, scriptPath: path.resolve(packageRoot, 'dist/scripts/act.js'), args: [command, ...rest] };
+  }
   if (!rel) {
     return {
       kind: 'exit',

@@ -504,7 +504,6 @@ export const PRIVATE_LOOKUP_EXEMPTIONS: Readonly<Record<string, readonly string[
     "json"
   ],
   "work_receipts_v1": [
-    "expire_at",
     "receipt_json",
     "statement"
   ],

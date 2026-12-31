@@ -147,7 +147,8 @@ export async function sendWithReceipt(
                 && error.statusCode !== 409 ? 'rejected' : 'uncertain' };
         }
         if (!data?.id) return { status: 'uncertain' };
-        console.log(`[Email] Sent "${subject}" to ${to.replace(/(.{3}).*@/, '$1***@')}`);
+        // Never the address, not even part of it.
+        console.log(`[Email] Sent "${subject}"`);
         bumpOpsCounter('email.sent');
         return { status: 'accepted', id: data.id };
     } catch (error) {

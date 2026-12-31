@@ -56,6 +56,9 @@ export const route = {
   support: '/support',
   // Promise share-link web fallback (open-in-app + get-the-app).
   promise: '/p',
+  // One work receipt, named by its link and checked in the reader's browser. Link to it with <a>,
+  // never <Link>: its own content security policy, which allows the Base reads, comes with a page load.
+  receipt: '/receipt',
   // Canonical legal pages, rendered from docs/legal/*.md.
   legalPrivacy: '/privacy',
   legalTerms: '/terms',

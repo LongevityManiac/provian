@@ -108,4 +108,11 @@ describe('deliveries for a repository Provian does not own', () => {
     jest.mocked(syncPrGate).mockRejectedValueOnce(new GitHubPrApiError(403));
     expect((await handleGitHubWebhook(deps, input(payload()))).status).toBe(503);
   });
+  it.each([403, 429])('RED: a rate limit (%s) is waited out, so draining the allowance does not leave an unpaid PR open', async (status) => {
+    const { deps } = await gated(); const at = (receivedAt: number) => ({ ...input(outside()), durable: { receivedAt } }) as never;
+    for (const [age, answer] of [[0, 503], [5 * 3_600_000, 503], [25 * 3_600_000, 200]] as const) {
+      jest.mocked(syncPrGate).mockRejectedValueOnce(new GitHubPrApiError(status, 60_000));
+      expect((await handleGitHubWebhook(deps, at(Date.now() - age))).status).toBe(answer);
+    }
+  });
 });

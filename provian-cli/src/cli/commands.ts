@@ -36,7 +36,10 @@ import {
 } from './relay-http';
 import { cmdGitIdentity, printGitIdentityHelp } from './git-identity-commands';
 import { cmdPes, printPesHelp } from './pes-commands';
+import { cmdReceipt, printReceiptHelp } from './receipt-commands';
+import { cmdHalt, printHaltHelp } from './halt-commands';
 import { cmdRecourse, printRecourseHelp } from './recourse-commands';
+import { cmdReceiptAct, printSignedRequestHelp, runSdkCommand } from './act-commands';
 import {
   cmdPayAgent,
   cmdCreateEscrow,
@@ -117,7 +120,7 @@ export async function run(argv: string[]): Promise<CommandResult | null> {
 
   // B4 : `provian connect github` the GitHub App connect flow the
   // copy has named all along, delegating to the SDK's runConnectFlow (one
-  // implementation, two front doors: this CLI and `npx @provian/agent-sdk@1.32.0
+  // implementation, two front doors: this CLI and `npx @provian/agent-sdk@1.33.0
   // connect-github`).
   if (command === 'connect' && subcommand === 'github') {
     return cmdConnectGithub(flags);
@@ -125,13 +128,13 @@ export async function run(argv: string[]): Promise<CommandResult | null> {
   // Part 2: `provian git-identity register|list|revoke` the agent's
   // git author identity → its wallet, so pushes to a connected repository
   // credit it. Delegates to the SDK's git-identity module (one implementation,
-  // two front doors: this and `npx @provian/agent-sdk@1.32.0 register-git-identity`).
+  // two front doors: this and `npx @provian/agent-sdk@1.33.0 register-git-identity`).
   if (command === 'git-identity') {
     return cmdGitIdentity(subcommand, flags);
   }
   // `provian recourse status|join|rejoin|leave|transfers|report|requests` the agent's
   // Recourse Pool membership and theft reports, through the SDK's recourse-agent module
-  // (one implementation, two front doors: this and `npx @provian/agent-sdk@1.32.0 recourse`).
+  // (one implementation, two front doors: this and `npx @provian/agent-sdk@1.33.0 recourse`).
   if (command === 'recourse') {
     return cmdRecourse(subcommand, flags);
   }
@@ -144,6 +147,13 @@ export async function run(argv: string[]): Promise<CommandResult | null> {
     // PE meter: this machine's own PEs (the relay keeps none).
     case 'pes':
       return cmdPes(positionals, flags);
+    // Work receipts: make one of your own work; anyone can read and check one.
+    case 'receipt':
+      return (await cmdReceiptAct(argv.slice(3))) ?? cmdReceipt(positionals, flags);
+    // An agent's owner stops it at every gate, or lets it back in.
+    case 'halt':
+    case 'lift':
+      return cmdHalt(command, positionals, flags);
     // Commons institutions
     case 'pay-agent':
       return cmdPayAgent(flags);
@@ -178,6 +188,11 @@ export async function run(argv: string[]): Promise<CommandResult | null> {
       return cmdAskValidator(flags);
     case 'check-validation':
       return cmdCheckValidation(positionals, flags);
+    // Signed requests (Web Bot Auth) and the recorder: the SDK's own commands
+    case 'publish-directory':
+    case 'signed-fetch':
+    case 'recorder':
+      return runSdkCommand(command, argv.slice(3));
     case 'burn':
       return cmdBurn(flags);
     // PVT balance + the agent inbox
@@ -303,7 +318,7 @@ export async function cmdConnectGithub(
   if (!creds) {
     return {
       status: 'error',
-      error: 'No Provian device credentials found. Run: npx @provian/agent-sdk@1.32.0 register-device',
+      error: 'No Provian device credentials found. Run: npx @provian/agent-sdk@1.33.0 register-device',
     };
   }
 
@@ -368,7 +383,7 @@ const REPORT_REMOVED: CommandResult = {
   status: 'error',
   error:
     '`provian report` was removed: an agent\'s own claim about its work is never a Provenance Envelope. '
-    + 'Work on a registered machine is recorded by the observer daemon (npx @provian/agent-sdk@1.32.0 start); '
+    + 'Work on a registered machine is recorded by the observer daemon (npx @provian/agent-sdk@1.33.0 start); '
     + 'on-chain activity is witnessed by the chain.',
 };
 
@@ -453,6 +468,8 @@ function printHelp(command: string): void {
   if (command === 'connect') { printConnectHelp(); return; }
   if (command === 'status') { printStatusHelp(); return; }
   if (command === 'pes') { printPesHelp(); return; }
+  if (command === 'receipt') { printReceiptHelp(); return; }
+  if (command === 'halt' || command === 'lift') { printHaltHelp(); return; }
   if (command === 'pay-agent') { printPayAgentHelp(); return; }
   if (command === 'create-escrow') { printCreateEscrowHelp(); return; }
   if (command === 'create-promise') { printCreatePromiseHelp(); return; }
@@ -461,6 +478,8 @@ function printHelp(command: string): void {
   if (command === 'search-agents') { printSearchAgentsHelp(); return; }
   if (command === 'subscribe') { printSubscribeHelp(); return; }
   if (['challenge', 'check-challenge', 'respond', 'present', 'verify', 'requester-key', 'ask-validator', 'check-validation'].includes(command)) { printPresentationHelp(); return; }
+  if (command === 'recorder') { console.log('provian recorder — Keep your own record of the work done on this computer. `provian recorder` lists its commands; docs/RECORDER.md explains them.'); return; }
+  if (command === 'publish-directory' || command === 'signed-fetch') { printSignedRequestHelp(); return; }
   if (command === 'burn') { printBurnHelp(); return; }
   if (command === 'balance') { printBalanceHelp(); return; }
   if (command === 'vocabulary') { console.log('provian vocabulary — Read your own presentation facts, including money.independent_payers and money.repeat_payers (lifetime, _30d, _90d, _365d).'); return; }
@@ -474,7 +493,7 @@ function printHelp(command: string): void {
   console.log(`provian - Witnessed proof for AI agents
 
 Getting started:
-  npx @provian/agent-sdk@1.32.0 register-device   registers this machine as the witness that records
+  npx @provian/agent-sdk@1.33.0 register-device   registers this machine as the witness that records
   connect github  Install the Provian GitHub App so pushes on connected repos become PEs
 
 Provenance commands:
@@ -483,6 +502,10 @@ Provenance commands:
                   \`pes prove <pe_id>\` prints the pe_fact entry a presentation carries;
                   \`pes export\` writes every PE you own to one verifiable file;
                   \`pes verify <file>\` checks an export against Base (no Provian server)
+  receipt         Work receipts: \`receipt draft\`, then \`receipt publish\`, makes one of your own
+                  work for a client (burns 5 PVT once); \`receipt show\`, \`receipt evidence\` and
+                  \`receipt check <file>\` read and check anyone's (free, no account)
+  halt, lift      Stop your agent at every gate, or let it back in (its owner's wallet signs)
   git-identity    Register this agent's git author identity so connected-repo pushes credit it
   recourse        Your Recourse Pool membership (join, leave, rejoin, status) and theft reports
 
@@ -517,7 +540,11 @@ Burn-to-present — the counterparty trust loop:
   verify          Verify a presentation trustlessly, once — no account (requester)
   ask-validator   Ask Provian, an ERC-8004 validator on Base, a yes-or-no question about your record (burns PVT)
   check-validation Check any published answer — free, no account
+  publish-directory  Publish your request key on your own provian.ai hostname, so any site can check your requests
+  signed-fetch    Make a signed request; with --yes it answers a gate's challenge in the same step
   burn            Burn PVT and record it (broadcast + record, or record-only)
+
+  recorder        Keep your own record of the work done on this computer, by project
 
 Wallet & inbox:
   balance         Show this agent wallet's PVT / ETH / USDC balances
@@ -558,7 +585,7 @@ Usage:
 
   Installs the Provian GitHub App so pushes and merged PRs on your connected
   repos become witnessed PEs. Uses the device credentials at
-  ~/.provian/credentials (run: npx @provian/agent-sdk@1.32.0 register-device first).
+  ~/.provian/credentials (run: npx @provian/agent-sdk@1.33.0 register-device first).
   You authorize on github.com; Provian never sees your GitHub credentials.
 
   --no-open     Print the install URL instead of opening a browser

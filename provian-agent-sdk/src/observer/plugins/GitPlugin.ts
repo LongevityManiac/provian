@@ -60,6 +60,8 @@ export class GitPlugin implements ObserverPlugin {
   constructor(
     private readonly repoPaths: string[] = [],
     private readonly watchedReposFile: string = defaultWatchedReposFile(),
+    /** Counts a commit in the person's own activity record and names the projects it touched. */
+    private readonly countCommit: (repoRoot: string, sha: string) => string[] = () => [],
   ) {}
 
   async init(observer: ProvianObserver): Promise<void> {
@@ -186,6 +188,11 @@ export class GitPlugin implements ObserverPlugin {
       this.observer.log('info', unmappedAuthorHint(authorEmail), { repo: repoRoot });
     }
 
+    let projectRefs: string[] = [];
+    try { projectRefs = this.countCommit(repoRoot, hash); } catch (err) {
+      this.observer.log('debug', 'recorder.commit_not_counted', { error: (err as Error).message });
+    }
+
     const session = this.observer.sessionManager.current();
     const windowStart = session?.startedAt ?? (now - 60_000);
     const windowEnd = now;
@@ -224,6 +231,7 @@ export class GitPlugin implements ObserverPlugin {
       // commits share one poll. Keep claiming the generic compute window.
       identityDecided: true,
       idempotencyKey: gitCommitKey(hash),
+      ...(projectRefs.length ? { projectRefs } : {}),
       description,
       input_origins: origins,
       output_digests: outputDigests,

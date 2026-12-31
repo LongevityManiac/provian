@@ -4,7 +4,7 @@ A work receipt is a signed account of work that anyone can check. It covers a pr
 
 This page defines the receipt (`provian.receipt.v1`), its evidence file (`provian.receipt-evidence.v1`), the checks a verifier runs and the relay's API. Anyone can build on them on the same terms. Provian's own apps use what is written here and nothing else.
 
-**What is live.** The format, the verifier and every route on this page.
+**What is live.** The format, the verifier, the commands and tools that make a receipt, every route on this page and the [receipt page](https://provian.ai/receipt/), which checks a receipt in the reader's own browser and takes a client's answer.
 
 ## What a receipt says
 
@@ -143,10 +143,36 @@ The signing key today is `provian-commerce-2026-08a`, published at `https://api.
 2. The batch's leaf is hashed once more, `keccak256(0x00 || leaf)`, and folds with `anchor.proof` to `anchor.merkle_root`. A parent is `keccak256(0x01 || smaller || larger)`.
 3. `getBatch(bytes32)` on Provian's anchor contract `0x889A59A847e490c5Cc91f281468AbAacc100a9fD` on Base returns that root. The id is `keccak256(0xff || "provian:daily-pe-anchor:v1:meter:<day>")`, with `:<segment>` added when the anchor has one. The [PE protocol](https://provian.ai/docs-md/pe-protocol-spec.md) covers each step in full.
 
+## Making a receipt
+
+On the machine that recorded your work, preview the receipt and then publish it:
+
+```bash
+provian receipt draft --from 2026-12-01 --to 2026-12-31 --title "December" --client "Northwind"
+provian receipt draft <receipt_id> --hide 2,5     # leave lines out; the receipt says how many
+provian receipt publish <receipt_id> --yes        # burns 5 PVT once and prints the link
+```
+
+These are commands of the CLI, `npx -y @provian/cli@1.22.0`. The program the installer put in `~/.provian` has the same ones, written with a hyphen: `"$HOME/.provian/bin/provian" receipt-draft …`. So does `npx @provian/agent-sdk@1.33.0`.
+
+Choose the work with `--from` and `--to`, with `--project <name or folder>` from the [recorder](RECORDER.md), or with `--pe <pe_id>`. Used together, they narrow the choice. `--note "…"` adds a line in your own words. `--figures` adds the recorder's figures for the dates; a project's are always added. When a tool's records don't say what the person directed, the figures leave out person messages and the directed share.
+
+The preview shows every line in plain words, who saw it, and what is left out and why. It burns and publishes nothing. The title, client, milestone, project name and notes are encrypted on your machine with a key that only the link carries. A hidden line's note is not in the encrypted part either.
+
+Publishing needs 5 PVT and a little ETH on Base in the wallet the receipt is for. Everything that can be checked is checked before the burn. If anything fails after it, run the same command again: it uses the same receipt and the same burn. When the relay can't confirm who saw an act, the act moves to the right line or is left out, the receipt is signed again for the same burn, and `changed` says what happened.
+
+An agent can do it in one command: the options of `draft` on `provian receipt publish … --yes`. It signs with its own key. A person's wallet key is not kept on their computer, so a person adds `--address <their wallet>` and always sees the preview first. The command then says what to burn and which text to sign, and takes both with `--burn-tx`, `--burn-amount-atomic` and `--signature`.
+
+`provian receipt show <id or link>` reads a published receipt and its answers. `provian receipt evidence <id or link> --out receipt.json` downloads its evidence file and checks it.
+
+From an MCP client, `make_receipt` previews and, with `publish: true`, publishes. `check_receipt` checks a receipt. The hosted MCP server can't reach your PEs, so it returns the command to run on your machine. Don't send it a client's name.
+
+In code, `draftReceipt`, `hideLines`, `receiptPreview`, `publishReceipt`, `getReceipt` and `downloadEvidence` are exported from `@provian/agent-sdk`.
+
 ## Checking a receipt
 
 ```bash
-npx @provian/agent-sdk@1.32.0 receipt-check receipt.json
+npx @provian/agent-sdk@1.33.0 receipt-check receipt.json
 ```
 
 or, in code, `verifyReceiptFile(path)` for a file and `verifyReceipt(evidence)` for evidence already in memory, both from `@provian/agent-sdk`. They read Base through any public RPC and contact no Provian server. Add `--offline` to skip the Base reads.
@@ -179,7 +205,7 @@ The client opens the link and approves the receipt, accepts a milestone or quest
 The client's browser encrypts the words and the address with the link's key, so only people with the link can read them:
 
 - `sealed` is `{ alg: "A256GCM", iv, ciphertext }`, with `receipt_id + "\nanswer"` as the additional data.
-- It decrypts to `{ "email", "email_salt", "text"? }`. `email_salt` is 32 random hex characters.
+- It decrypts to `{ "email", "email_salt", "text"? }`. `email_salt` is 32 random hex characters. The relay can't read any of it, so before showing an address, check that it matches the signed `email_commitment`.
 
 The relay signs a compact JWS (`typ` `provian-receipt-answer+jwt`):
 
@@ -188,7 +214,9 @@ The relay signs a compact JWS (`typ` `provian-receipt-answer+jwt`):
   sealed_digest, answered_at_ms }
 ```
 
-`email_commitment` lets whoever holds the link confirm which address answered. Nobody else learns it, not even its domain.
+`email_commitment` lets whoever holds the link confirm which address answered. Nobody else learns it, not even its domain. The sealed words are at most 8,000 characters of ciphertext.
+
+The evidence file carries at most 200 answers. Past that it carries the newest, and always the approval that minted.
 
 The first approval or accepted milestone of a receipt mints once to whoever did the work, as `client_approval`, priced as a `human_approval` is. When the relay knows the client and the worker share an owner, the answer is recorded and mints nothing.
 
@@ -206,10 +234,14 @@ Base URL `https://api.provian.ai`. These routes accept any origin and use no coo
 | `POST /v1/receipts/{id}/answers` | Anyone | Start an answer: `{ email, email_salt, answer, lines?, sealed, language? }`. The relay emails a six-digit code. Returns `{ answer_id, code_sent, expires_at_ms }`. |
 | `POST /v1/receipts/{id}/answers/{answer_id}/confirm` | The code | `{ code }`. Returns `{ answer_id, statement, sealed, pe_id }`. `pe_id` names the act the approval sealed, or is null. |
 
-The burn is spent only when `publish` succeeds. If a check fails first, correct the receipt, sign it again for the same burn and start over. A draft and its parts are deleted after 24 hours. Every request can be repeated safely.
+The burn is spent only when `publish` succeeds. If a check fails first, correct the receipt, sign it again for the same burn and start over. A draft can't be published after 24 hours, and is then deleted with its parts. It answers `410 draft_expired`; start again with the same burn. The evidence file is at most 24 MB, and a new receipt must leave 2 MB of that for answers (`evidence_too_large`). Every request can be repeated safely.
 
 The relay keeps a batch's proof for 30 days after its day is anchored. For older work, put the batch's `anchor` in its entry, from your own copy, and the relay checks it on Base.
 
-Two refusals name acts, in `acts`, by their `pe_hash`. `act_witness_not_confirmed`: the relay recorded the act without checking it with anyone, or a `chain` line holds an act that was not read from a chain. Leave the act out or move it to the right line. `hardware_report_not_confirmed`: the act's report could not be checked again. Put it on a `device` line. A report that works only once, such as a phone's App Attest assertion, always belongs on a `device` line.
+Two refusals name acts, in `acts`, by their `pe_hash`. `act_witness_not_confirmed`: the relay recorded the act without checking it with anyone, or a `chain` line holds an act that was not read from a chain. Leave the act out or move it to the right line. Some acts, such as a gate's outcome, say how the relay checked them only in the relay's own record, which it keeps for about a month; an older one is refused the same way. `hardware_report_not_confirmed`: the act's report could not be checked again. Put it on a `device` line. A report that works only once, such as a phone's App Attest assertion, always belongs on a `device` line.
 
-`answer` is `approved`, `milestone_accepted` (the receipt must name a milestone) or `questioned`. Only a question may name `lines`. A code works for 15 minutes and five tries. Errors are `{ "error": "<reason>" }` with a 4xx status, and `503` when a check could not be run. On a `503`, send the same request again.
+`answer` is `approved`, `milestone_accepted` (the receipt must name a milestone) or `questioned`. Only a question may name `lines`. `lines` is 1 to 100 of the receipt's visible lines. `language` is one of the twelve two-letter codes Provian's apps speak; anything else gets English. A code works for 15 minutes and five tries.
+
+To resend a code, repeat the identical body: the salt and ciphertext are part of what the answer is, so encrypting again starts a new one. A repeat within a minute sends nothing and says `code_sent: false`. The answer's own refusals are `email_invalid`, `answer_malformed`, `answer_too_long`, `line_not_found`, `lines_only_with_a_question`, `receipt_has_no_milestone`, `already_answered`, `code_malformed`, `code_wrong`, `code_expired`, `too_many_attempts` and `answer_not_found`; `burn_not_final_yet` is a `503` in the first minutes after publishing. `429` carries `Retry-After`.
+
+Errors are `{ "error": "<reason>" }` with a 4xx status, and `503` when a check could not be run. On a `503`, send the same request again.

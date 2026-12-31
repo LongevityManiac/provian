@@ -53,7 +53,7 @@ export async function verifyGcpConfidential(input: HardwareWitnessInput, ctx: Ha
   const fetchImpl = ctx.fetch ?? ((url: string) => fetch(url));
   const jwksUri = await resolveJwksUri(fetchImpl);
   if (!jwksUri) return fail('jwks_discovery_failed');
-  const keys = await fetchJwks(jwksUri, fetchImpl, ctx.nowMs);
+  const keys = await fetchJwks(jwksUri, fetchImpl, ctx.clockMs ?? ctx.nowMs);
   if (!keys) return fail('jwks_unavailable');
   const jwk = selectJwk(keys, jwt.header.kid);
   const key = jwk ? keyFromJwk(jwk) : null;

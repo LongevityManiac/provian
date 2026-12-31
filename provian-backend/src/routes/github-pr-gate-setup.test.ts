@@ -31,9 +31,9 @@ function setup() {
     if (path === '/user') return { ...person };
     throw new Error(`unexpected ${path}`);
   });
-  const limits: string[] = [];
+  const limits: string[] = []; const refused = new Set<string>();
   const app = express(); app.use(express.json());
-  app.use('/s', createGitHubPrGateSetupRouter(fake as unknown as Firestore, { checkRateLimitStrict: async (key) => { limits.push(key); return { allowed: true }; } },
+  app.use('/s', createGitHubPrGateSetupRouter(fake as unknown as Firestore, { checkRateLimitStrict: async (key) => { limits.push(key); return { allowed: !refused.has(key) }; } },
     { api, request: github as never, now: () => clock, env: { TOKEN_SIGNING_SECRET: 's'.repeat(40) } as NodeJS.ProcessEnv }));
   const signIn = async (login = 'maintainer', id = 41): Promise<string> => {
     Object.assign(person, { login, id });
@@ -42,7 +42,7 @@ function setup() {
     return body.session as string;
   };
   const put = (session: string, body: object, path = '/s/repos/octo/thing') => request(app).put(path).set('Authorization', `Bearer ${session}`).send(body);
-  return { fake, app, api, access, limits, signIn, put, pass: (ms: number) => { clock += ms; }, now: () => clock,
+  return { fake, app, api, access, limits, refused, signIn, put, pass: (ms: number) => { clock += ms; }, now: () => clock,
     approve: (v: boolean) => { approved = v; }, install: (v: PrGateInstallation | null) => { installed = v; },
     config: () => fake.store.get(`${PR_GATE_CONFIGS_COLLECTION}/${REPO}`) };
 }
@@ -107,7 +107,7 @@ it('RED: a completed install callback on file for this repository gives nobody a
 it('RED: Provian’s own repositories, a private one, and values out of range are refused', async () => {
   const t = setup(); const session = await t.signIn();
   for (const body of [{ enabled: true }, { enabled: true, burn_pvt: '14.99' }, { enabled: true, burn_pvt: '500.01' }, { enabled: true, burn_pvt: 25 }, { enabled: 'yes', burn_pvt: '25' },
-    { enabled: true, burn_pvt: '25', exempt_bots: ['a-person'] }, { enabled: true, burn_pvt: '25', reviewers: ['reader'] }, { enabled: true, burn_pvt: '25', reviewers: ['../x'] }]) {
+    { enabled: true, burn_pvt: '25', exempt_bots: ['a person'] }, { enabled: true, burn_pvt: '25', exempt_bots: ['x[bot]y'] }, { enabled: true, burn_pvt: '25', reviewers: ['reader'] }, { enabled: true, burn_pvt: '25', reviewers: ['../x'] }]) {
     expect((await t.put(session, body)).status).toBe(400);
   }
   t.install({ installationId: 77, repoId: REPO, fullName: 'octo/thing', ownerId: 900, private: true });
@@ -140,4 +140,23 @@ it('RED: answers nothing while its limiter is unavailable or the gate is off', a
   expect((await request(app).post('/s/sign-in')).status).toBe(503);
   process.env.GITHUB_PR_GATE_ENABLED = 'false';
   expect((await request(setup().app).post('/s/sign-in')).status).toBe(503);
+});
+
+it('RED: one account cannot use up the App’s own allowance, and all accounts together have a limit too', async () => {
+  const t = setup(); const session = await t.signIn();
+  const read = (s: string) => request(t.app).get('/s/repos/octo/thing').set('Authorization', `Bearer ${s}`);
+  expect((await read(session)).status).toBe(200);
+  expect(t.limits).toEqual(expect.arrayContaining(['pr-gate-setup:account:41', 'pr-gate-setup:lookups']));
+  // The count is the account's, so a new session or address starts no new one.
+  t.refused.add('pr-gate-setup:account:41'); const asked = jest.mocked(t.api.installation).mock.calls.length;
+  for (const s of [session, await t.signIn()]) { expect((await read(s)).status).toBe(429); expect((await t.put(s, { enabled: true, burn_pvt: '25' })).status).toBe(429); }
+  expect(t.api.installation).toHaveBeenCalledTimes(asked); expect(t.config()).toBeUndefined();
+  expect((await read(await t.signIn('writer', 42))).status).toBe(404);
+  t.refused.add('pr-gate-setup:lookups');
+  expect((await read(await t.signIn('writer', 42))).status).toBe(429);
+});
+
+it('takes a bot whose login has no [bot] ending', async () => {
+  const t = setup();
+  expect((await t.put(await t.signIn(), { enabled: true, burn_pvt: '25', exempt_bots: ['Copilot', 'dependabot[bot]'] })).body.exempt_bots).toEqual(['copilot', 'dependabot[bot]']);
 });

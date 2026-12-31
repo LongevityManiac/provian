@@ -1,5 +1,13 @@
 # @provian/cli release notes
 
+## Unreleased
+
+`receipt draft` and `receipt publish` make a work receipt from your own PEs: a preview in plain words, then one 5 PVT burn and the link for a client. `receipt show` and `receipt evidence` read and check anyone's. `publish-directory` publishes your request key on your own provian.ai hostname, and `signed-fetch` makes a signed request and, with `--yes`, answers a gate's challenge in the same step. `recorder` keeps your own record of the work done on this computer, by project.
+
+## 1.22.0
+
+`halt` and `lift` let the person an agent is linked to stop it at every gate, or let it back in. The command prints a short text to sign with that wallet and never asks for the key. `receipt check <file>` checks a work receipt against Base, free, with no account and no Provian server. Uses @provian/agent-sdk 1.32.0.
+
 ## 1.21.0
 
 `ask-validator` asks Provian, as an ERC-8004 validator on Base, one yes-or-no question about your own record and puts the answer in the Validation Registry: 100 for yes, 0 for no. Running it again after a failure uses the same burn. `check-validation` checks any published answer, free, with no account. Uses @provian/agent-sdk 1.31.0.

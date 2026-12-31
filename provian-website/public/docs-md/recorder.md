@@ -1,0 +1,320 @@
+# The recorder
+
+The recorder keeps a record of a person's work with AI tools on their own computer: how long, with which tools, and what came of it. It sends the figures to the apps the person connects. It sends them straight to the app. Provian's relay is not involved.
+
+A person needs no wallet and no Provian account. They need the app, which may know them by an email address and nothing else.
+
+This page says what the recorder does and defines the contract an app implements. Any app can implement it, on the same terms. There is nothing to register and no key to ask for.
+
+## What it records
+
+| Figure | Field | How it is counted |
+|---|---|---|
+| Active time | `active_ms` | The time between recorded moments in a session, where a gap counts for at most 5 minutes. Sessions that overlap count once. |
+| Sessions | `sessions` | Sessions of an AI tool with anything recorded in them. |
+| Model responses | `model_responses` | Complete answers from a model. |
+| Tokens | `input_tokens`, `output_tokens` | As the AI tool recorded them. Input includes tokens the provider wrote to or read from its cache. |
+| Commits | `commits` | Commits made on this computer. Commits fetched from elsewhere are not counted. |
+| Files and lines | `files_changed`, `lines_added`, `lines_removed` | From each commit. A file changed in two commits counts twice. |
+| How much a person directed | `person_messages`, `directed_share_bps` | Messages a person typed, and the share of model responses that came within 10 minutes after one, in the same session. 10,000 is all of them. |
+| Tools and models | `tools`, `models` | Names, most used first, up to 20 of each. |
+
+`person_messages` and `directed_share_bps` are known for Claude Code and Codex, in sessions a person opened. Their records tell a person's message from one a program wrote. For any other tool the recorder does not guess: the tool is named in `person_unknown`, and the share covers only the responses it could judge.
+
+The recorder reads the session files AI tools write on the computer, such as those of Claude Code, Codex and Grok Build. A tool that keeps no session file it knows is not recorded. Neither is a tool whose file gives no times. Work done in a browser is not recorded.
+
+It starts when the person sets it up. Work from before then is not read.
+
+## What never leaves the computer
+
+Prompts, answers, code, commands, the output of commands, file names, folder paths and conversations are never sent to anyone. The recorder reads session files to count what is in them, and keeps only times, counts, tool and model names, and hashes.
+
+Two things need saying exactly:
+
+- **Folder paths** of the person's projects are kept on the computer, in the list of which folder belongs to which project. They are not sent.
+- **Project names** are the words the person typed. They go to the app that project is reported to. They never go to Provian and never to a blockchain. If a client's name is confidential, the person can give the project another name.
+
+The recorder does ask Provian for one thing: whether there is a newer version of itself. That request carries nothing about the person or their work.
+
+Everything is in `~/.provian/recorder` on the person's computer. The files are plain text and only that user can read them.
+
+## Connect it
+
+The app shows one line. The person pastes it into a terminal.
+
+On macOS or Linux:
+
+```bash
+curl -fsSL https://provian.ai/install.sh | PROVIAN_RECORDER_APP=app.example.com PROVIAN_RECORDER_CODE=ABCD-EFGH-JKLM sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+$env:PROVIAN_RECORDER_APP='app.example.com'; $env:PROVIAN_RECORDER_CODE='ABCD-EFGH-JKLM'; irm https://provian.ai/install.ps1 | iex
+```
+
+That installs the recorder, connects it and starts it. It runs in the background and starts again at login. If Provian is already on the computer, the same line updates it and connects the app.
+
+With Provian installed, this does the same:
+
+```bash
+provian recorder connect app.example.com --code ABCD-EFGH-JKLM
+```
+
+If the shell doesn't find `provian`, use `"$HOME/.provian/bin/provian"`.
+
+## Say which folder is which project
+
+```bash
+provian recorder project add ~/code/zebra --name "Zebra website"
+```
+
+Everything under that folder now belongs to the project: its subfolders and, for a git repository, its other worktrees wherever they are. A folder inside it can be given to another project. The closest folder wins.
+
+The assignment is for good. It survives restarts, updates and turning on proof. To change it:
+
+```bash
+provian recorder project move ~/code/zebra --to "Zebra maintenance"
+```
+
+A name that is new makes a new project. Work is stamped with its project when it is recorded. After a move, new work goes to the new project and recorded work stays where it was.
+
+Work in a folder that belongs to no project is counted on the computer and sent to no one.
+
+A project goes to one app: the one that is connected, or the one named with `--app` when there are several. Run `project add` again with another `--app` to report it to a second app too. An app gets work from the moment the project was given to it.
+
+## The commands
+
+| Command | What it does |
+|---|---|
+| `provian recorder connect <app> --code <code>` | Connects this computer to an app. |
+| `provian recorder project add <folder> --name "<project>" [--app <app>]` | Gives a folder to a project. |
+| `provian recorder project list` | Lists the projects, their folders and their apps. |
+| `provian recorder project move <folder> --to "<project>" [--app <app>]` | Gives a folder to another project from now on. |
+| `provian recorder status` | Shows what is connected, what was last sent and today's figures. |
+| `provian recorder report` | Sends what is new now. It also happens every five minutes. |
+| `provian recorder share-actions <app> [--off]` | Lets an app see each action, or stops it. |
+| `provian recorder disconnect <app>` | Ends a connection. |
+| `provian recorder prove` | Explains how to turn on proof and opens the page. |
+
+Each prints one JSON object. The exit code is 0 when it worked and 2 when something in the command was wrong.
+
+## A company's console
+
+A company may want to see what the AI tools on its computers do, action by action. That is separate from the figures, and off until the person turns it on for one app:
+
+```bash
+provian recorder share-actions console.example.com
+```
+
+From then on that app gets a row for each tool call: when, what kind of action, which tool, which AI tool made it and whether it worked. It covers every AI tool the recorder reads on this computer, not only work in a project. It never includes what was asked, the command, the file or the output. The name of a tool added by an MCP server includes the name the server was given.
+
+`--off` stops it and deletes what was waiting to be sent.
+
+## Disconnect
+
+```bash
+provian recorder disconnect app.example.com
+```
+
+The connection's key is deleted first, and then the app is told. Nothing more can be sent, whether or not the app could be reached. The app keeps what it already had. The person's own record stays on their computer.
+
+An app can end the connection from its side as well. The recorder then deletes its key.
+
+`provian uninstall --yes` removes the recorder and its record.
+
+## Turning on proof
+
+What the recorder sends is the person's own computer saying what happened. An app must show it as **recorded**. It must not call it proven or verified.
+
+Proof is separate. With it, each act gets a Provenance Envelope that anyone can check, and the person has their own wallet. `provian recorder prove` opens the page and prints the steps: install the Provian app, scan the code on the page, and run the line it gives. Envelopes start that day.
+
+Work from before that day stays recorded. It is never turned into proof and never shown as proven. Reports say when proof began, in `proof_since_ms`. The projects and connections stay as they are.
+
+A person can put both in a [work receipt](https://provian.ai/docs-md/work-receipts.md): the proven acts as `work` lines, and the recorder's figures as a `measure` line.
+
+---
+
+# For an app
+
+An app publishes one document, shows a person a code and answers signed requests. [A small working app](https://github.com/LongevityManiac/provian/tree/master/examples/recorder-app) does all of it in plain Node.js.
+
+## 1. Publish where to connect
+
+`GET https://<app>/.well-known/provian-recorder` answers with JSON:
+
+```json
+{
+  "v": 1,
+  "name": "Example",
+  "connect_url": "https://app.example.com/recorder/connect",
+  "reports_url": "https://app.example.com/recorder/reports",
+  "actions_url": "https://app.example.com/recorder/actions"
+}
+```
+
+- `<app>` is the host name the person types. Every address must be `https`, on that host or a name below it, with no port and no user name.
+- `actions_url` is only for an app that takes actions.
+- `name` is shown to the person, up to 80 characters.
+- The recorder reads this once, when it connects. It does not follow redirects. To move an address later, keep the old one answering.
+- The recorder refuses addresses on a private network, `localhost` included. To try an app from your own machine, give it a public `https` address.
+
+## 2. Show a code
+
+The app makes a code for the signed-in person and puts it in the install line. A code is 4 to 64 letters, digits and hyphens. Make it random, let it work once and let it expire. The example uses 12 characters and 15 minutes.
+
+## 3. Accept the connection
+
+The recorder makes an Ed25519 key for this connection only and POSTs to `connect_url`:
+
+```json
+{
+  "v": 1,
+  "code": "ABCD-EFGH-JKLM",
+  "public_key": { "kty": "OKP", "crv": "Ed25519", "x": "…" },
+  "recorder_version": "1.33.0",
+  "scope": "activity"
+}
+```
+
+The request is signed with that key. Check the signature with the key in the body, so nobody can connect a key they don't hold. Then answer 200:
+
+```json
+{ "connection_id": "con_5b1e…", "account": "sam@example.com" }
+```
+
+- `connection_id` is 1 to 128 letters, digits, `_` and `-`.
+- `account` is optional. The person sees it in `recorder status`, so they know whose account this computer reports to.
+- Store the public key with the connection. It signs everything that follows.
+- If the answer is lost, the recorder sends the same request again. Give the same key the same connection.
+- For a code that is wrong, used or expired, answer 403.
+
+## 4. Check every signature
+
+Requests follow [RFC 9421](https://www.rfc-editor.org/rfc/rfc9421), with the body covered by an [RFC 9530](https://www.rfc-editor.org/rfc/rfc9530) digest. They look like this:
+
+```
+POST /recorder/reports HTTP/1.1
+Host: app.example.com
+Content-Type: application/json
+Content-Digest: sha-256=:…:
+Signature-Input: sig1=("@method" "@authority" "@path" "content-digest");created=1798761600;expires=1798761660;nonce="…";keyid="…";alg="ed25519";tag="web-bot-auth"
+Signature: sig1=:…:
+```
+
+To check one:
+
+1. `Content-Digest` must be the SHA-256 of the body's bytes as they arrived.
+2. The list must cover `@method`, `@authority`, `@path` and `content-digest`, and `@query` when the address has a query.
+3. Build the signature base: one line `"<component>": <value>` for each component in order, then `"@signature-params": ` and everything after `sig1=`, joined by newlines. Take `@authority` from your own settings, never from the request.
+4. Check the Ed25519 signature with the connection's stored key.
+5. `keyid` must be that key's [RFC 7638](https://www.rfc-editor.org/rfc/rfc7638) thumbprint, base64url.
+6. The time must be between `created` and `expires`, which are 60 seconds apart. Allow about 30 seconds for clocks that differ.
+
+[The example's check](https://github.com/LongevityManiac/provian/blob/master/examples/recorder-app/signature.mjs) is one short file with no dependencies.
+
+## 5. Take reports
+
+The recorder POSTs to `reports_url` when there is something new. It looks every five minutes, and at once when the person runs `recorder report` or adds a project:
+
+```json
+{
+  "v": 1,
+  "connection_id": "con_5b1e…",
+  "seq": 12,
+  "sent_at_ms": 1798761600000,
+  "recorder_version": "1.33.0",
+  "proof_since_ms": null,
+  "projects": [ { "ref": "prj_9a41…", "name": "Zebra website" } ],
+  "days": [
+    {
+      "day": "2026-12-31",
+      "project_ref": "prj_9a41…",
+      "measures": {
+        "active_ms": 5400000, "sessions": 3, "model_responses": 81,
+        "input_tokens": 912000, "output_tokens": 48000,
+        "commits": 4, "files_changed": 11, "lines_added": 320, "lines_removed": 95,
+        "person_messages": 14, "directed_share_bps": 7200
+      },
+      "tools": ["claude-code"],
+      "models": ["claude-opus-5-6"],
+      "person_unknown": [],
+      "from_ms": 1798675200000,
+      "to_ms": 1798761599999
+    }
+  ]
+}
+```
+
+- **A row states the whole day so far. It replaces the row you had** for that connection, project and day. Never add it to what is there.
+- `day` is a UTC day. `from_ms` and `to_ms` are the part of the day the row covers. A project given to the app at noon starts at noon.
+- `projects` is the full list this app may see, with today's names. `ref` is `prj_` and 32 hex characters. It is random and never changes. Only the name can.
+- Every measure is a whole number. A measure that is missing is unknown. It is not zero.
+- `person_unknown` names the tools whose responses `directed_share_bps` does not cover.
+- `proof_since_ms` is when this computer started making Provenance Envelopes, or null while it makes none.
+- `days` can be empty when only a name changed. A report holds about 200 rows. More follow in the next one. Accept bodies up to 1 MB.
+
+Answer 200 with the highest `seq` you have stored:
+
+```json
+{ "last_seq": 12 }
+```
+
+`seq` only goes up. It can skip numbers. When a report arrives whose `seq` you already have, its answer was lost on the way: answer `last_seq` again and change nothing. Store the days first and the number last, so a crash in between only means the same report comes again.
+
+A person with two computers has two connections. Add their rows together to get a day's figures, and remember what that means: time worked on both at once counts twice, and shares can't be added. Weigh `directed_share_bps` by `model_responses` for a fair average. Sessions are counted per day, so one that ran past midnight counts on both days.
+
+## 6. Take actions, if you asked for them
+
+Only when the person turned it on, the recorder POSTs to `actions_url`:
+
+```json
+{
+  "v": 1,
+  "connection_id": "con_5b1e…",
+  "seq": 1798761600001,
+  "sent_at_ms": 1798761605000,
+  "actions": [
+    { "at_ms": 1798761598000, "type": "command", "tool": "Bash", "result": "ok", "agent": "claude-code" }
+  ]
+}
+```
+
+- `type` is `command`, `read`, `edit`, `web`, `mcp`, `agent` or `other`. It comes from the tool's name.
+- `tool` is the tool's own name, up to 80 characters. A name with unexpected characters is sent as `other`.
+- `result` is `ok`, `error` or `unknown`. It is what the AI tool recorded. It is `unknown` when no result was recorded within an hour.
+- There are 1 to 500 actions in a request. Unlike days, they are new each time: add them.
+- `seq` here is its own series, separate from the reports'. Answer `{ "last_seq": … }` in the same way.
+- An app that can't be reached for 30 days misses what is older than that.
+
+## 7. Know when it ends
+
+When a person disconnects, the recorder POSTs one last signed message to `reports_url`:
+
+```json
+{ "v": 1, "connection_id": "con_5b1e…", "seq": 13, "sent_at_ms": 1798765200000, "ended": true }
+```
+
+It is sent once. If the app was down, it doesn't hear it, so show when each computer last reported.
+
+To end a connection from the app, answer its next request with 410.
+
+## What each answer means
+
+| Answer | What the recorder does |
+|---|---|
+| 200 with `last_seq` at or above the `seq` sent | Done. |
+| 401 or 410 | The connection is over. The recorder deletes its key and sends nothing more. |
+| 408, 429, 5xx, or no answer | Sends the same body again later, with a new signature. It waits longer each time, up to an hour. |
+| Any other 4xx | Drops that body and puts together a new one under the next `seq`. |
+
+**Use 401 and 410 only to end a connection.** For a clock that is wrong, answer 400. For a signature that doesn't match, answer 403. Otherwise one bad request would disconnect the person for good.
+
+## What an app owes the person
+
+- Show the figures as recorded. Don't call them proven.
+- Reject a request with fields this page does not name. Then nothing can ride along unseen.
+- Limit how often a code can be tried and how large a body can be.
+- Let the person disconnect from the app too.
+- Show the person everything their company sees.

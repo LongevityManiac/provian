@@ -28,7 +28,7 @@ it('flushes a large JSON response before process.exit; the no-await control trun
   `;
   const pipe = (body: string): Promise<{ code: number | null; output: string; errors: string }> =>
     new Promise((resolveResult, reject) => {
-      const child = spawn(process.execPath, ['-e', `${prelude}\n${body}\nrunActVerbCli('threads', [], { mailNotice: () => null }).then(code => process.exit(code));`], {
+      const child = spawn(process.execPath, ['-e', `${prelude}\n${body}\nrunActVerbCli('threads', [], { env: {}, mailNotice: () => null }).then(code => process.exit(code));`], {
         stdio: ['ignore', 'pipe', 'pipe'],
       });
       const output: Buffer[] = [], errors: Buffer[] = [];

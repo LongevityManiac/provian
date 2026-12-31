@@ -1,0 +1,460 @@
+/**
+ * Connections: the apps a person connected, and what each is sent.
+ *
+ * The recorder talks to an app directly. Provian's relay is never involved, and every app is met on the
+ * same terms: it publishes `/.well-known/provian-recorder`, shows the person a one-time code, and
+ * receives signed requests. The format is in docs/RECORDER.md.
+ *
+ * Each connection has its own Ed25519 key, made here and kept in `~/.provian/recorder/connections/<app>`
+ * (0600). Every request is signed with it (RFC 9421) and leaves through the SDK's egress guard.
+ *
+ * A report states whole days, never differences: a day sent again replaces what the app had. A report is
+ * written to disk before it is sent and sent again unchanged until the app acknowledges its number, so
+ * a lost reply is never counted twice and never loses a day.
+ */
+import fs from 'fs';
+import path from 'path';
+import { atomicReplacePrivateFile } from '../durable-private-file';
+import type { HostResolver } from '../egress-guard';
+import { guardedFetcher } from '../guarded-fetch';
+import { signRequest } from '../http-signature';
+import { withFileLockSync, tryAcquireFileLock } from '../meter/file-lock';
+import { generateRequestKey, requestKeyFromPrivate, type RequestKey } from '../request-key';
+import { SDK_VERSION } from '../version';
+import { ACTIVE_GAP_MS, ActivityLedger, dailyActivity, type DayActivity } from './activity-ledger';
+import { appendLines, recorderDir, utcDay } from './home';
+import { proofSince } from './proof';
+import { ProjectStore, RecorderInputError } from './projects';
+import type { ActionRow } from './session-activity';
+
+export const RECORDER_WELL_KNOWN = '/.well-known/provian-recorder';
+const REQUEST_TIMEOUT_MS = 20_000;
+const MAX_ANSWER_BYTES = 64 * 1024;
+/** Most day rows in one report, and most actions in one request. */
+export const REPORT_DAYS_MAX = 200;
+export const ACTIONS_MAX = 500;
+/** Actions an app has not taken after this long are dropped. */
+const ACTIONS_KEPT_MS = 30 * 86_400_000;
+const ACTIONS_DAY_MAX_BYTES = 20 * 1024 * 1024;
+
+/** What is POSTed to an app's `reports_url`. */
+export interface RecorderReport {
+  readonly v: 1;
+  readonly connection_id: string;
+  readonly seq: number;
+  readonly sent_at_ms: number;
+  readonly recorder_version: string;
+  /** When this computer started making Provenance Envelopes, or null while it makes none. */
+  readonly proof_since_ms: number | null;
+  readonly projects: readonly { readonly ref: string; readonly name: string }[];
+  readonly days: readonly DayActivity[];
+}
+
+interface ConnectionFile {
+  readonly v: 1;
+  readonly app: string;
+  readonly name: string;
+  readonly connection_id: string;
+  readonly reports_url: string;
+  readonly actions_url?: string;
+  readonly account?: string;
+  readonly connected_at_ms: number;
+  readonly private_key_pem: string;
+}
+
+interface Pending { readonly seq: number; readonly body: string; readonly days: readonly string[]; readonly projects: string }
+interface StateFile {
+  seq: number;
+  /** How far of each month's ledger was looked at. */
+  read: Record<string, number>;
+  /** Days with something the app has not acknowledged. */
+  due: string[];
+  /** The project list and proof start the app last acknowledged. */
+  projects: string;
+  pending: Pending | null;
+  last_ok_ms: number | null;
+  last_error: string | null;
+  /** Set while the person lets this app see actions. */
+  actions: { since_ms: number; seq: number; file: string; offset: number; pending: { seq: number; body: string; file: string; offset: number } | null } | null;
+}
+
+export interface ConnectionView {
+  readonly app: string;
+  readonly name: string;
+  readonly account: string | null;
+  readonly connected_at_ms: number;
+  readonly shares_actions: boolean;
+  readonly last_report_at_ms: number | null;
+  readonly last_error: string | null;
+}
+
+export interface RecorderNet { readonly fetchFn?: typeof fetch; readonly resolveHost?: HostResolver }
+
+/** `app.example.com`, from what the person typed. A host name only: no port, no path. */
+export function appHostOf(input: string): string {
+  const host = input.trim().toLowerCase().replace(/^https:\/\//, '').replace(/\/$/, '');
+  if (host.length > 253 || !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/.test(host)) {
+    throw new RecorderInputError(`"${input.slice(0, 80)}" is not an app address. Use the name the app shows you, like app.example.com`);
+  }
+  return host;
+}
+
+/** An https address on the app's own host, or on a name below it. */
+function urlOnHost(value: unknown, app: string, field: string): string {
+  let u: URL;
+  try { u = new URL(String(value)); } catch { throw new RecorderInputError(`${app} does not publish a usable ${field}`, 'APP_INVALID'); }
+  const own = u.hostname === app || u.hostname.endsWith(`.${app}`);
+  if (typeof value !== 'string' || u.protocol !== 'https:' || u.port !== '' || u.username || u.password || u.hash || !own) {
+    throw new RecorderInputError(`${app} names a ${field} that is not an https address on ${app}`, 'APP_INVALID');
+  }
+  return u.toString();
+}
+
+const label = (v: unknown, max: number): string | null => {
+  const s = typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+/g, ' ').trim() : '';
+  return s ? s.slice(0, max) : null;
+};
+
+async function answerOf(res: Response): Promise<Record<string, unknown>> {
+  const reader = res.body?.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  if (reader) for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > MAX_ANSWER_BYTES) { void reader.cancel().catch(() => undefined); throw new Error('the answer is too long'); }
+    parts.push(value);
+  }
+  const parsed: unknown = JSON.parse(Buffer.concat(parts).toString('utf8'));
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('the answer is not a JSON object');
+  return parsed as Record<string, unknown>;
+}
+
+async function post(url: string, body: string, key: RequestKey, net: RecorderNet, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
+  const u = new URL(url);
+  const headers = signRequest({
+    method: 'POST', authority: u.host, path: u.pathname, query: u.search.replace(/^\?/, ''),
+    headers: { 'content-type': 'application/json' }, body,
+  }, key);
+  return guardedFetcher(net.fetchFn, net.resolveHost)(url, { method: 'POST', headers, body, signal: AbortSignal.timeout(timeoutMs) });
+}
+
+/** Read what the app publishes about itself. */
+async function discover(app: string, net: RecorderNet): Promise<{ name: string; connect_url: string; reports_url: string; actions_url?: string }> {
+  let res: Response;
+  try {
+    res = await guardedFetcher(net.fetchFn, net.resolveHost)(`https://${app}${RECORDER_WELL_KNOWN}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  } catch (err) { throw new RecorderInputError(`Could not reach ${app}: ${(err as Error).message}`, 'APP_UNREACHABLE'); }
+  let doc: Record<string, unknown>;
+  try {
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    doc = await answerOf(res);
+  } catch (err) { throw new RecorderInputError(`${app} does not accept a recorder (${(err as Error).message})`, 'APP_INVALID'); }
+  if (doc.v !== 1) throw new RecorderInputError(`${app} asks for a recorder version this one does not know`, 'APP_INVALID');
+  return {
+    name: label(doc.name, 80) ?? app,
+    connect_url: urlOnHost(doc.connect_url, app, 'connect_url'),
+    reports_url: urlOnHost(doc.reports_url, app, 'reports_url'),
+    ...(doc.actions_url !== undefined ? { actions_url: urlOnHost(doc.actions_url, app, 'actions_url') } : {}),
+  };
+}
+
+export class RecorderConnections {
+  private readonly root: string;
+  readonly ledger: ActivityLedger;
+  readonly projects: ProjectStore;
+  private readonly now: () => number;
+  private readonly net: RecorderNet;
+  private actionApps: { at: number; apps: string[] } | null = null;
+
+  constructor(private readonly opts: { dir?: string; now?: () => number; net?: RecorderNet; ledger?: ActivityLedger; projects?: ProjectStore } = {}) {
+    const dir = opts.dir ?? recorderDir();
+    this.now = opts.now ?? Date.now;
+    this.net = opts.net ?? {};
+    this.root = path.join(dir, 'connections');
+    this.ledger = opts.ledger ?? new ActivityLedger(dir, this.now);
+    this.projects = opts.projects ?? new ProjectStore(dir, this.now);
+  }
+
+  private dirOf(app: string): string { return path.join(this.root, app); }
+  private load(app: string): ConnectionFile | null {
+    try { return JSON.parse(fs.readFileSync(path.join(this.dirOf(app), 'connection.json'), 'utf8')) as ConnectionFile; } catch { return null; }
+  }
+  private state(app: string): StateFile {
+    return JSON.parse(fs.readFileSync(path.join(this.dirOf(app), 'state.json'), 'utf8')) as StateFile;
+  }
+  /** Never brings back a connection that was removed meanwhile. */
+  private save(c: ConnectionFile, state: StateFile): void {
+    if (this.load(c.app)?.connection_id === c.connection_id) atomicReplacePrivateFile(path.join(this.dirOf(c.app), 'state.json'), JSON.stringify(state));
+  }
+
+  /** Change a connection's state under its lock. */
+  private change(c: ConnectionFile, fn: (s: StateFile) => void): void {
+    withFileLockSync(path.join(this.root, `${c.app}.lock`), { timeoutMs: REQUEST_TIMEOUT_MS + 10_000, staleMs: 0, syncOnly: false }, () => {
+      const s = this.state(c.app); fn(s); this.save(c, s);
+    });
+  }
+
+  apps(): string[] {
+    try { return fs.readdirSync(this.root, { withFileTypes: true }).filter((e) => e.isDirectory() && this.load(e.name)).map((e) => e.name).sort(); } catch { return []; }
+  }
+
+  list(): ConnectionView[] {
+    return this.apps().map((app) => {
+      const c = this.load(app)!, s = this.state(app);
+      return { app, name: c.name, account: c.account ?? null, connected_at_ms: c.connected_at_ms, shares_actions: s.actions !== null, last_report_at_ms: s.last_ok_ms, last_error: s.last_error };
+    });
+  }
+
+  async connect(appInput: string, code: string): Promise<ConnectionView> {
+    const app = appHostOf(appInput);
+    if (!/^[A-Za-z0-9-]{4,64}$/.test(code)) throw new RecorderInputError('That is not a connection code. Copy it again from the app');
+    if (this.load(app)) throw new RecorderInputError(`This computer is already connected to ${app}. Disconnect it first to connect again`, 'ALREADY_CONNECTED');
+    const about = await discover(app, this.net);
+    const key = generateRequestKey();
+    const body = JSON.stringify({ v: 1, code, public_key: key.publicJwk, recorder_version: SDK_VERSION, scope: 'activity' });
+    let answer: Record<string, unknown> | null = null;
+    for (let attempt = 1; answer === null; attempt++) {
+      let status = 0;
+      try {
+        const res = await post(about.connect_url, body, key, this.net);
+        status = res.status;
+        if (res.ok) { answer = await answerOf(res); break; }
+      } catch (err) { if (attempt === 3) throw new RecorderInputError(`${app} did not answer: ${(err as Error).message}`, 'APP_UNREACHABLE'); }
+      if (status >= 400 && status < 500 && status !== 429) throw new RecorderInputError(`${app} did not accept that code (HTTP ${status}). Get a new one from the app`, 'CODE_REFUSED');
+      if (status && attempt === 3) throw new RecorderInputError(`${app} could not connect this computer (HTTP ${status}). Try again shortly`, 'APP_UNREACHABLE');
+      await new Promise((r) => setTimeout(r, 500 * attempt));
+    }
+    const id = answer.connection_id;
+    if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw new RecorderInputError(`${app} answered without a connection id`, 'APP_INVALID');
+    const account = label(answer.account, 120);
+    const at = this.now();
+    const firstApp = this.apps().length === 0;
+    const state: StateFile = {
+      seq: 0, read: Object.fromEntries(this.ledger.months().map((m) => [m, this.ledger.size(m)])), due: [], projects: '',
+      pending: null, last_ok_ms: null, last_error: null, actions: null,
+    };
+    fs.rmSync(this.dirOf(app), { recursive: true, force: true });
+    atomicReplacePrivateFile(path.join(this.dirOf(app), 'state.json'), JSON.stringify(state));
+    const file: ConnectionFile = {
+      v: 1, app, name: about.name, connection_id: id, reports_url: about.reports_url,
+      ...(about.actions_url ? { actions_url: about.actions_url } : {}), ...(account ? { account } : {}),
+      connected_at_ms: at, private_key_pem: key.privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(),
+    };
+    atomicReplacePrivateFile(path.join(this.dirOf(app), 'connection.json'), JSON.stringify(file));
+    // Projects added before any app was connected go to the first one. A later app gets only what it is given.
+    if (firstApp) {
+      const unshared = this.projects.list().filter((p) => Object.keys(p.apps).length === 0).map((p) => p.ref);
+      if (unshared.length) this.projects.share(unshared, app);
+    }
+    return this.list().find((c) => c.app === app)!;
+  }
+
+  /** The apps a new project goes to when the person names none: the only one connected. */
+  appsForProject(named: string | undefined): string[] {
+    const apps = this.apps();
+    if (named !== undefined) {
+      const app = appHostOf(named);
+      if (!apps.includes(app)) throw new RecorderInputError(`This computer is not connected to ${app}`, 'NOT_CONNECTED');
+      return [app];
+    }
+    if (apps.length > 1) throw new RecorderInputError(`More than one app is connected (${apps.join(', ')}). Say which one gets this project with --app`, 'APP_NEEDED');
+    return apps;
+  }
+
+  /** Stops at once: the key is deleted before the app is told. */
+  async disconnect(appInput: string): Promise<{ app: string; app_told: boolean }> {
+    const app = appHostOf(appInput);
+    const c = this.load(app);
+    if (!c) throw new RecorderInputError(`This computer is not connected to ${app}`, 'NOT_CONNECTED');
+    let seq = 1;
+    try { const s = this.state(app); seq = Math.max(s.seq, s.pending?.seq ?? 0) + 1; } catch { /* a damaged state never keeps a connection */ }
+    this.remove(app);
+    try {
+      const res = await post(c.reports_url, JSON.stringify({ v: 1, connection_id: c.connection_id, seq, sent_at_ms: this.now(), ended: true }), requestKeyFromPrivate(c.private_key_pem), this.net, 5_000);
+      return { app, app_told: res.ok || res.status === 401 || res.status === 410 };
+    } catch { return { app, app_told: false }; }
+  }
+
+  private remove(app: string): void {
+    fs.rmSync(path.join(this.dirOf(app), 'connection.json'), { force: true });
+    fs.rmSync(this.dirOf(app), { recursive: true, force: true });
+    this.actionApps = null;
+  }
+
+  // ─── actions ─────────────────────────────────────────────────────────────────
+
+  /** Let an app see each action from now on, or stop. Only this makes any action leave, and only for this app. */
+  shareActions(appInput: string, on: boolean): ConnectionView {
+    const app = appHostOf(appInput);
+    const c = this.load(app);
+    if (!c) throw new RecorderInputError(`This computer is not connected to ${app}`, 'NOT_CONNECTED');
+    if (on && !c.actions_url) throw new RecorderInputError(`${app} does not take actions`, 'APP_INVALID');
+    this.change(c, (s) => {
+      if (on) s.actions ??= { since_ms: this.now(), seq: this.now(), file: utcDay(this.now()), offset: 0, pending: null };
+      else s.actions = null;
+    });
+    if (!on) fs.rmSync(path.join(this.dirOf(app), 'actions'), { recursive: true, force: true });
+    this.actionApps = null;
+    return this.list().find((x) => x.app === app)!;
+  }
+
+  private appsSeeingActions(): string[] {
+    if (!this.actionApps || this.now() - this.actionApps.at > 5_000) {
+      this.actionApps = { at: this.now(), apps: this.apps().filter((a) => { try { return this.state(a).actions !== null; } catch { return false; } }) };
+    }
+    return this.actionApps.apps;
+  }
+
+  wantsActions(): boolean { return this.appsSeeingActions().length > 0; }
+
+  /** Keep actions for the apps that may see them, until each has taken them. */
+  queueActions(rows: readonly ActionRow[]): void {
+    for (const app of this.appsSeeingActions()) {
+      const dir = path.join(this.dirOf(app), 'actions');
+      const file = path.join(dir, `${utcDay(this.now())}.jsonl`);
+      let since: number;
+      try { const s = this.state(app); if (!s.actions) continue; since = s.actions.since_ms; } catch { continue; }
+      try { if (fs.statSync(file).size > ACTIONS_DAY_MAX_BYTES) continue; } catch { /* the day's first */ }
+      const mine = rows.filter((r) => r.at_ms >= since);
+      if (!mine.length) continue;
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      appendLines(file, mine.map((r) => JSON.stringify(r)));
+    }
+  }
+
+  // ─── sending ─────────────────────────────────────────────────────────────────
+
+  /** Send one app everything it has not acknowledged. */
+  async send(app: string): Promise<{ app: string; status: 'sent' | 'nothing_new' | 'ended' | 'busy' | 'failed'; detail?: string }> {
+    let sent = false;
+    for (let n = 0; n < 50; n++) {
+      // Held for one request at a time, so a command that changes the connection never waits long.
+      const release = tryAcquireFileLock(path.join(this.root, `${app}.lock`), { timeoutMs: 0, staleMs: 10 * 60_000, syncOnly: false });
+      if (!release) return { app, status: 'busy' };
+      try {
+        const c = this.load(app);
+        if (!c) return { app, status: 'ended' };
+        const s = this.state(app);
+        const report = this.dueReport(c, s);
+        const actions = report ? null : this.dueActions(c, s);
+        if (!report && !actions) return { app, status: sent ? 'sent' : 'nothing_new' };
+        const pending = (report ?? actions)!;
+        const outcome = await this.deliver(c, report ? c.reports_url : c.actions_url!, pending);
+        if (outcome === 'ended') { this.remove(app); return { app, status: 'ended', detail: `${app} ended the connection` }; }
+        if (outcome !== 'ok') {
+          s.last_error = outcome.detail;
+          // Refused as it stands: what is due is put together afresh, under the next number.
+          if (outcome.refused) {
+            if (report) { s.seq = report.seq; s.pending = null; } else if (s.actions) { s.actions.seq = pending.seq; s.actions.pending = null; }
+          }
+          this.save(c, s);
+          return { app, status: 'failed', detail: outcome.detail };
+        }
+        if (report) {
+          s.seq = report.seq; s.pending = null; s.projects = report.projects;
+          s.due = s.due.filter((d) => !report.days.includes(d));
+          s.last_ok_ms = this.now();
+        } else if (s.actions?.pending) {
+          const p = s.actions.pending;
+          Object.assign(s.actions, { seq: p.seq, file: p.file, offset: p.offset, pending: null });
+        }
+        s.last_error = null;
+        this.save(c, s);
+        sent = true;
+      } finally { release(); }
+    }
+    return { app, status: 'sent' };
+  }
+
+  private async deliver(c: ConnectionFile, url: string, pending: { seq: number; body: string }): Promise<'ok' | 'ended' | { detail: string; refused: boolean }> {
+    let res: Response;
+    try { res = await post(url, pending.body, requestKeyFromPrivate(c.private_key_pem), this.net); } catch (err) { return { detail: `could not reach ${c.app}: ${(err as Error).message}`, refused: false }; }
+    if (res.status === 401 || res.status === 410) return 'ended';
+    if (!res.ok) return { detail: `${c.app} answered HTTP ${res.status}`, refused: res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429 };
+    try {
+      const last = (await answerOf(res)).last_seq;
+      if (typeof last === 'number' && last >= pending.seq) return 'ok';
+      return { detail: `${c.app} did not acknowledge report ${pending.seq}`, refused: false };
+    } catch (err) { return { detail: `${c.app}: ${(err as Error).message}`, refused: false }; }
+  }
+
+  /** The report to send now: the one still unacknowledged, or a new one, written down before it is sent. */
+  private dueReport(c: ConnectionFile, s: StateFile): Pending | null {
+    if (s.pending) return s.pending;
+    this.lookForWork(s);
+    const mine = this.projects.list().filter((p) => p.apps[c.app] !== undefined);
+    const projects = mine.map((p) => ({ ref: p.ref, name: p.name }));
+    const proof = proofSince(path.dirname(this.root));
+    const projectsText = JSON.stringify([projects, proof]);
+    const since = new Map(mine.map((p) => [p.ref, Math.max(p.apps[c.app], c.connected_at_ms)]));
+    // Whole days until the report is full. A single day is never split.
+    const days: string[] = [], rows: DayActivity[] = [];
+    const all = dailyActivity(this.ledger, new Set(s.due), since);
+    for (const day of [...s.due].sort()) {
+      const of = all.filter((r) => r.day === day);
+      if (days.length && rows.length + of.length > REPORT_DAYS_MAX) break;
+      days.push(day); rows.push(...of);
+    }
+    if (!rows.length && projectsText === s.projects) {
+      s.due = s.due.filter((d) => !days.includes(d));
+      this.save(c, s);
+      return null;
+    }
+    const seq = s.seq + 1;
+    const report: RecorderReport = {
+      v: 1, connection_id: c.connection_id, seq, sent_at_ms: this.now(), recorder_version: SDK_VERSION,
+      proof_since_ms: proof, projects, days: rows,
+    };
+    s.pending = { seq, body: JSON.stringify(report), days, projects: projectsText };
+    this.save(c, s);
+    return s.pending;
+  }
+
+  /** Only what was written since the last look is read, to learn which days changed. */
+  private lookForWork(s: StateFile): void {
+    const due = new Set(s.due);
+    for (const month of this.ledger.months()) {
+      let at = s.read[month] ?? 0;
+      if (this.ledger.size(month) <= at) continue;
+      for (const { row, end } of this.ledger.read(month, at)) {
+        at = end;
+        if (!row) continue;
+        due.add(utcDay(row.at));
+        // Work just after midnight also ends the active time of the day before.
+        due.add(utcDay(row.at - ACTIVE_GAP_MS));
+      }
+      s.read[month] = at;
+    }
+    s.due = [...due].sort();
+  }
+
+  private dueActions(c: ConnectionFile, s: StateFile): { seq: number; body: string } | null {
+    const a = s.actions;
+    if (!a || !c.actions_url) return null;
+    if (a.pending) return a.pending;
+    const dir = path.join(this.dirOf(c.app), 'actions');
+    let days: string[] = [];
+    try { days = fs.readdirSync(dir).map((n) => /^(\d{4}-\d{2}-\d{2})\.jsonl$/.exec(n)?.[1]).filter((d): d is string => !!d).sort(); } catch { return null; }
+    const today = utcDay(this.now()), yesterday = utcDay(this.now() - 86_400_000), oldest = utcDay(this.now() - ACTIONS_KEPT_MS);
+    for (const day of days) {
+      const file = path.join(dir, `${day}.jsonl`);
+      if (day < oldest || day < a.file) { fs.rmSync(file, { force: true }); continue; }
+      const from = day === a.file ? a.offset : 0;
+      const text = fs.readFileSync(file).subarray(from);
+      const rows: unknown[] = [];
+      let used = 0, nl: number;
+      while (rows.length < ACTIONS_MAX && (nl = text.indexOf(10, used)) >= 0) {
+        try { rows.push(JSON.parse(text.toString('utf8', used, nl))); } catch { /* a line cut short by a crash */ }
+        used = nl + 1;
+      }
+      if (!rows.length) { if (day !== today && day !== yesterday) fs.rmSync(file, { force: true }); continue; }
+      const seq = a.seq + 1;
+      a.pending = { seq, body: JSON.stringify({ v: 1, connection_id: c.connection_id, seq, sent_at_ms: this.now(), actions: rows }), file: day, offset: from + used };
+      this.save(c, s);
+      return a.pending;
+    }
+    return null;
+  }
+}

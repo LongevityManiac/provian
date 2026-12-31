@@ -11,6 +11,8 @@
     "deploy": "npm run build"
   },
   "dependencies": {
+    "@noble/curves": "1.9.7",
+    "@noble/hashes": "1.8.0",
     "katex": "0.18.2",
     "lucide-react": "^0.460.0",
     "marked": "^15.0.12",

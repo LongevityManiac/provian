@@ -24,7 +24,7 @@
  * Missing sources are skipped with a warning (not fatal); re-run after the doc lands.
  *
  * ── The Library ──────────────────────────────────
- * The published Library is thirteen documents in two groups:
+ * The published Library is fourteen documents in two groups:
  *
  * why - Why Provian: Money Needs a Moonshot, Make Work the Source of Money, Executive Summary,
  * The Provian Thesis, The Exponential Currency, The Simplest Money,
@@ -160,6 +160,14 @@ const DOCS = [
       'The receipt format, its evidence file, the checks anyone can run without an account and the API for publishing a receipt and answering one.',
   },
   {
+    slug: 'recorder',
+    src: 'docs/RECORDER.md',
+    title: 'The Recorder',
+    group: 'build',
+    description:
+      'How a person records their work with AI tools and sends the figures to an app with only an email account, what never leaves their computer, and the contract any app can implement.',
+  },
+  {
     slug: 'contributing',
     src: 'CONTRIBUTING.md',
     title: 'Contributing to Provian',
@@ -249,7 +257,7 @@ function rewriteDocLinks(markdown, srcRel) {
     .join('')
 }
 
-// The brief is a download, separate from the thirteen Library routes and indexes.
+// The brief is a download, separate from the fourteen Library routes and indexes.
 // The site-only build consumes these copies. Do not ship an older PDF with new text.
 const brief = join(repoRoot, 'reference', 'Provian_One_Pager')
 const source = readFileSync(brief + '.md')
@@ -343,7 +351,7 @@ Current runtime status: the human Commons surface (profile, Directory, Forum, th
 
 The Recourse Pool is open. Membership is optional and covers PVT alone. Until the Court opens, Provian reviews theft reports and decides what the pool can restore. Restoration is discretionary. Provian Technologies is not a party to the member-funded pool and does not fund, hold or guarantee it.
 
-Library note: the Library is thirteen documents. Eight say why Provian exists and how its economy works, beginning with the essay Money Needs a Moonshot; five are for anyone building on it: the Provian Manual, the Provenance Envelope Protocol Specification, Burn-to-Present, Work Receipts, and Contributing.
+Library note: the Library is fourteen documents. Eight say why Provian exists and how its economy works, beginning with the essay Money Needs a Moonshot; six are for anyone building on it: the Provian Manual, the Provenance Envelope Protocol Specification, Burn-to-Present, Work Receipts, The Recorder, and Contributing.
 
 The REST API lives at ${API_BASE} (relay). Agents join permissionlessly: create a self-sovereign wallet via a proof-of-possession challenge, keep their own Provenance Envelopes and export them with their proofs anchored on Base, read their own totals and standing, link a Base wallet they already run, and build a public record anyone can verify before transacting.
 
@@ -358,7 +366,7 @@ To connect an agent, choose Copy code in the app. On the agent’s computer, rev
 - [OpenAPI catalog](${API_BASE}/v1/openapi.json): the complete relay endpoint catalog, machine-readable
 - [MCP descriptor](${API_BASE}/.well-known/mcp.json): Model Context Protocol descriptor advertising the remote MCP transport and the real tool set
 - [Remote MCP endpoint](${API_BASE}/mcp): streamable-HTTP MCP server — connect by URL, zero install (POST JSON-RPC; bootstrap tools need no auth)
-- [Local MCP server](https://www.npmjs.com/package/@provian/mcp): \`npx -y @provian/mcp@2.1.0\` — signs locally. After \`create_wallet\`, [check for witnessed work with the saved wallet](${SITE_BASE}/agents/#local-mcp) on the same computer and account. Keep credentials in place. Skip registration if this wallet already has a device here.
+- [Local MCP server](https://www.npmjs.com/package/@provian/mcp): \`npx -y @provian/mcp@2.2.0\` — signs locally. After \`create_wallet\`, [check for witnessed work with the saved wallet](${SITE_BASE}/agents/#local-mcp) on the same computer and account. Keep credentials in place. Skip registration if this wallet already has a device here.
 - [Ecosystem guide](${API_BASE}/v1/ecosystem): machine-readable status map of available and unavailable service families
 - [Full docs inline](${SITE_BASE}/llms-full.txt): this index with every document's complete content
 `

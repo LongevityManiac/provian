@@ -28,7 +28,7 @@ export async function verifyAzureAttestation(input: HardwareWitnessInput, ctx: H
   if (!iss || !AZURE_ATTESTATION_ISSUER_RE.test(iss)) return fail('issuer_not_azure_attestation');
   if (!jwtTimeValid(jwt.payload, ctx.nowMs)) return fail('token_expired');
   const fetchImpl = ctx.fetch ?? ((url: string) => fetch(url));
-  const keys = await fetchJwks(`${iss}/certs`, fetchImpl, ctx.nowMs);
+  const keys = await fetchJwks(`${iss}/certs`, fetchImpl, ctx.clockMs ?? ctx.nowMs);
   if (!keys) return fail('jwks_unavailable');
   const jwk = selectJwk(keys, jwt.header.kid);
   const key = jwk ? keyFromJwk(jwk) : null;

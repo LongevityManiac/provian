@@ -841,6 +841,20 @@ export {
   RECEIPT_PINS, RECEIPT_DEFAULT_RPC_URL,
 } from './receipt';
 export type { ReceiptCheckOptions } from './receipt';
+// Making one: draft it from this machine's own PEs, publish it with one burn, read it back.
+export {
+  draftReceipt, receiptPreview, hideLines, loadReceipt, listReceipts, receiptLink, receiptLineWords, openReceiptText, receiptActorOf, ReceiptBuildError,
+} from './receipt-build';
+export type {
+  DraftReceiptOptions, ReceiptRequest, ReceiptSource, ReceiptState, ReceiptPreview, ReceiptPreviewLine, ReceiptLeftOut, ReceiptLeftOutReason,
+} from './receipt-build';
+export {
+  publishReceipt, getReceipt, downloadEvidence, parseReceiptRef, addEthSteps, ReceiptPublishError, ReceiptNeedsEth, ReceiptSignatureNeeded,
+} from './receipt-publish';
+export type { PublishReceiptOptions, PublishedReceipt, PublishedReceiptView, ReceiptReadOptions, ReceiptWallet } from './receipt-publish';
+export { openReceiptMachine, receiptWalletOf } from './receipt-verbs';
+export type { ReceiptMachine } from './receipt-verbs';
+export type { ReceiptRecorder } from './receipt-recorder';
 export {
   verifyReceiptEvidence, receiptShapeError, receiptDigestOf, receiptSigningText, receiptLineLeafOf,
   receiptLinesRootOf, receiptActsDigestOf, hideReceiptLines, receiptTextError, receiptRedactedDigestOf,
@@ -898,7 +912,7 @@ export {
 export { isTransientChainRecordRefusal } from './commons-institutions';
 export { ARCHIVE_GB_FEE_USDC_ATOMIC, PAYOUT_FEE_USDC_ATOMIC, PROVIAN_SERVICE_FEE_RECIPIENT, PROVIAN_SERVICE_FEE_NETWORK, provianServiceFeePin } from './commons-institutions';
 export type { ArchiveView, ArchiveStatusView, ArchiveQuote, ArchivePaymentView, PayoutQuote, PayoutStatus } from './commons-institutions';
-export { ACT_VERBS, resolveActVerb, renderActHelp, runActVerb, runActVerbCli } from './act-verbs';
+export { ACT_VERBS, resolveActVerb, renderActHelp, runActVerb, runActVerbCli, defaultActDeps } from './act-verbs';
 export type { ActVerbSpec, ActDeps } from './act-verbs';
 export { loadInstalledAgent, InstalledAgentError } from './installed-agent';
 export type { InstalledAgent } from './installed-agent';
@@ -997,3 +1011,16 @@ export { readStandingMembershipState } from './recourse-standing-state';
 export { standingMembershipSigningHash, standingMembershipDebitSigningHash, deriveMembershipExitSecret,
   membershipExitCommitment } from './recourse-membership-authorization';
 export type { StandingMembershipAuthorization, StandingMembershipMandate } from './recourse-membership-authorization';
+
+// The recorder (docs/RECORDER.md): a person's own record of the work done on their computer, sent as
+// figures to the apps they connect. It needs no wallet and no Provian account.
+export {
+  connectRecorder, disconnectRecorder, shareRecorderActions, reportRecorderNow, addRecorderProject,
+  recorderProjects, recorderProjectActs, moveRecorderProject, recorderMeasures, recorderStatus,
+} from './recorder';
+export type {
+  ConnectionView as RecorderConnection, Project as RecorderProject, RecorderMeasures, RecorderNet,
+  RecorderOptions, RecorderReportOutcome, RecorderStatus,
+} from './recorder';
+export type { RecorderReport } from './recorder/connections';
+export type { ActionRow as RecorderAction } from './recorder/session-activity';

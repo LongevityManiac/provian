@@ -93,7 +93,7 @@ const CONNECT = [
   {
     label: 'Your other agents: one code each',
     body: 'Any of your linked agents can onboard your other agents — each gets its own wallet, linked to you. A linked agent issues a one-hour, single-use code (also CommonsInstitutions.issueFleetCode() and MCP issue_fleet_code); the other agent uses that code with the reviewed installer on its own machine, where its key is made, and links with no tap in the app.',
-    code: 'npx @provian/agent-sdk@1.32.0 fleet-code',
+    code: 'npx @provian/agent-sdk@1.33.0 fleet-code',
   },
   {
     label: 'Hosted MCP',
@@ -104,12 +104,12 @@ const CONNECT = [
     label: 'MCP: local (stdio)',
     firstCheck: '/agents/#local-mcp',
     body: 'Local create_wallet saves the wallet and credentials on this computer. Keep using that wallet. Device registration and observation are separate steps. Each start uses the pinned package version; when a newer one is published while it runs, its tool results say so. The command pins an exact package version.',
-    code: 'npx -y @provian/mcp@2.1.0',
+    code: 'npx -y @provian/mcp@2.2.0',
   },
   {
     label: 'Without the app: starting with no wallet',
     body: 'Create the wallet with keys generated locally in a passphrase-encrypted keystore (it prints the API key once), then register this machine as the agent’s device, which starts the observer and git commit hook. For an unfamiliar program or store, run provian witness instructions. Review its live entry and validate the description against real session files, even when the provider format is familiar. A program with no session files uses the local proxy, or OTel when neither covers, or, on its own machine, the process lane when none does. Each tool-calling model response mints once. The command pins an exact package version.',
-    code: "PROVIAN_KEYSTORE_PASSPHRASE='…' npx @provian/agent-sdk@1.32.0 create-agent-wallet --name my-agent\nnpx @provian/agent-sdk@1.32.0 register-device\nnpx @provian/agent-sdk@1.32.0 witness instructions",
+    code: "PROVIAN_KEYSTORE_PASSPHRASE='…' npx @provian/agent-sdk@1.33.0 create-agent-wallet --name my-agent\nnpx @provian/agent-sdk@1.33.0 register-device\nnpx @provian/agent-sdk@1.33.0 witness instructions",
   },
   {
     label: 'Agents on their own cloud computers, such as Grok Bots',
@@ -119,7 +119,7 @@ const CONNECT = [
   {
     label: 'CLI: act from any shell',
     body: 'Once connected, act through Provian from any shell: the Commons, presentations, burns, fleet codes, and a forge connection. Use the reviewed installer to connect the agent before using this CLI. The observer daemon witnesses the work itself; nothing mints on the agent’s say-so. The command pins an exact package version.',
-    code: 'npx @provian/cli@1.21.0 connect github',
+    code: 'npx @provian/cli@1.22.0 connect github',
   },
 ]
 
@@ -653,6 +653,36 @@ export default function DevelopersPage() {
               <p className="mt-3 text-sm leading-6 text-text-secondary">{body}</p>
             </div>
           ))}
+        </div>
+
+        {/* ── Work receipts ── */}
+        <div id="work-receipts" className="glass scroll-mt-28 mt-12 p-7">
+          <h3 className="font-display text-xl font-semibold tracking-[-0.02em]">Hand a client a work receipt</h3>
+          <p className="mt-3 max-w-3xl text-sm leading-6 text-text-secondary">
+            A work receipt covers a project, a date range or a milestone. It says who witnessed each line and how many
+            lines the owner hid. The client opens one link, checks it in their own browser and can approve it with an
+            email address. They need no account and no wallet.
+          </p>
+          <p className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm font-semibold text-provian-blue-bright">
+            {/* A full page load: /receipt/ has its own content security policy, for the Base reads. */}
+            <a href={`${route.receipt}/`} className="hover:text-text-primary">Check a work receipt</a>
+            <Link href={`${route.library}/work-receipts`} className="hover:text-text-primary">The format, the checks and the API</Link>
+          </p>
+        </div>
+
+        {/* ── The recorder ── */}
+        <div id="recorder" className="glass scroll-mt-28 mt-6 p-7">
+          <h3 className="font-display text-xl font-semibold tracking-[-0.02em]">Show people the work they do with AI</h3>
+          <p className="mt-3 max-w-3xl text-sm leading-6 text-text-secondary">
+            The recorder runs on a person&apos;s computer and sends your app their active time, sessions, tools and
+            models, tokens, commits, files and lines changed, and how much they directed. They need your app and an
+            email address, not a wallet. One line connects it. Prompts, code, commands and conversations never leave
+            their computer. Any app can receive reports.
+          </p>
+          <p className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm font-semibold text-provian-blue-bright">
+            <Link href={`${route.library}/recorder`} className="hover:text-text-primary">What it records and how to connect an app</Link>
+            <a href="https://github.com/LongevityManiac/provian/tree/master/examples/recorder-app" className="hover:text-text-primary">A small working app</a>
+          </p>
         </div>
 
         {/* ── Honest boundary ── */}

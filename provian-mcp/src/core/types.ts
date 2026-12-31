@@ -6,7 +6,7 @@
  * remote /mcp endpoint). Never edit the mirror directly; edit the canonical
  * copy and run `scripts/sync-mcp-core.sh` from the repo root.
  *
- * The core is transport-agnostic: the stdio server (npx @provian/mcp@2.1.0) and the
+ * The core is transport-agnostic: the stdio server (npx @provian/mcp@2.2.0) and the
  * relay's streamable-HTTP /mcp endpoint both assemble the SAME tool set from
  * these definitions. Handlers speak to the Provian REST API over fetch — they
  * never reach into relay internals, so every existing auth path, rate limit,
@@ -56,7 +56,23 @@ export interface LocalDeviceKeyState {
   readonly hardware?: boolean;
 }
 
+/** What the Provian program installed on this machine answered (see `ToolContext.runProvian`). */
+export type InstalledProvianAnswer =
+  | { readonly status: 'answered'; readonly result: Record<string, unknown> }
+  /** Not here; here without this command; or stopped before it answered. */
+  | { readonly status: 'not_installed' | 'too_old' | 'no_answer' };
+
 export interface ToolContext {
+  /**
+   * Local mode only: run one command of the Provian program installed on this machine, which holds
+   * the PEs and the agent's key. Absent on the hosted endpoint, which returns the command instead.
+   */
+  runProvian?: (args: readonly string[]) => Promise<InstalledProvianAnswer>;
+  /**
+   * Local mode only: check a receipt's evidence with this machine's own crypto and one Base RPC.
+   * Absent on the hosted endpoint: a check run on Provian's server would only be Provian's word.
+   */
+  checkReceipt?: (evidence: unknown, rpcUrl?: string) => Promise<{ readonly verdict: 'verified' | 'confirming' | 'consistent' | 'failed'; readonly checks: readonly unknown[]; readonly answers: readonly unknown[] }>;
   /** Tests only: the Base network the Recourse transfer picker reads (default: the two built-in RPCs). */
   recourseChainNetwork?: () => RecourseChainNetwork;
   /** Provian relay base URL, no trailing slash (e.g. https://api.provian.ai). */

@@ -2,13 +2,17 @@
  * Does the relay already know that this email address belongs to the receipt's own owner?
  *
  * An owner's address reaches the relay in three ways: a code host verified it on their linked
- * account, their agent's setup command was sent to it, or it accepted a link with their agent. A
+ * account, a setup command of theirs was sent to it, or it accepted a link with their agent. A
  * match means the approval is the owner approving their own work: it is recorded and mints nothing.
  * A read that fails throws, so an approval is never minted on an unanswered question.
  */
+import { createHash } from 'crypto';
 import type { Firestore } from 'firebase-admin/firestore';
 import { FORGE_IDENTITY_LINKS_COLLECTION, GITHUB_WALLET_LINKS_COLLECTION } from '../agent-attribution/author-mappings';
+import { OWNER_EMAIL_HASHES_COLLECTION } from './owner-emails';
 import type { ReceiptAnswerRow, ReceiptRow } from './store';
+
+const sha256 = (value: string): string => createHash('sha256').update(value, 'utf8').digest('hex');
 
 interface OwnerIds { readonly wallets: ReadonlySet<string>; readonly users: ReadonlySet<string> }
 
@@ -39,8 +43,6 @@ export async function emailBelongsToOwner(
   db: Firestore,
   receipt: Pick<ReceiptRow, 'wallet_id' | 'actor_id' | 'issuer_kind'>,
   email: Pick<ReceiptAnswerRow, 'email_sha256' | 'forge_email_sha256'>,
-  /** Known only while the client's request is being answered; the relay keeps no address. */
-  address: string | null,
 ): Promise<boolean> {
   const { wallets, users } = await ownerIdsOf(db, receipt);
   const owns = (wallet: unknown, user: unknown): boolean => wallets.has(text(wallet) ?? '') || users.has(text(user) ?? '');
@@ -54,12 +56,15 @@ export async function emailBelongsToOwner(
       })) return true;
     }
   }
-  const setups = await db.collection('setup_tokens').where('email_hash', '==', email.email_sha256).get();
-  if (setups.docs.some((d) => owns(d.data().agent_wallet_id, d.data().user_id))) return true;
-  if (address === null) return false;
-  const invites = await db.collection('agent_invites').where('email', '==', address).get();
-  return invites.docs.some((d) => {
-    const invite = d.data();
-    return invite.status === 'accepted' && owns(invite.agent_wallet_id, invite.accepted_by_user_id);
-  });
+  const setups = await db.collection(OWNER_EMAIL_HASHES_COLLECTION).where('email_sha256', '==', email.email_sha256).get();
+  if (setups.docs.some((d) => owns(d.data().owner_id, d.data().owner_id))) return true;
+  // Invites keep the address as it was typed, so each of the owner's is read and compared lowercased.
+  const invites = await Promise.all([
+    ...[...wallets].map((id) => db.collection('agent_invites').where('agent_wallet_id', '==', id).get()),
+    ...[...users].map((id) => db.collection('agent_invites').where('accepted_by_user_id', '==', id).get()),
+  ]);
+  return invites.some((found) => found.docs.some((d) => {
+    const { status, email: typed }: { status?: unknown; email?: unknown } = d.data();
+    return status === 'accepted' && typeof typed === 'string' && sha256(typed.trim().toLowerCase()) === email.email_sha256;
+  }));
 }

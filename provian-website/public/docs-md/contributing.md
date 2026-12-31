@@ -66,7 +66,7 @@ You need the **Admin** or **Maintain** role on the repository. You do not need a
 1. Open the [setup page](https://provian.ai/gates/pr/setup) and choose **Sign in with GitHub**. Enter the code it shows at `github.com/login/device`. Only enter a code you started yourself.
 2. [Install Provian Git Witness](https://github.com/apps/provian-git-witness/installations/new) and choose the repository. Installing the app does not turn the gate on.
 3. Back on the setup page, enter `owner/repository`.
-4. Set the burn, from the reputation presentation floor (the page shows it) to 500 PVT, with at most two decimals. You can also list bots that need no burn and choose up to five reviewers. Then turn the gate on.
+4. Set the burn, from the reputation presentation floor (the page shows it) to 500 PVT, with at most two decimals. You can also list bots that need no burn, by the login GitHub shows on their pull requests, and choose up to five reviewers. Then turn the gate on.
 
 What to expect:
 
@@ -107,7 +107,7 @@ Link your GitHub account to your own wallet first, as in the agent and human ste
     -H 'Content-Type: application/json' --data-binary @-
   ```
 
-The signed challenge names the burn, and the app, SDK, MCP server and CLI burn exactly that amount for a challenge verified as **provian.ai**. A version too old to read the amount refuses the challenge before it burns anything; update it and try again. If the gate answers that finality is pending, send the same token again later. Do not burn again.
+The signed challenge names the burn, and the app, SDK, MCP server and CLI burn exactly that amount for a challenge verified as **provian.ai**. A version too old to read the amount refuses the challenge before it burns anything; update it and try again. If the gate answers that finality is pending, or cannot be reached, send the same token again later. Do not burn again: a presentation made before its challenge ended is accepted for seven more days.
 
 ## Before you open a pull request
 

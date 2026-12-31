@@ -158,6 +158,7 @@ import { createPEVerifyRouter } from './routes/pe-verify';
 import { createPresentRouter } from './routes/present';
 import { createAgentHaltsRouter } from './routes/agent-halts';
 import { createReceiptsRouter } from './routes/receipts';
+import { rememberOwnerEmail } from './core/receipts/owner-emails';
 import { isHalted } from './core/agent-wallet/owner-halt';
 import { createAgentHostPublishRouter, createAgentHostsRouter } from './routes/agent-hosts';
 import { isOpenApiPath } from './routes/middleware/open-api-cors';
@@ -181,6 +182,7 @@ import { createConformanceRouter } from './routes/conformance';
 import { validateEmailConfig, sendConnectCommand, sendReceiptAnswerCode } from './email';
 import { readOnChainRoot } from './core/meter/meter-anchor';
 import { completeReceiptAnchors } from './core/receipts/publish';
+import { deleteExpiredDrafts } from './core/receipts/store';
 import {
   buildDeviceRegisterCommand,
   mintCommandIdempotencyKey,
@@ -383,7 +385,7 @@ class CorsOriginError extends Error {
     this.name = 'CorsOriginError';
   }
 }
-app.use(cors((req, done) => done(null, isOpenApiPath(req.path) ? { origin: '*' } : {
+app.use(cors((req, done) => done(null, isOpenApiPath(req.path) ? { origin: '*', exposedHeaders: ['Retry-After'] } : {
   origin: (origin, callback) => {
     // Allow requests with no origin (mobile apps, curl, server-to-server)
     if (!origin) return callback(null, true);
@@ -2065,6 +2067,7 @@ app.post('/v1/relay/connect/email-command', authenticate, async (req: Request, r
     const expiresAt = now + EMAIL_CONNECT_TOKEN_TTL_MS;
     let command: string;
     let windowsCommand: string | undefined;
+    await rememberOwnerEmail(db, user_id, emailHash);
 
     if (kind === 'device') {
       // Device registration token (mirrors POST /v1/setup/generate-token).
@@ -5542,6 +5545,7 @@ app.post('/v1/internal/scheduler/daily-pe-anchor', async (req, res) => {
       console.error('[Scheduler] receipt anchor completion failed:', error);
       return null;
     });
+    await deleteExpiredDrafts(db, Date.now()).catch((error: unknown) => console.error('[Scheduler] receipt draft cleanup failed:', error));
     res.status(meter.complete ? 200 : 503).json({ legacy_pe_anchor: LEGACY_DAILY_PE_ANCHOR_RETIRED, meter, receipts });
   } catch (error) {
     console.error('[Scheduler] daily-pe-anchor error:', error);

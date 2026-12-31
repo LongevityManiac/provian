@@ -2,8 +2,8 @@
  * WORK RECEIPTS — what the relay keeps. Every collection is in the private store (encrypted at
  * rest): an upload can hold readable acts until it is published, and an answer holds an email's hash.
  */
-import type { Firestore } from 'firebase-admin/firestore';
-import type { ReceiptAnswerEntry, ReceiptAnswerKind, ReceiptPrivate } from '../meter/receipt-wire';
+import type { Firestore, Transaction } from 'firebase-admin/firestore';
+import { RECEIPT_MAX_ANSWERS, type ReceiptAnswerEntry, type ReceiptAnswerKind, type ReceiptPrivate } from '../meter/receipt-wire';
 
 export const WORK_RECEIPTS_COLLECTION = 'work_receipts_v1';
 /** Uploaded parts, kept until the receipt is published or the draft expires. */
@@ -40,7 +40,8 @@ export interface ReceiptRow {
   readonly created_at_ms: number;
   /** sha256 of the upload token; a draft only. */
   readonly token_sha256?: string;
-  readonly expire_at?: FirebaseFirestore.Timestamp;
+  /** A draft only: it can't be published after this, and the next sweep deletes it. */
+  readonly draft_until_ms?: number;
   /** Published only. */
   readonly burn_token?: string;
   readonly statement?: string;
@@ -91,13 +92,19 @@ export async function readPublished(db: Firestore, receiptId: string): Promise<R
   return row;
 }
 
-/** Every confirmed answer, oldest first. */
-export async function readAnswers(db: Firestore, receiptId: string): Promise<ReceiptAnswerEntry[]> {
-  const snap = await db.collection(WORK_RECEIPT_ANSWERS_COLLECTION).where('receipt_id', '==', receiptId).get();
-  return snap.docs.map((d) => d.data() as unknown as ReceiptAnswerRow)
+/**
+ * The confirmed answers a receipt carries, oldest first. Past the format's limit the newest stand,
+ * with the approval that sealed an act always among them, so nobody can crowd a client's answer out.
+ */
+export async function readAnswers(db: Firestore, row: Pick<ReceiptRow, 'receipt_id' | 'approval'>): Promise<ReceiptAnswerEntry[]> {
+  const snap = await db.collection(WORK_RECEIPT_ANSWERS_COLLECTION).where('receipt_id', '==', row.receipt_id).get();
+  const all = snap.docs.map((d) => d.data() as unknown as ReceiptAnswerRow)
     .filter((a): a is ReceiptAnswerRow & { statement: string } => a.status === 'confirmed' && typeof a.statement === 'string')
-    .sort((a, b) => (a.answered_at_ms ?? 0) - (b.answered_at_ms ?? 0) || (a.answer_id < b.answer_id ? -1 : 1))
-    .map((a) => ({ statement: a.statement, sealed: a.sealed }));
+    .sort((a, b) => (a.answered_at_ms ?? 0) - (b.answered_at_ms ?? 0) || (a.answer_id < b.answer_id ? -1 : 1));
+  const newest = all.slice(-RECEIPT_MAX_ANSWERS);
+  const approval = all.find((a) => a.answer_id === row.approval?.answer_id);
+  const kept = approval === undefined || newest.includes(approval) ? newest : [approval, ...newest.slice(1)];
+  return kept.map((a) => ({ statement: a.statement, sealed: a.sealed }));
 }
 
 type ChunkKind = 'acts' | 'batches';
@@ -129,10 +136,15 @@ export async function writeChunks(db: Firestore, receiptId: string, set: string,
   return pieces.length;
 }
 
-export async function readChunk(db: Firestore, set: string, kind: ChunkKind, i: number): Promise<unknown[]> {
+/** One piece as it is kept: the text of a JSON array. */
+export async function readChunkText(db: Firestore, set: string, kind: ChunkKind, i: number): Promise<string> {
   const snap = await db.collection(WORK_RECEIPT_CHUNKS_COLLECTION).doc(chunkId(set, kind, i)).get();
   if (!snap.exists) throw new Error('receipt_chunk_missing');
-  return JSON.parse((snap.data() as { json: string }).json) as unknown[];
+  return (snap.data() as { json: string }).json;
+}
+
+export async function readChunk(db: Firestore, set: string, kind: ChunkKind, i: number): Promise<unknown[]> {
+  return JSON.parse(await readChunkText(db, set, kind, i)) as unknown[];
 }
 
 export async function rewriteChunk(db: Firestore, receiptId: string, set: string, kind: ChunkKind, i: number, items: readonly unknown[]): Promise<void> {
@@ -156,6 +168,29 @@ export async function deleteOtherChunks(db: Firestore, receiptId: string, liveSe
   await deleteWhere(db, WORK_RECEIPT_CHUNKS_COLLECTION, receiptId, (id) => id.startsWith(`${liveSet}.`));
 }
 
+/** Pieces written by a publish that did not go through. */
+export async function deleteChunkSet(db: Firestore, receiptId: string, set: string): Promise<void> {
+  await deleteWhere(db, WORK_RECEIPT_CHUNKS_COLLECTION, receiptId, (id) => !id.startsWith(`${set}.`));
+}
+
+/** Delete drafts past their time with every piece kept for them. A receipt published meanwhile stays. */
+export async function deleteExpiredDrafts(db: Firestore, now: number): Promise<number> {
+  const drafts = await db.collection(WORK_RECEIPTS_COLLECTION).where('status', '==', 'draft').get();
+  let deleted = 0;
+  for (const doc of drafts.docs) {
+    const gone = await db.runTransaction(async (txn) => {
+      const row = (await txn.get(doc.ref)).data() as unknown as ReceiptRow | undefined;
+      if (row?.status !== 'draft' || (row.draft_until_ms ?? 0) > now) return false;
+      txn.delete(doc.ref);
+      return true;
+    });
+    if (!gone) continue;
+    await deleteReceipt(db, doc.id);
+    deleted += 1;
+  }
+  return deleted;
+}
+
 /** Remove a receipt and everything kept for it: its burn failed finality, or its owner's account is deleted. */
 export async function deleteReceipt(db: Firestore, receiptId: string): Promise<number> {
   let deleted = 0;
@@ -168,6 +203,15 @@ export async function deleteReceipt(db: Firestore, receiptId: string): Promise<n
     deleted += 1;
   }
   return deleted;
+}
+
+/** One receipt of a deleted account at a time. True when there may be more. */
+export async function deleteReceiptPage(db: Firestore, walletId: string, guard: (txn: Transaction) => Promise<void>): Promise<boolean> {
+  const next = (await db.collection(WORK_RECEIPTS_COLLECTION).where('wallet_id', '==', walletId).limit(1).get()).docs[0];
+  if (next === undefined) return false;
+  await db.runTransaction(guard);
+  await deleteReceipt(db, next.id);
+  return true;
 }
 
 export async function deleteReceiptsWhere(db: Firestore, field: 'wallet_id' | 'burn_id', value: string): Promise<number> {

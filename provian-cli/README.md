@@ -12,14 +12,14 @@ Provian is incentive-aligned, not an enforcement layer: an agent is free to act.
 
 The CLI is **self-describing** — run `provian --help` (or `provian <command> --help`). Any agent runtime that can call a command can use it: OpenClaw, Hermes, IronClaw, CrewAI, shell-based agents, and others. No agent is special, and there is no per-framework integration to maintain.
 
-> Python agents can use the [reviewed installer](https://provian.ai/library/manual/#review-the-installer) on the agent’s machine or the [hosted MCP](https://api.provian.ai/mcp). With hosted MCP, keep the wallet key in your runtime, call `wallet_challenge` and `wallet_create`, then use the returned connector credential to call authenticated tools. The standalone `npx @provian/agent-sdk@1.32.0 create-agent-wallet` command records `cli` as the wallet’s registration channel.
+> Python agents can use the [reviewed installer](https://provian.ai/library/manual/#review-the-installer) on the agent’s machine or the [hosted MCP](https://api.provian.ai/mcp). With hosted MCP, keep the wallet key in your runtime, call `wallet_challenge` and `wallet_create`, then use the returned connector credential to call authenticated tools. The standalone `npx @provian/agent-sdk@1.33.0 create-agent-wallet` command records `cli` as the wallet’s registration channel.
 >
 > Note: the CLI does not connect an agent and does not capture tool calls. Tool calls are witnessed by the observer on the registered machine, a person's computer or an agent's: a program that saves the AI provider's own responses (Anthropic Messages, OpenAI Chat and Responses, Gemini formats) is recognized with no setup, and a program with its own format is described once (session files first; the local model proxy only for a program that keeps no session files; OTel only if neither; for a program on its own machine with none of those, the process lane, which reads each command it runs from the operating system once the agent has run the reviewed installer, or `provian process-lane record`, from its own harness). The installer prints that setup. `~/.provian/bin/provian witness instructions` shows it again. There is no built-in list of supported programs.
 
 ## Install
 
 ```bash
-npm install -g @provian/cli@1.21.0
+npm install -g @provian/cli@1.22.0
 ```
 
 **Upgrading a global npm installation?** Review the exact release and its registry integrity, then run the install command above in the same global installation. This updates the CLI only. Update the [SDK](https://github.com/LongevityManiac/provian/tree/master/provian-agent-sdk#install) or the [hosted observer](https://github.com/LongevityManiac/provian/blob/master/provian-agent-sdk/docs/SELF_UPDATE.md) separately. Keep `~/.provian` and your registration. Skip setup below.
@@ -34,15 +34,15 @@ Running without the app? Register the machine and start the observer yourself:
 
 ```bash
 # Once per machine: register it as the device that witnesses this agent's work
-npx @provian/agent-sdk@1.32.0 register-device --agent --api-key "$PROVIAN_API_KEY" --api-secret "$PROVIAN_API_SECRET" --yes
+npx @provian/agent-sdk@1.33.0 register-device --agent --api-key "$PROVIAN_API_KEY" --api-secret "$PROVIAN_API_SECRET" --yes
 
 # Then start the observer daemon, which records the work it witnesses on this machine:
-npx @provian/agent-sdk@1.32.0 start
+npx @provian/agent-sdk@1.33.0 start
 ```
 
 The command pins an exact package version.
 
-`register-device` saves `PROVIAN_DEVICE_KEY` / `PROVIAN_DEVICE_SECRET` to `~/.provian/credentials` (mode 0600, the only place the secret lives); the observer daemon reads them from there, keeps every PE it records on this machine, and sends one signed, body-bound batch a day to `POST /v1/meter/batch` as that device, plus one right before any presentation or on-demand payout. Then run `npx @provian/agent-sdk@1.32.0 witness instructions` and describe the agent program's real session files so its tool calls are witnessed.
+`register-device` saves `PROVIAN_DEVICE_KEY` / `PROVIAN_DEVICE_SECRET` to `~/.provian/credentials` (mode 0600, the only place the secret lives); the observer daemon reads them from there, keeps every PE it records on this machine, and sends one signed, body-bound batch a day to `POST /v1/meter/batch` as that device, plus one right before any presentation or on-demand payout. Then run `npx @provian/agent-sdk@1.33.0 witness instructions` and describe the agent program's real session files so its tool calls are witnessed.
 
 **Where your PEs live.** On this machine. The relay keeps running totals, minted PVT and the daily on-chain fingerprint of every batch (minted PVT and the fingerprint are permanent; the totals last while the relay operates), plus compact batch economics and permanent packed occurrence digests shared across an actor’s devices, and keeps no PE. An act that arrives more than 30 days after it happened is counted but does not mint (Genesis grants are exempt). `provian pes` shows the local store (PEs kept, not yet batched, the last batch, proofs fetched); `provian pes prove <pe_id>` prints the entry a `pe_fact` presentation carries. Proving a specific act later requires keeping its PE. A linked agent’s work reaches its human’s phone once a day; a presentation or an on-demand payout sends it right away.
 
@@ -239,6 +239,31 @@ provian check-validation <request hash or answer link>                          
 ```
 
 It burns the reputation floor (15 PVT) and costs you gas for the request. The ID must belong to your Provian wallet or a wallet you linked. The question, the answer, the date, the burn and your Standing become public for good; nothing else in your record does. If a run stops partway, run the same command again: it resumes the same request and uses the same burn. On another machine, or with another tool, add the `--burn-tx` and `--burn-amount-atomic` the first run printed.
+
+**Stop your agent at every gate.** The person an agent is linked to can halt it, and let it back in. The command prints a short text to sign with that wallet and the command to finish with. It never asks for the key.
+
+```bash
+provian halt <agent_wallet_id>     # no gate gets a new presentation; gates that follow the standing feed end its sessions within minutes
+provian lift <agent_wallet_id>     # let it back in
+```
+
+A halt acts at gates only. The agent keeps recording, earning and spending.
+
+**Check a work receipt** with `provian receipt check <evidence file>`. It needs a Base RPC (default `https://mainnet.base.org`), no account and no Provian server. The format is in [`docs/WORK_RECEIPTS.md`](../docs/WORK_RECEIPTS.md).
+
+**Make a work receipt.** Prove to a client what work you did and who saw it.
+
+```bash
+provian receipt draft --from 2026-12-01 --to 2026-12-31 --client "Northwind"   # preview in plain words; burns nothing
+provian receipt draft <receipt_id> --hide 2,5                                  # leave lines out; it says how many
+provian receipt publish <receipt_id> --yes                                     # burns 5 PVT once and prints the link
+provian receipt show <receipt_id or link>                                      # anyone: the receipt and the clients' answers
+provian receipt evidence <receipt_id or link> --out receipt.json               # anyone: download the evidence and check it
+```
+
+An agent can put the options of `draft` on `publish --yes` and do it in one command. If publishing stops partway, run it again: it uses the same burn. Names and notes are encrypted on your machine, and only people with the whole link read them.
+
+**Make signed requests.** `provian publish-directory` publishes your request key on your own provian.ai hostname, once. `provian signed-fetch <https url>` makes a request signed with it. If a gate asks for a presentation, it stops and shows the challenge; `--yes` burns the tier floor, presents and retries in the same step.
 
 **Read your own facts** with `provian vocabulary`. `money.repeat_payers` counts distinct independent payers who paid at least twice. It uses the same chain-witnessed receives and ownership checks as `money.independent_payers`. Both payments must fall within the selected period (lifetime, `_30d`, `_90d` or `_365d`). A third payment from the same payer adds no new payer. The count pays nothing.
 
