@@ -56,7 +56,23 @@ export interface LocalDeviceKeyState {
   readonly hardware?: boolean;
 }
 
+/** What the Provian program installed on this machine answered (see `ToolContext.runProvian`). */
+export type InstalledProvianAnswer =
+  | { readonly status: 'answered'; readonly result: Record<string, unknown> }
+  /** Not here; here without this command; or stopped before it answered. */
+  | { readonly status: 'not_installed' | 'too_old' | 'no_answer' };
+
 export interface ToolContext {
+  /**
+   * Local mode only: run one command of the Provian program installed on this machine, which holds
+   * the PEs and the agent's key. Absent on the hosted endpoint, which returns the command instead.
+   */
+  runProvian?: (args: readonly string[]) => Promise<InstalledProvianAnswer>;
+  /**
+   * Local mode only: check a receipt's evidence with this machine's own crypto and one Base RPC.
+   * Absent on the hosted endpoint: a check run on Provian's server would only be Provian's word.
+   */
+  checkReceipt?: (evidence: unknown, rpcUrl?: string) => Promise<{ readonly verdict: 'verified' | 'confirming' | 'consistent' | 'failed'; readonly checks: readonly unknown[]; readonly answers: readonly unknown[] }>;
   /** Tests only: the Base network the Recourse transfer picker reads (default: the two built-in RPCs). */
   recourseChainNetwork?: () => RecourseChainNetwork;
   /** Provian relay base URL, no trailing slash (e.g. https://api.provian.ai). */

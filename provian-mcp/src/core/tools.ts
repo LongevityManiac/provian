@@ -53,6 +53,8 @@
  * recourse_status GET /v1/recourse/pool + GET /v1/recourse/membership-transitions
  * recourse_transfers Base eth_getLogs on the live kernel, two RPCs (no relay call)
  * recourse_requests GET /v1/recourse/restoration-requests
+ * check_receipt GET /v1/receipts/:id/evidence, checked on this machine against Base (hosted: GET /v1/receipts/:id, not checked)
+ * make_receipt, publish_request_directory, signed_request, answer_gate no relay call here: the program installed on the agent's machine does it
  * recourse_action no write: returns the `recourse <action> --yes` command (the key never reaches this server)
  *
  * AUTH MODEL (load-bearing): this layer NEVER validates credentials itself.
@@ -101,6 +103,7 @@ import {
 import { parsePredicateExpression } from './predicate-expression';
 import { normalizeDisclosureRequests, canonicalDisclosureRequest, disclosureRequestMatches } from './disclosure-request';
 import { challengeLink, parseChallengeLink, challengeReturnUrl, deliverPresentation, readDeliveredPresentation, signDomainChallengeLocal, type PresentationDelivery } from './challenge-link';
+import { hostedProvianPrefix, MACHINE_TOOLS } from './machine-tools';
 import { CONTEST_STATEMENT_MAX_CODE_POINTS, parseContestStatement } from './gate-wire';
 import {
   CHALLENGE_DEFAULT_TTL_SECONDS,
@@ -4231,10 +4234,6 @@ function recourseMonth(value: unknown): string | null {
 function recourseDate(value: unknown): string | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? new Date(value).toISOString() : null;
 }
-/** The hosted install's provian command as this platform runs it (provian.cmd through PowerShell's call operator on Windows). */
-function hostedProvianPrefix(plat: NodeJS.Platform = process.platform): string {
-  return plat === 'win32' ? '& "$HOME\\.provian\\bin\\provian.cmd"' : '"$HOME/.provian/bin/provian"';
-}
 function recourseCommands(sub: string): { npx: string; hosted: string; cli: string } {
   return { npx: `npx @provian/agent-sdk@1.32.0 recourse ${sub}`, hosted: `${hostedProvianPrefix()} recourse ${sub}`,
     cli: `npx -y @provian/cli@1.21.0 recourse ${sub}` };
@@ -4557,6 +4556,8 @@ export const PROVIAN_TOOLS: ProvianToolDef[] = [
   recourseTransfersTool,
   recourseRequestsTool,
   recourseActionTool,
+  // work receipts, signed requests and one-step gate answers (they run where the PEs and the key live)
+  ...MACHINE_TOOLS,
 ];
 
 /** Look up a tool by name. */

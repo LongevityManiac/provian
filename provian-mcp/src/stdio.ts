@@ -42,6 +42,8 @@ import {
   reloadPendingAgentWalletRegistration,
 } from './agent-wallet-registration';
 import { createMcpVersionChecker } from './mcp-staleness';
+import { runInstalledProvian } from './installed-provian';
+import { checkReceiptEvidence } from './receipt/check';
 import { readFileSync } from 'fs';
 
 const DEFAULT_RELAY_URL = 'https://api.provian.ai';
@@ -119,6 +121,8 @@ export function buildLocalContext(env: NodeJS.ProcessEnv = process.env): ToolCon
         context,
       });
     },
+    runProvian: (args) => runInstalledProvian(args, env),
+    checkReceipt: (evidence, rpcUrl) => checkReceiptEvidence(evidence, { rpcUrl: rpcUrl ?? (env.PROVIAN_BASE_RPC_URL?.trim() || undefined) }),
     signEip191: signEip191Message,
     produceDeviceStatement: (walletId, binding) => produceLocalDeviceStatement(walletId, binding, { env }),
     readLocalFile: (path) => readFileSync(path, 'utf8'),
