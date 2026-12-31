@@ -29,6 +29,8 @@ export interface PendingBurn {
     burnId?: string;
     operationId?: string;
     nonce?: number;
+    /** What this burn is for, when it may buy that and nothing else. */
+    purpose?: string;
 }
 
 export interface BurnDeps {
@@ -123,15 +125,19 @@ async function save(storage: BurnDeps['storage'], address: string, list: Pending
     await storage!.setItem(keyFor(address), JSON.stringify(list));
 }
 
-/** Every saved, not-yet-consumed burn for this wallet (a bid screen offers them before burning again). */
+/** Every saved, not-yet-consumed burn any product may use (a bid screen offers them before burning again). */
 export async function listPendingBurns(address: string, storage: BurnDeps['storage'] = AsyncStorage): Promise<PendingBurn[]> {
-    return load(storage, address);
+    return (await load(storage, address)).filter((b) => b.purpose === undefined);
+}
+
+/** Every saved burn kept for one purpose only. */
+export async function listPurposedBurns(address: string, storage: BurnDeps['storage'] = AsyncStorage): Promise<PendingBurn[]> {
+    return (await load(storage, address)).filter((b) => b.purpose !== undefined);
 }
 
 /** The saved, not-yet-consumed burn this wallet can reuse for `amountAtomic`, if any. */
 export async function findPendingBurn(address: string, amountAtomic: string, storage: BurnDeps['storage'] = AsyncStorage): Promise<PendingBurn | null> {
-    const list = await load(storage, address);
-    return list.find((b) => b.amountAtomic === amountAtomic) ?? null;
+    return (await listPendingBurns(address, storage)).find((b) => b.amountAtomic === amountAtomic) ?? null;
 }
 
 /**
@@ -147,7 +153,7 @@ export async function obtainBroadcastBurn(
     const storage = deps.storage ?? AsyncStorage;
     const now = deps.now ?? Date.now;
     let list = await load(storage, opts.address);
-    const saved = list.find((b) => b.amountAtomic === opts.amountAtomic) ?? null;
+    const saved = list.find((b) => b.purpose === undefined && b.amountAtomic === opts.amountAtomic) ?? null;
     if (saved?.txHash) {
         if (saved.operationId && !saved.burnId && deps.txStatus
             && await deps.txStatus(saved.txHash).catch(() => 'mined' as const) !== 'mined') {
@@ -168,6 +174,98 @@ export async function obtainBroadcastBurn(
     await save(storage, opts.address, list.map(entry => entry.operationId === operationId
         ? { ...entry, txHash: b.txHash, amountAtomic: b.amountAtomic, ...(b.nonce === undefined ? {} : { nonce: b.nonce }) } : entry));
     return { txHash: b.txHash, amountAtomic: b.amountAtomic, resumed: !!saved };
+}
+
+const purposeKey = (operationId: string): { base: string; attempt: number } => {
+    const at = operationId.lastIndexOf('-');
+    return { base: operationId.slice(0, at), attempt: Number(operationId.slice(at + 1)) };
+};
+async function putPurposed(storage: BurnDeps['storage'], address: string, entry: PendingBurn): Promise<void> {
+    const list = await load(storage, address);
+    await save(storage, address, [...list.filter((b) => b.purpose !== entry.purpose), entry]);
+}
+
+/**
+ * The burn kept for `purpose`, or a new one that only `purpose` may use. Its operation id comes from
+ * the purpose, so a second tab or a crash finds the same signed burn, and its hash is saved before it
+ * is sent. A second burn is signed only when the first reverted or can never land. A burn already
+ * sent keeps its own amount, whatever is asked for now.
+ */
+export async function obtainPurposedBurn(
+    opts: { address: string; purpose: string; operationBase: string; amountPvt: string; amountAtomic: string; onStage?: (s: BurnStage) => void },
+    deps: {
+        /** Sign and send. The same operation id is the same transaction. `onSigned` runs before it is sent. */
+        burn: (amountPvt: string, operationId: string, onSigned: (txHash: string) => Promise<void>) => Promise<{ txHash: string; amountAtomic: string }>;
+        outcome: (txHash: string) => Promise<'mined' | 'reverted' | 'pending' | 'unknown'>;
+        storage?: BurnDeps['storage'];
+        now?: () => number;
+    },
+): Promise<{ txHash: string; amountAtomic: string; resumed: boolean }> {
+    const storage = deps.storage ?? AsyncStorage;
+    let entry = (await load(storage, opts.address)).find((b) => b.purpose === opts.purpose) ?? null;
+    const resumed = !!entry?.txHash;
+    for (let attempt = 0; ; attempt += 1) {
+        if (entry?.txHash) {
+            // An unreadable chain is not a reason to sign again: the relay checks the saved burn itself.
+            const outcome = await deps.outcome(entry.txHash).catch(() => 'pending' as const);
+            if (outcome === 'mined' || outcome === 'pending') return { txHash: entry.txHash, amountAtomic: entry.amountAtomic, resumed };
+            if (outcome === 'reverted') entry = await restartPurposedBurn(opts.address, opts.purpose, storage);
+        }
+        // With no hash saved nothing was ever sent, so the amount can still follow the relay's floor.
+        const next: PendingBurn = entry?.txHash ? entry : {
+            txHash: '', amountAtomic: opts.amountAtomic, createdAt: (deps.now ?? Date.now)(), purpose: opts.purpose,
+            operationId: entry?.operationId ?? `${opts.operationBase}-0`,
+        };
+        // The journal binds an operation to its amount, so another amount is another operation.
+        if (entry !== null && !entry.txHash && entry.amountAtomic !== opts.amountAtomic && entry.operationId) {
+            const { base, attempt: used } = purposeKey(entry.operationId);
+            next.operationId = `${base}-${used + 1}`;
+        }
+        await putPurposed(storage, opts.address, next);
+        opts.onStage?.('burning');
+        const operationId = next.operationId as string;
+        try {
+            const sent = await deps.burn(atomicToPvt(next.amountAtomic), operationId, (txHash) => putPurposed(storage, opts.address, { ...next, txHash }));
+            await putPurposed(storage, opts.address, { ...next, txHash: sent.txHash });
+            return { txHash: sent.txHash, amountAtomic: next.amountAtomic, resumed };
+        } catch (err) {
+            const conflict = err as { code?: unknown; operationId?: unknown };
+            if (conflict.code !== 'NONCE_CONFLICT' || conflict.operationId !== operationId || attempt >= 1) throw err;
+            // Another transaction took its place for good: this burn can never land.
+            entry = await restartPurposedBurn(opts.address, opts.purpose, storage);
+        }
+    }
+}
+
+function atomicToPvt(atomic: string): string {
+    const digits = atomic.padStart(19, '0');
+    const rest = digits.slice(-18).replace(/0+$/, '');
+    return digits.slice(0, -18) + (rest === '' ? '' : `.${rest}`);
+}
+
+/** The burn kept for `purpose` can never be used: the next one is a new operation. */
+export async function restartPurposedBurn(address: string, purpose: string, storage: BurnDeps['storage'] = AsyncStorage): Promise<PendingBurn | null> {
+    const entry = (await load(storage, address)).find((b) => b.purpose === purpose);
+    if (!entry?.operationId) return null;
+    const { base, attempt } = purposeKey(entry.operationId);
+    const fresh: PendingBurn = { txHash: '', amountAtomic: entry.amountAtomic, createdAt: entry.createdAt, purpose, operationId: `${base}-${attempt + 1}` };
+    await putPurposed(storage, address, fresh);
+    return fresh;
+}
+
+/** Hand a kept burn from one purpose to another of the same product. */
+export async function movePurposedBurn(address: string, from: string, to: string, storage: BurnDeps['storage'] = AsyncStorage): Promise<PendingBurn | null> {
+    const list = await load(storage, address);
+    const entry = list.find((b) => b.purpose === from);
+    if (entry === undefined || list.some((b) => b.purpose === to)) return null;
+    const moved: PendingBurn = { ...entry, purpose: to };
+    await save(storage, address, list.map((b) => (b === entry ? moved : b)));
+    return moved;
+}
+
+/** What `purpose` bought was delivered. */
+export async function forgetPurposedBurn(address: string, purpose: string, storage: BurnDeps['storage'] = AsyncStorage): Promise<void> {
+    await save(storage, address, (await load(storage, address)).filter((b) => b.purpose !== purpose));
 }
 
 /**

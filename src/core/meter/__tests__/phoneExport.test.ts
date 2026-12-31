@@ -49,7 +49,7 @@ import {
     type ReceivedPe,
     type StoredPeV2,
 } from '../phonePeStore';
-import { buildPhonePeExport, type PhonePeExportArchive } from '../phoneExport';
+import { ARCHIVE_LAG_MS, buildPhonePeExport, collectPhonePes, type PhonePeExportArchive } from '../phoneExport';
 import { attachMissingReceivedProofs, oneActRootOf, receivedInclusionOf, type RelayBatchProof } from '../receivedProofs';
 import { PhoneBatcher } from '../phoneBatcher';
 import { MemoryCloudFiles } from '../cloudFiles';
@@ -421,6 +421,35 @@ describe('buildPhonePeExport — one file with everything the person holds', () 
         ]);
         // Each Archive day pulled once, with the person's wallet as the party.
         expect(p.archive.pulls.sort()).toEqual([`${AGENT_WALLET}/${OLD_DAY}@${WALLET}`, `${WALLET}/${OLD_DAY}@${WALLET}`]);
+    });
+
+    it('with a window, returns only the acts inside it and never opens a linked agent\'s Archive', async () => {
+        const p = await person();
+        const [from, to] = [p.own.pes[3].timestamp, p.own.pes[4].timestamp];
+        const got = await collectPhonePes(deps(p), { fromMs: from, toMs: to });
+        expect(got.pes.map((l) => l.pe.pe_id)).toEqual([p.own.pes[3].pe_id, p.own.pes[4].pe_id]);
+        expect(got.pes.every((l) => l.status === 'anchored')).toBe(true);
+        expect([...got.received.map((l) => l.pe.timestamp), ...got.legacy.map((l) => Number(l.record.timestamp))].filter((ms) => ms < from || ms > to)).toEqual([]);
+        expect(got.batches).toEqual([]);
+        expect(p.archive.pulls.filter((x) => x.startsWith(AGENT_WALLET))).toEqual([]);
+        // Control: with no window the same person holds more, and the agent's day is pulled.
+        const all = await collectPhonePes(deps(p));
+        expect(all.pes.length).toBe(8);
+        expect(p.archive.pulls.some((x) => x.startsWith(AGENT_WALLET))).toBe(true);
+    });
+
+    it('with a window, an Archive day is pulled only when a batch sent that day can hold an act in it', async () => {
+        const day = Date.parse(`${OLD_DAY}T00:00:00Z`);
+        const pulls = async (fromMs: number, toMs: number): Promise<number> => {
+            const p = await person();
+            const got = await collectPhonePes(deps(p), { fromMs, toMs });
+            expect(got.incomplete).toEqual([]);
+            return p.archive.pulls.length;
+        };
+        expect(await pulls(day - 1_000, day + 1_000)).toBe(1);
+        expect(await pulls(day - ARCHIVE_LAG_MS - 1_000, day - ARCHIVE_LAG_MS)).toBe(1);
+        expect(await pulls(day - ARCHIVE_LAG_MS - 2_000, day - ARCHIVE_LAG_MS - 1_000)).toBe(0);
+        expect(await pulls(day + 86_400_000, day + 2 * 86_400_000)).toBe(0);
     });
 
     it('RED: a pointer whose archived entry is a different PE is never emitted; it is named in `incomplete` and the chain shows the gap', async () => {

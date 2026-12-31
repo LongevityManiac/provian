@@ -822,6 +822,20 @@ export default function MyProvenanceDashboardScreen({ navigation }: MyProvenance
                     <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
                 </ActionTouchable>
 
+                <ActionTouchable
+                    style={styles.reputationRow}
+                    onPress={() => navigation.navigate('WorkReceipts')}
+                    activeOpacity={0.7}
+                    testID="work-receipts-row"
+                >
+                    <Ionicons name="receipt-outline" size={22} color={COLORS.platinum} />
+                    <View style={{ flex: 1 }}>
+                        <Text style={styles.reputationTitle}>{t('workReceipts.make')}</Text>
+                        <Text style={styles.reputationSubtitle}>{t('workReceipts.rowDetail')}</Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
+                </ActionTouchable>
+
                 {/* cutover reconciliation product truth: the Genesis view is a legacy RECORD ONLY.
                     The backend v3 projection deleted the ladder/pool/window/next
                     fields, so this section renders solely the historical issuance

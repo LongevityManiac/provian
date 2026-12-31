@@ -31,7 +31,10 @@ import type { MeterFiles } from './meterFiles';
 import type { MeterTransport } from './meterTransport';
 import { drainRelayAuthoredInbox } from './relayAuthoredInbox';
 import { PhoneArchiveKeeper, type PhoneArchiveLocalState, type PhoneArchiveTransport } from './phoneArchive';
-import { buildPhonePeExport, drainMailboxForPhoneExport, type PhonePeExportProgress, type PhonePeExportResult } from './phoneExport';
+import {
+    buildPhonePeExport, collectPhonePes, drainMailboxForPhoneExport,
+    type CollectedPes, type PhonePeExportDeps, type PhonePeExportProgress, type PhonePeExportResult, type PhonePeWindow,
+} from './phoneExport';
 
 export const METER_CUTOVER_KEY = 'provian_meter_cutover_ms_v1';
 export const METER_LEGACY_HOT_KEY = 'provian_meter_legacy_hot_migrated_v1';
@@ -727,15 +730,25 @@ export class PhoneMeter {
         readonly onProgress?: (progress: PhonePeExportProgress) => void;
         readonly biometricAction?: BiometricAction;
     }): Promise<PhonePeExportResult> {
-        return this.section(() => this.exportNow(input));
+        return this.section(async () => buildPhonePeExport(await this.exportDeps(input)));
     }
 
-    private async exportNow(input: {
+    /** The person's acts inside one stretch of time, each with its checked proof: what a work receipt is drafted from. */
+    async collectActs(input: {
+        readonly owner: { readonly walletId: string | null; readonly address: string | null };
+        readonly window: PhonePeWindow;
+        readonly onProgress?: (progress: PhonePeExportProgress) => void;
+        readonly biometricAction?: BiometricAction;
+    }): Promise<CollectedPes> {
+        return this.section(async () => collectPhonePes(await this.exportDeps({ ...input, appVersion: '' }), input.window));
+    }
+
+    private async exportDeps(input: {
         readonly owner: { readonly walletId: string | null; readonly address: string | null };
         readonly appVersion: string;
         readonly onProgress?: (progress: PhonePeExportProgress) => void;
         readonly biometricAction?: BiometricAction;
-    }): Promise<PhonePeExportResult> {
+    }): Promise<PhonePeExportDeps> {
         await this.startNow();
         const action = input.biometricAction;
         const transport = action && this.deps.actionTransport ? this.deps.actionTransport(action) : this.deps.transport;
@@ -755,7 +768,7 @@ export class PhoneMeter {
                 filedIds: async () => new Set((await this.store.listReceivedRows()).map((r) => r.mailbox_id)),
             });
         this.emit();
-        return buildPhonePeExport({
+        return {
             store: this.store,
             archive: action && this.archive && this.deps.actionArchiveTransport
                 ? this.archive.forOperation(this.deps.actionArchiveTransport(action), () => this.deps.messageSecretKey({ allowPrompt: false, biometricAction: action }))
@@ -768,7 +781,7 @@ export class PhoneMeter {
             mailbox,
             now: this.now,
             onProgress: input.onProgress,
-        });
+        };
     }
 
     async status(): Promise<PhoneMeterStatus> {

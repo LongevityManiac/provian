@@ -1,0 +1,47 @@
+/** One work receipt: the draft until it is published, then its link, its file and its answers. */
+import React, { useCallback, useState } from 'react';
+import { ActivityIndicator, Text } from 'react-native';
+import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import { useTranslation } from 'react-i18next';
+import { SecondaryAction } from '../../components/ScreenActions';
+import { COLORS } from '../../constants/theme';
+import type { ReceiptState } from '../../core/receipts/receiptBuild';
+import { receiptStore } from '../../core/receipts/receiptStore';
+import type { AppParamList } from '../../navigation/types';
+import PublishedReceipt from './PublishedReceipt';
+import ReceiptDraft from './ReceiptDraft';
+import { ReceiptFrame, receiptStyles as styles } from './receiptStyles';
+
+export default function WorkReceiptScreen(): React.ReactElement {
+    const { t } = useTranslation();
+    const navigation = useNavigation();
+    const { receiptId } = useRoute<RouteProp<AppParamList, 'WorkReceipt'>>().params;
+    const [state, setState] = useState<ReceiptState | 'missing' | null>(null);
+    const [failed, setFailed] = useState(false);
+    const load = useCallback(async () => {
+        try {
+            setState(await receiptStore().load(receiptId) ?? 'missing');
+            setFailed(false);
+        } catch {
+            setFailed(true);
+        }
+    }, [receiptId]);
+    // The draft is read once. Coming back from Receive finds it as it was left.
+    useFocusEffect(useCallback(() => { if (state === null) void load(); }, [state, load]));
+
+    const back = (): void => navigation.goBack();
+    if (state !== null && state !== 'missing') {
+        return state.published === undefined
+            ? <ReceiptDraft initial={state} onBack={back} onPublished={setState} />
+            : <PublishedReceipt state={state} onBack={back} />;
+    }
+    return (
+        <ReceiptFrame title={t('workReceipts.title')} onBack={back}>
+            {failed ? <>
+                <Text style={styles.problem}>{t('workReceipts.loadFailed')}</Text>
+                <SecondaryAction label={t('common.tryAgain')} onPress={() => void load()} />
+            </> : state === 'missing' ? <Text style={styles.text}>{t('workReceipts.error.DRAFT_NOT_FOUND')}</Text>
+                : <ActivityIndicator color={COLORS.primaryLight} />}
+        </ReceiptFrame>
+    );
+}

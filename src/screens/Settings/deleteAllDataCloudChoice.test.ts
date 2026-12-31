@@ -130,6 +130,7 @@ function screen(code = source, relayOutcomes: readonly RelayOutcome[] = ['delete
         './WalletCreationService': { __esModule: true, default: { getInstance: () => ({ deleteWallet }) } },
         '../security/requireBiometric': { clearBiometricFallback: async () => undefined },
         '../security/hmacAsyncStorage': { forgetHmacKey: () => { order.push('forgetHmacKey'); } },
+        '../receipts/receiptStore': { receiptStore: () => ({ clear: async () => { order.push('clearReceipts'); } }) },
         '../meter/phoneMeterRuntime': { disposeMeterForWipe: async () => { order.push('disposeMeter'); } },
         '../../services/RelayAPIService': { __esModule: true, default: { clearRelayCredentials } },
         '../../store/walletStore': { useWalletStore },
@@ -233,7 +234,7 @@ describe('Delete All Data — the cloud-backup choice', () => {
 });
 
 /** The local-wipe side effects: none may happen before the relay confirms. */
-const LOCAL_WIPE = ['deleteWallet', 'cloudBackup', 'secureStoreDelete', 'clearRelayCredentials', 'asyncStorageClear', 'navigate'];
+const LOCAL_WIPE = ['clearReceipts', 'deleteWallet', 'cloudBackup', 'secureStoreDelete', 'clearRelayCredentials', 'asyncStorageClear', 'navigate'];
 const wiped = (order: readonly string[]) => order.filter((step) => LOCAL_WIPE.includes(step));
 
 describe('Delete All Data — the relay deletion runs first and its result decides', () => {
