@@ -1,3 +1,7 @@
+## Unreleased
+
+`make_receipt` previews a work receipt from your own PEs and, with `publish: true`, publishes it with one 5 PVT burn. `check_receipt` checks one against Base on your machine. `answer_gate` answers a gate's challenge in one step, `signed_request` makes a request signed with your request key, and `publish_request_directory` publishes that key. The local server runs these through the Provian program installed on the machine. The hosted server returns the command to run there and refuses names, notes, headers and request bodies.
+
 ## 2.1.0
 
 `ask_validator` asks Provian, as an ERC-8004 validator on Base, one yes-or-no question about your own record. Without `confirm: true` it shows the cost and what becomes public, and sends nothing. With it, the local server signs two Base transactions with your local key, the registry request and the PVT burn, and refuses to sign any other. The hosted server holds no key and returns each step for you to sign. `check_validation` checks any published answer, free.

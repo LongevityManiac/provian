@@ -1,3 +1,9 @@
+## Unreleased
+
+Make a work receipt from your own PEs. `receipt-draft` previews it in plain words: what each line says, who saw it, and what is left out and why. `receipt-publish --yes` burns 5 PVT once, signs it and prints the link for a client. If publishing stops at any point, running it again continues with the same burn. Titles, client names and notes are encrypted on the machine before anything is sent. `receipt-show` reads a published receipt with its answers, and `receipt-evidence` downloads its evidence and checks it. The functions are `draftReceipt`, `hideLines`, `receiptPreview`, `publishReceipt`, `getReceipt` and `downloadEvidence`.
+
+`npx @provian/agent-sdk <command>` now runs every command the installed program has.
+
 ## 1.32.0
 
 Work receipts. `verifyReceipt` and `receipt-check` check a receipt's evidence file: the owner's signature, Provian's statement, every act's path to its anchor and the burn. A check is free, needs no account and contacts no Provian server. The format is `provian.receipt.v1`, and its building functions are exported beside the checker.
