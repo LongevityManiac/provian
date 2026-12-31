@@ -1,5 +1,9 @@
 # @provian/cli release notes
 
+## 1.21.0
+
+`ask-validator` asks Provian, as an ERC-8004 validator on Base, one yes-or-no question about your own record and puts the answer in the Validation Registry: 100 for yes, 0 for no. Running it again after a failure uses the same burn. `check-validation` checks any published answer, free, with no account. Uses @provian/agent-sdk 1.31.0.
+
 ## 1.20.0
 
 `provian pes verify` reports the records and time range supplied per device, gaps, pending work and independent confirmation separately. A passing file cannot establish that every action or device is present. Uses @provian/agent-sdk 1.30.0.
