@@ -2,27 +2,31 @@
  * The activity ledger: what happened on this computer, as counts and times, kept for good.
  *
  * One append-only file a month under `~/.provian/recorder/activity`, one short JSON row per model
- * response, person's message and commit. A row holds times, counts, a tool, a model, a project's
+ * response, person's message and commit. Nothing is rewritten: what turns out different later (a response
+ * that grew, a commit that was amended) is a row of its own that adds or takes away the difference. A row holds times, counts, a tool, a model, a project's
  * random ref and hashes. It never holds a prompt, code, a command, a file name, a path or a
  * conversation. It is the source of the figures an app is sent and of a receipt's `measure` lines.
  *
- * Reading streams the files. A month's times are held at once, never a longer history, and a recent
- * range is found by its position in the file without reading what came before it.
+ * Reading streams the files. A month's times are held at once, never a longer history. Where a day
+ * starts in a month's file is noted the first time the file is read, by the rows' own times, so a clock
+ * that was set back hides nothing.
  */
 import { createHash } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import type { ReceiptMeasures } from '../receipt-wire';
 import { appendLines, dayStartMs, monthOf, nextDay, recorderDir, utcDay } from './home';
+import { modelLabel } from './labels';
 
 /** A gap between two moments of a session counts as active time up to this long. */
 export const ACTIVE_GAP_MS = 5 * 60_000;
 /** A model response this soon after a person's message in its session was directed by that person. */
 export const DIRECTED_WINDOW_MS = 10 * 60_000;
-/** Rows are written within this long of what they describe, unless the recorder was stopped meanwhile. */
-const WRITE_SLACK_MS = 60 * 60_000;
 const READ_SLICE = 1024 * 1024;
 const RECENT_BYTES = 256 * 1024;
+const RECENT_ROWS = 10_000;
+/** How much of a file lies between two noted positions. */
+const MARK_BYTES = 256 * 1024;
 
 interface RowBase {
   /** A hash naming the event, so it is never written twice. */
@@ -33,9 +37,9 @@ interface RowBase {
   /** The project, when the folder had one. */
   readonly p?: string;
 }
-/** Something happened in a session of an AI tool: a response (`r`), a person's message (`h`), or a step of a response counted elsewhere (`e`). */
+/** Something happened in a session of an AI tool: a response (`r`), a person's message (`h`), a step of a response counted elsewhere (`e`), or more tokens of a response already counted (`u`). */
 export interface SessionRow extends RowBase {
-  readonly k: 'r' | 'h' | 'e';
+  readonly k: 'r' | 'h' | 'e' | 'u';
   /** A hash of the session. */
   readonly s: string;
   readonly t: string;
@@ -46,9 +50,13 @@ export interface SessionRow extends RowBase {
   readonly o?: number;
   /** 1: it followed a person's message closely. 0: it did not. Absent: the records do not say whether a person wrote the messages. */
   readonly d?: 0 | 1;
+  /** `u`: the response's id. */
+  readonly of?: string;
 }
 export interface CommitRow extends RowBase {
   readonly k: 'c';
+  /** -1 takes a commit back that an amended one replaced; its counts are then negative. */
+  readonly n?: -1;
   readonly f: number;
   readonly a: number;
   readonly r: number;
@@ -89,10 +97,16 @@ export function* linesFrom(file: string, from: number): Generator<{ text: string
   } finally { fs.closeSync(fd); }
 }
 
+/** What is remembered of a row written lately. */
+interface Kept { readonly at: number; readonly p?: string; readonly i?: number; readonly o?: number }
+
 export class ActivityLedger {
   readonly dir: string;
-  /** Ids written lately. A row is only ever offered twice within moments, across a restart. */
-  private readonly recent = new Map<string, Set<string>>();
+  /** Rows written lately, by id. A row is only ever offered twice within moments, across a restart. */
+  private readonly recent = new Map<string, Kept>();
+  private readonly loaded = new Set<string>();
+  /** For each month's file: positions, and the latest time of any row before each. */
+  private readonly marks = new Map<string, { read: number; latest: number; at: Array<{ pos: number; latest: number }> }>();
   private readonly messages: Array<{ s: string; at: number }> = [];
 
   constructor(dir: string = recorderDir(), private readonly now: () => number = Date.now) {
@@ -107,48 +121,89 @@ export class ActivityLedger {
 
   size(month: string): number { try { return fs.statSync(this.file(month)).size; } catch { return 0; } }
 
-  private recentIds(month: string): Set<string> {
-    let ids = this.recent.get(month);
-    if (!ids) {
-      ids = new Set();
-      const from = Math.max(0, this.size(month) - RECENT_BYTES);
-      for (const { text } of linesFrom(this.file(month), from)) {
-        const r = parseRow(text);
-        if (!r) continue;
-        ids.add(r.id);
-        if (r.k === 'h') this.messages.push({ s: r.s, at: r.at });
-      }
-      this.recent.set(month, ids);
+  /** Know the rows last written to this month's file. */
+  private loadRecent(month: string): void {
+    if (this.loaded.has(month)) return;
+    this.loaded.add(month);
+    for (const { text } of linesFrom(this.file(month), Math.max(0, this.size(month) - RECENT_BYTES))) {
+      const r = parseRow(text);
+      if (!r) continue;
+      this.keep(r);
+      if (r.k === 'h') this.messages.push({ s: r.s, at: r.at });
     }
-    return ids;
+  }
+
+  private keep(r: NewRow): void {
+    const of = r.k === 'u' && r.of ? this.recent.get(r.of) : undefined;
+    if (of && r.k === 'u') this.recent.set(r.of!, { ...of, i: (of.i ?? 0) + (r.i ?? 0), o: (of.o ?? 0) + (r.o ?? 0) });
+    this.recent.set(r.id, { at: r.at, ...(r.p ? { p: r.p } : {}), ...(r.k !== 'c' && r.i !== undefined ? { i: r.i } : {}), ...(r.k !== 'c' && r.o !== undefined ? { o: r.o } : {}) });
+    while (this.recent.size > RECENT_ROWS) this.recent.delete(this.recent.keys().next().value as string);
+  }
+
+  /** What a row adds to the one already written under its id: nothing, or the tokens a response gained since. */
+  private news(row: NewRow): NewRow | null {
+    const had = this.recent.get(row.id);
+    if (!had) return row;
+    if (row.k !== 'r') return null;
+    const i = Math.max(0, (row.i ?? 0) - (had.i ?? 0)), o = Math.max(0, (row.o ?? 0) - (had.o ?? 0));
+    if (!i && !o) return null;
+    // Under the response's own time and project, so it adds to the day and project the response is in.
+    const e = row.e ?? row.at;
+    return { k: 'u', id: rowId('u', row.id, (had.i ?? 0) + i, (had.o ?? 0) + o), of: row.id, at: had.at, ...(e > had.at ? { e } : {}), s: row.s, t: row.t, ...(had.p ? { p: had.p } : {}), ...(i ? { i } : {}), ...(o ? { o } : {}) };
   }
 
   /** The person's messages among the rows last written before this process started, by session hash. */
   recentMessages(): ReadonlyArray<{ readonly s: string; readonly at: number }> {
-    this.recentIds(monthOf(this.now()));
+    this.loadRecent(monthOf(this.now()));
     return this.messages;
   }
 
-  /** Append the rows not already written. Returns how many were. */
+  /** Append the rows not already written, and what a response written before has gained. Returns how many lines that was. */
   append(rows: readonly NewRow[]): number {
-    const byMonth = new Map<string, Map<string, string>>();
-    let written = 0;
+    // A response that began just before midnight on the last of a month may be offered again after it.
+    for (const month of new Set(rows.flatMap((r) => [monthOf(r.at - 86_400_000), monthOf(r.at)]))) this.loadRecent(month);
+    let written = 0, held: NewRow[] = [], heldMonth = '';
+    const write = (): void => {
+      if (!held.length) return;
+      fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+      const now = this.now();
+      appendLines(this.file(heldMonth), (last) => {
+        // Never earlier than the line before it, whatever the clock was set to.
+        const w = Math.max(now, parseRow(last)?.w ?? 0);
+        return held.map((r) => JSON.stringify({ ...r, w }));
+      });
+      for (const r of held) this.keep(r);
+      written += held.length; held = [];
+    };
     for (const row of rows) {
-      const month = monthOf(row.at);
-      const ids = this.recentIds(month);
-      const lines = byMonth.get(month) ?? new Map<string, string>();
-      if (ids.has(row.id) || lines.has(row.id)) continue;
-      lines.set(row.id, JSON.stringify({ ...row, w: this.now() }));
-      byMonth.set(month, lines); written++;
+      // One offered twice here is compared with the first, once that is written.
+      if (held.some((h) => h.id === row.id)) write();
+      const add = this.news(row);
+      if (!add) continue;
+      if (monthOf(add.at) !== heldMonth) { write(); heldMonth = monthOf(add.at); }
+      held.push(add);
     }
-    if (written) fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-    for (const [month, lines] of byMonth) {
-      appendLines(this.file(month), [...lines.values()]);
-      const ids = this.recentIds(month);
-      for (const id of lines.keys()) ids.add(id);
-      while (ids.size > 20_000) ids.delete(ids.values().next().value as string);
-    }
+    write();
     return written;
+  }
+
+  /**
+   * Take back what was counted for a commit (its rows' ids, `isOne`) made at `atMs` or a little later.
+   * Returns whether anything had been counted for it.
+   */
+  withdrawCommit(isOne: (id: string) => boolean, atMs: number): boolean {
+    const rows = new Map<string, CommitRow>(), gone = new Set<string>();
+    const since = atMs - 60_000;
+    for (const month of this.months()) {
+      if (month < monthOf(since)) continue;
+      for (const { row } of this.read(month, this.positionFor(month, since))) {
+        if (row?.k !== 'c') continue;
+        if (row.n === -1) gone.add(row.id); else if (isOne(row.id)) rows.set(row.id, row);
+      }
+    }
+    const back: NewRow[] = [...rows.values()].map((r) => ({ k: 'c', n: -1, id: rowId('back', r.id), at: r.at, ...(r.p ? { p: r.p } : {}), f: -r.f, a: -r.a, r: -r.r }));
+    this.append(back.filter((r) => !gone.has(r.id)));
+    return rows.size > 0;
   }
 
   /** The rows of one month's file from a position, and the position after the last whole one. */
@@ -156,27 +211,18 @@ export class ActivityLedger {
     for (const { text, end } of linesFrom(this.file(month), from)) yield { row: parseRow(text), end };
   }
 
-  /**
-   * Where to start reading a month for rows at or after `sinceMs`. Rows are in the order they were
-   * written, and none is written before it happens, so everything earlier in the file is older.
-   */
+  /** Where to start reading a month's file so that no row at or after `sinceMs` is before it. Only what the file gained since the last call is read. */
   positionFor(month: string, sinceMs: number): number {
-    const target = sinceMs - WRITE_SLACK_MS;
-    let lo = 0, hi = this.size(month);
-    while (hi - lo > READ_SLICE / 4) {
-      const mid = Math.floor((lo + hi) / 2);
-      let at: { w: number; end: number } | null = null, first = true;
-      for (const { row, end } of this.read(month, mid)) {
-        // The first line read from the middle is usually part of one.
-        if (!first && row) { at = { w: row.w, end }; break; }
-        first = false;
-      }
-      if (at && at.w < target) lo = mid; else hi = mid;
+    let m = this.marks.get(month);
+    if (!m || m.read > this.size(month)) this.marks.set(month, m = { read: 0, latest: -Infinity, at: [{ pos: 0, latest: -Infinity }] });
+    if (this.size(month) > m.read) for (const { row, end } of this.read(month, m.read)) {
+      m.read = end;
+      if (row) m.latest = Math.max(m.latest, row.at, row.k === 'c' ? 0 : row.e ?? 0);
+      if (end - m.at[m.at.length - 1].pos >= MARK_BYTES) m.at.push({ pos: end, latest: m.latest });
     }
-    // Back to the start of a line.
-    if (lo === 0) return 0;
-    for (const { end } of linesFrom(this.file(month), lo)) return end;
-    return 0;
+    let pos = 0;
+    for (const x of m.at) { if (x.latest >= sinceMs) break; pos = x.pos; }
+    return pos;
   }
 }
 
@@ -206,15 +252,20 @@ class Tally {
 
   add(r: ActivityRow): void {
     this.rows++;
-    if (r.k === 'c') { this.commits++; this.files += r.f; this.added += r.a; this.removed += r.r; return; }
+    if (r.k === 'c') { this.commits += r.n ?? 1; this.files += r.f; this.added += r.a; this.removed += r.r; return; }
     this.sessions.add(r.s);
+    if (r.k === 'u') { this.tokens(r); return; }
     this.tools.set(r.t, (this.tools.get(r.t) ?? 0) + 1);
-    if (r.m) this.models.set(r.m, (this.models.get(r.m) ?? 0) + 1);
+    if (r.m) { const m = modelLabel(r.m); this.models.set(m, (this.models.get(m) ?? 0) + 1); }
     if (r.k === 'h') { this.messages++; this.person = true; return; }
     if (r.d === undefined) this.unknown.add(r.t); else this.person = true;
     if (r.k === 'e') return;
     this.responses++;
     if (r.d !== undefined) { this.judged++; this.directed += r.d; }
+    this.tokens(r);
+  }
+
+  private tokens(r: SessionRow): void {
     if (r.i !== undefined) this.input = (this.input ?? 0) + r.i;
     if (r.o !== undefined) this.output = (this.output ?? 0) + r.o;
   }
@@ -264,7 +315,7 @@ function tallyRows(ledger: ActivityLedger, fromMs: number, toMs: number, tallyFo
   for (const month of ledger.months()) {
     if (month < first || month > last) continue;
     const moments = carried; carried = new Map();
-    for (const { row } of ledger.read(month, ledger.positionFor(month, fromMs))) {
+    for (const { row } of ledger.read(month, ledger.positionFor(month, fromMs - ACTIVE_GAP_MS))) {
       if (!row) continue;
       if (row.at >= fromMs && row.at <= toMs) tallyFor(row.p, row.at)?.add(row);
       if (row.k === 'c') continue;

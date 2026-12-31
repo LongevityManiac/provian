@@ -203,10 +203,13 @@ describe('healGlobalHook (D) — repairs BROKEN hooks, never re-targets a workin
 describe('the observer runs the heal at start', () => {
   const src = fs.readFileSync(path.join(__dirname, 'observer', 'run-daemon.ts'), 'utf8');
   const startAt = src.indexOf('await observer.start();');
-  /** The heal call site: after the observer started, inside run-daemon. */
+  /** Both modes run the start heals once each, the full observer after it started, and the hook's is one of them. */
   const healCallAfterStart = (text: string): boolean => {
     const s = text.indexOf('await observer.start();');
-    return s !== -1 && /\bhealGlobalHook\(\)/.test(text.slice(s));
+    const heals = /\nfunction startHeals\([^]*?\n}\n/.exec(text)?.[0] ?? '';
+    const recorderOnly = /\nasync function runRecorderOnly\([^]*?\n}\n/.exec(text)?.[0] ?? '';
+    return s !== -1 && /\bhealGlobalHook\(\)/.test(heals) && text.split('  startHeals(healedFromNode);').length === 3
+      && text.indexOf('  startHeals(healedFromNode);') > s && recorderOnly.includes('  startHeals(healedFromNode);');
   };
   it('run-daemon calls healGlobalHook() after observer.start()', () => {
     expect(startAt).toBeGreaterThan(0);
@@ -216,5 +219,9 @@ describe('the observer runs the heal at start', () => {
     const mutated = src.replace(/const healed = healGlobalHook\(\);/, 'const healed = "current" as string;');
     expect(mutated).not.toBe(src);
     expect(healCallAfterStart(mutated)).toBe(false);
+    // Or when either mode stops running the start heals.
+    for (const at of [src.indexOf('  startHeals(healedFromNode);'), src.lastIndexOf('  startHeals(healedFromNode);')]) {
+      expect(healCallAfterStart(src.slice(0, at) + src.slice(at).replace('startHeals(healedFromNode);', ''))).toBe(false);
+    }
   });
 });
