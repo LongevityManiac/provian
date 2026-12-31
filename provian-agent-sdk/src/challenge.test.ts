@@ -12,6 +12,8 @@ import path from 'path';
 import { promises as fsp } from 'fs';
 import { describe, it, expect, vi } from 'vitest';
 import {
+  challengeMinimumBurnAtomic,
+  challengeRequirementsString,
   challengeSigningString,
   challengePredicatesDigest,
   signChallengeEnvelope,
@@ -600,5 +602,27 @@ describe('pinned vectors: return= challenge line', () => {
 
   it('a challenge without `return` signs the pre-existing bytes (no line added)', () => {
     expect(challengeSigningString({ ...fields, return: undefined })).not.toContain('return=');
+  });
+});
+
+// ── A named minimum burn (one vector, pinned identically in the relay, SDK, MCP and app) ─────────
+describe('pinned vector: require=minimum_burn_atomic', () => {
+  const priced = { ...REQUIRE_VECTORS.envelope, require: { minimum_burn_atomic: '25000000000000000000' }, sig: 'DL5vPAYgFgdpuq2w9rcXG8cfwh3ztGbvmnAgmU-Kafz1I-92fSj_1RwgeJzCGktOVumoBfWUSDdsU_-bE5njBA' };
+  const check = (env: unknown) => verifyChallengeEnvelope(parseChallengeEnvelope(env) as ChallengeEnvelope, { fetchRequesterKeys: async () => DOMAIN_KEYS, nowSeconds: IN_WINDOW });
+
+  it('signs and verifies the pinned bytes, and reads the price', async () => {
+    const { v: _v, sig: _s, ...fields } = priced;
+    expect(signChallengeEnvelope(fields, SEED_KEY)).toEqual(priced);
+    expect((await check(priced)).status).toBe('verified');
+    expect(challengeMinimumBurnAtomic(parseChallengeEnvelope(priced))).toBe(25n * 10n ** 18n);
+    expect(challengeRequirementsString({ minimum_burn_atomic: '5', device_binding: true })).toBe('device_binding,minimum_burn_atomic=5');
+  });
+
+  it('RED: a changed price breaks the signature; an unsigned, oversized or malformed one is no challenge at all', async () => {
+    expect(await check({ ...priced, require: { minimum_burn_atomic: '15000000000000000000' } })).toMatchObject({ status: 'invalid', reason: 'bad_signature' });
+    expect(parseChallengeEnvelope({ audience: 'gate.example.com', challenge: 'a'.repeat(64), require: priced.require })).toBeNull();
+    for (const minimum_burn_atomic of ['0', '-1', '1.5', '01', '500000000000000000001', '', 25, true, null]) {
+      expect(parseChallengeEnvelope({ ...priced, require: { minimum_burn_atomic } })).toBeNull();
+    }
   });
 });

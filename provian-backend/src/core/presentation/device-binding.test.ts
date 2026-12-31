@@ -315,12 +315,12 @@ describe('device statement at issuance', () => {
 });
 
 describe('a signed challenge that requires device binding', () => {
-  function envelope(): { env: ChallengeEnvelope; fetch: (d: string) => Promise<{ kty: string; crv?: string; x?: string; kid: string }[]> } {
+  function envelope(require: ChallengeEnvelope['require'] = { device_binding: true }): { env: ChallengeEnvelope; fetch: (d: string) => Promise<{ kty: string; crv?: string; x?: string; kid: string }[]> } {
     const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
     const x = (publicKey.export({ format: 'jwk' }) as { x: string }).x;
     const env = signChallengeEnvelope({
       audience: 'gate.example', challenge: CHAL, issuedAt: now, expiresAt: now + 600,
-      requester: { type: 'domain', id: 'gate.example', kid: 'k1' }, require: { device_binding: true },
+      requester: { type: 'domain', id: 'gate.example', kid: 'k1' }, require,
     }, privateKey);
     return { env, fetch: async () => [{ kty: 'OKP', crv: 'Ed25519', x, kid: 'k1' }] };
   }
@@ -346,6 +346,15 @@ describe('a signed challenge that requires device binding', () => {
     const { env, fetch } = envelope();
     const r = await present({ envelope: env, fetchRequesterKeys: fetch });
     expect(r.ok).toBe(true);
+  });
+
+  it('RED: a burn under the price a signed challenge names is refused and stays unspent; at the price it is issued', async () => {
+    const above = envelope({ minimum_burn_atomic: (15n * 10n ** 18n + 1n).toString() });
+    const refused = await present({ statement: 'none', envelope: above.env, fetchRequesterKeys: above.fetch });
+    expect(!refused.ok && refused.error).toMatch(/insufficient burn/);
+    expect(consumed()).toBe(false);
+    const at = envelope({ minimum_burn_atomic: FLOOR_15 });
+    expect((await present({ statement: 'none', envelope: at.env, fetchRequesterKeys: at.fetch })).ok).toBe(true);
   });
 
   it('RED: stripping the requirement breaks the requester signature', async () => {

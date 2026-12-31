@@ -108,25 +108,40 @@ export interface ChallengeEnvelope {
 }
 
 /** Requirements a signed challenge can state. `device_binding`: the presentation must carry a
- *  verified device statement, or it is refused before the burn is consumed. */
+ *  verified device statement. `minimum_burn_atomic`: the least PVT (atomic, 18 decimals) the burn
+ *  must destroy. Either one unmet is refused before the burn is consumed. */
 export interface ChallengeRequirements {
   readonly device_binding?: true;
+  readonly minimum_burn_atomic?: string;
 }
+
+/** The most a challenge may ask to burn: 500 PVT. A larger ask is malformed on every surface. */
+export const CHALLENGE_MINIMUM_BURN_MAX_ATOMIC = BigInt('500000000000000000000');
 
 /** Parse a `require` block. Null = malformed (an unknown requirement is refused, never ignored). */
 export function parseChallengeRequirements(raw: unknown): ChallengeRequirements | null {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
-  for (const k of Object.keys(r)) if (k !== 'device_binding') return null;
+  for (const k of Object.keys(r)) if (k !== 'device_binding' && k !== 'minimum_burn_atomic') return null;
   if (r.device_binding !== undefined && r.device_binding !== true) return null;
-  return r.device_binding === true ? { device_binding: true } : {};
+  const burn = r.minimum_burn_atomic;
+  if (burn !== undefined && (typeof burn !== 'string' || !/^[1-9][0-9]{0,20}$/.test(burn) || BigInt(burn) > CHALLENGE_MINIMUM_BURN_MAX_ATOMIC)) return null;
+  return { ...(r.device_binding === true ? { device_binding: true as const } : {}), ...(burn !== undefined ? { minimum_burn_atomic: burn } : {}) };
 }
 
-/** The canonical `require=` line value (sorted requirement names, comma-joined). */
+/** The canonical `require=` line value (sorted requirement names, comma-joined; an amount as `name=value`), or null when none. */
 export function challengeRequirementsString(req: ChallengeRequirements | undefined): string | null {
-  if (!req) return null;
-  const names = Object.entries(req).filter(([, v]) => v === true).map(([k]) => k).sort();
-  return names.length > 0 ? names.join(',') : null;
+  const parts = [
+    ...(req?.device_binding === true ? ['device_binding'] : []),
+    ...(req?.minimum_burn_atomic !== undefined ? [`minimum_burn_atomic=${req.minimum_burn_atomic}`] : []),
+  ];
+  return parts.length > 0 ? parts.join(',') : null;
+}
+
+/** The burn a SIGNED challenge requires at least, in atomic PVT; null when it names none. */
+export function challengeMinimumBurnAtomic(env: ChallengeEnvelope | null | undefined): bigint | null {
+  const burn = env && isSignedChallenge(env) ? env.require?.minimum_burn_atomic : undefined;
+  return burn === undefined ? null : BigInt(burn);
 }
 
 /** The longest return address a challenge may carry. */
@@ -243,6 +258,8 @@ export function parseChallengeEnvelope(raw: unknown): ChallengeEnvelope | null {
   if (obj.require !== undefined) {
     const req = parseChallengeRequirements(obj.require);
     if (req === null) return null;
+    // Only a requester that signed may set a price.
+    if (req.minimum_burn_atomic !== undefined && (obj.requester === undefined || obj.sig === undefined)) return null;
     if (challengeRequirementsString(req) !== null) env.require = req;
   }
   if (obj.return !== undefined) {

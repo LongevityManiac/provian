@@ -18,7 +18,7 @@ import {
   type FetchRequesterKeys,
   type VerifyPresentationOptions,
 } from '@provian/agent-sdk';
-import { cmdCheckChallenge, cmdRespond, cmdVerifyPresentation, type PresentationCliDeps } from './presentation-commands';
+import { challengePricePvt, cmdCheckChallenge, cmdRespond, cmdVerifyPresentation, type PresentationCliDeps } from './presentation-commands';
 import { cmdApprovalReceipt, cmdContestOutcome, cmdOutcomes, cmdRequestApproval, readGateAction } from './commons-institutions-commands';
 
 const AGENT_KEY = 'a'.repeat(64);
@@ -159,5 +159,15 @@ describe('gate-written approvals and outcomes', () => {
     expect(await cmdOutcomes({})).toEqual({ outcomes: [{ outcome_id: 'go_1' }], next_cursor: null });
     expect(await cmdContestOutcome({ outcome: 'go_1', statement: 'in scope' })).toEqual({ ok: true });
     expect(calls.map((c) => c.method)).toEqual(['GET', 'GET', 'POST']);
+  });
+});
+
+describe('the price a challenge names', () => {
+  it('reads in PVT, and is absent when the challenge names none', () => {
+    const env = challenge(false); const priced = (atomic: string) => ({ ...env, require: { minimum_burn_atomic: atomic } }) as typeof env;
+    expect(challengePricePvt(env)).toBeNull();
+    expect(challengePricePvt(priced('25000000000000000000'))).toBe('25');
+    expect(challengePricePvt(priced('22500000000000000000'))).toBe('22.5');
+    expect(challengePricePvt(priced('1'))).toBe('0.000000000000000001');
   });
 });

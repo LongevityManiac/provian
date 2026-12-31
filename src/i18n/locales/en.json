@@ -3316,6 +3316,7 @@
       "confirmBodyDisclosures": "This is a permanent {{fee}} PVT burn. It produces a reputation presentation for {{audience}} that discloses the {{count}} record(s) shown above and declines {{declined}} other request(s). It is bound to this request and this moment, and expires within minutes.",
       "prGateNotice": "A non-owner PR closes as soon as it opens; its author burns 50 PVT once from their own linked wallet against it. Another wallet cannot pay. Paste the token back at the PR gate. When the burn clears, the PR reopens and only then is the owner asked to review it. Later pushes need no additional burn. The owner then approves the current head before the App merges. Provian’s own maintainers are exempt: no burn, presentation, gate check or review; direct push and merge are allowed.",
       "prGateOwnerExemptNotice": "This is an owner PR. No burn or presentation is needed. Direct push and merge are allowed.",
+      "gatePriceNotice": "This gate asks for a burn of at least {{fee}} PVT, the amount in its signed request. Burned PVT is destroyed and nobody receives it. For a pull request, paste the token back at the PR gate: when the burn clears, the pull request reopens for its maintainers to review.",
       "deviceBindingRequired": "This gate requires a device signature. This device couldn't sign, so no PVT was burned.",
       "deviceBoundAttested": "Bound to this phone. Attested: this phone's key can't be copied off it.",
       "deviceBoundAsserted": "Bound to this phone. Asserted: this device cannot prove its key can't be copied.",
