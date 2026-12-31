@@ -92,6 +92,8 @@ export interface ValidationRequestDeps {
   readonly walletId: string;
   request(path: string, init: { method: 'GET' | 'POST'; body?: unknown }): Promise<Record<string, unknown>>;
   floorAtomic(): Promise<bigint>;
+  /** Has this machine's signer already signed the transaction under this name? */
+  wasSigned(operationId: string): Promise<boolean>;
   /** Burn and present. The same `burnOperationId` is the same burn, however often it is asked for. */
   respond(challenge: ChallengeEnvelope, burnOperationId: string): Promise<{ token: string; txHash: string; burnAmountAtomic: string }>;
   readonly send?: typeof sendTransaction;
@@ -115,15 +117,23 @@ function neverHappened(error: unknown): boolean {
   return codeOf(error) === 'BURN_NOT_PRESENTED' && cause?.httpStatus === 400 && cause.relayCode === 'tx_failed';
 }
 
-/** One step's transaction. It is signed again, under the next name, only when the last one never happened. */
-async function sendOnce<T>(name: string, send: (operationId: string) => Promise<T>): Promise<T> {
-  for (let i = 0; ; i++) {
+const STEP_NAMES = 5;
+
+/**
+ * One step's transaction. It is signed again, under the next name, only when the last one never
+ * happened. One already signed under any of the names comes first: a name that was only reserved
+ * must never be signed beside it.
+ */
+async function sendOnce<T>(name: string, wasSigned: (operationId: string) => Promise<boolean>, send: (operationId: string) => Promise<T>): Promise<T> {
+  let i = 0;
+  for (let n = 0; n < STEP_NAMES; n++) if (await wasSigned(`${name}-${n}`)) { i = n; break; }
+  for (; ; i++) {
     try { return await send(`${name}-${i}`).catch((error: unknown) => {
       // Another run may have signed this step meanwhile. Asking once more finds what it signed.
       if (codeOf(error) !== 'OPERATION_MISMATCH') throw error;
       return send(`${name}-${i}`);
     }); } catch (error) {
-      if (i >= 4 || !neverHappened(error)) throw error;
+      if (i >= STEP_NAMES - 1 || !neverHappened(error)) throw error;
     }
   }
 }
@@ -175,7 +185,7 @@ export async function runValidationRequest(deps: ValidationRequestDeps, opts: As
           `ERC-8004 ID ${agentId} belongs to your linked wallet ${owner}, so that wallet sends the registry request. Send \`call\` from it on Base, then run this again. Nothing was sent or burned.`,
           'REQUEST_FROM_ID_OWNER', { requestHash, call: { chain_id: 8453, from: owner, to: ERC8004_VALIDATION_REGISTRY, value: '0', data } });
       }
-      await sendOnce(`erc8004-request-${requestHash}`, async (operationId) => {
+      await sendOnce(`erc8004-request-${requestHash}`, deps.wasSigned, async (operationId) => {
         const sent = await (deps.send ?? sendTransaction)({ privateKeyHex: opts.privateKeyHex, address }, {
           to: ERC8004_VALIDATION_REGISTRY, data, chain: 'base', rpcUrl: opts.rpcUrl, operationId,
         });
@@ -198,7 +208,7 @@ export async function runValidationRequest(deps: ValidationRequestDeps, opts: As
     };
     let presented: Awaited<ReturnType<ValidationRequestDeps['respond']>> | undefined;
     try {
-      presented = await sendOnce(`erc8004-burn-${requestHash}-${Number(opened.attempt ?? 0)}`, (operationId) => deps.respond(challenge, operationId));
+      presented = await sendOnce(`erc8004-burn-${requestHash}-${Number(opened.attempt ?? 0)}`, deps.wasSigned, (operationId) => deps.respond(challenge, operationId));
       burn = presented;
     } catch (error) {
       const sent = error as { txHash?: string; amountAtomic?: string };

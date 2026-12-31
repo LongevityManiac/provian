@@ -27,7 +27,7 @@ vi.mock('./protocol-transaction', async (orig) => {
   };
 });
 
-import { sendTransaction, recoverEvmTransaction, resumeNamedTransaction } from './evm-signer';
+import { sendTransaction, recoverEvmTransaction, hasNamedTransaction } from './evm-signer';
 
 const PK = `0x${'42'.repeat(32)}` as `0x${string}`;
 const wallet = { privateKeyHex: PK, address: privateKeyToAccount(PK).address };
@@ -130,14 +130,16 @@ it('resumed/recovered Base transaction signed earlier is still re-checked before
   expect(f.sent).toHaveLength(1);
 });
 
-it('a named step returns the bytes already signed for it, and null when none were', async () => {
+it('a name counts as signed only once its bytes exist', async () => {
   const nonceJournalStore = memoryStore();
   const opts = { transport: fakeTransport(), nonceJournalStore, allowUnlistedTarget: true };
-  expect(await resumeNamedTransaction(wallet, 'base', 'step-0', opts)).toBeNull();
+  const send = () => sendTransaction(wallet, { ...opts, ...FEES, gas: 50_000n, to: target, data: call, chain: 'base', operationId: 'step-0' } as never);
+  const signed = () => hasNamedTransaction(wallet.address, 'base', 'step-0', { nonceJournalStore });
+  expect(await signed()).toBe(false);
   // Named, and stopped before anything was signed.
   f.failNextPointerCheck = true;
-  await expect(sendTransaction(wallet, { ...opts, ...FEES, gas: 50_000n, to: target, data: call, chain: 'base', operationId: 'step-0' } as never)).rejects.toThrow('protocol_contract_retired');
-  expect(await resumeNamedTransaction(wallet, 'base', 'step-0', opts)).toBeNull();
-  const sent = await sendTransaction(wallet, { ...opts, ...FEES, gas: 50_000n, to: target, data: call, chain: 'base', operationId: 'step-0' } as never);
-  expect(await resumeNamedTransaction(wallet, 'base', 'step-0', opts)).toMatchObject({ hash: sent.hash, data: expect.stringContaining(call) });
+  await expect(send()).rejects.toThrow('protocol_contract_retired');
+  expect(await signed()).toBe(false);
+  await send();
+  expect(await signed()).toBe(true);
 });

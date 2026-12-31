@@ -1,9 +1,9 @@
 import { Transaction, Wallet, Interface } from 'ethers';
 import { describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, readdirSync, statSync } from 'fs';
+import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { baseCallSigner } from './chain-sender';
+import { baseCallSigner, resendNamedCall } from './chain-sender';
 import { burnCallData, VALIDATION_REGISTRY } from './core/erc8004-validation';
 
 const KEY = `0x${'1'.repeat(64)}`;
@@ -12,7 +12,7 @@ const BURN = { to: KERNEL, data: burnCallData(15n * 10n ** 18n) };
 
 function rig(over: Record<string, unknown> = {}, directory = mkdtempSync(join(tmpdir(), 'erc8004-'))) {
   const sent: string[] = [];
-  const answers: Record<string, unknown> = { eth_getTransactionCount: '0x7', eth_maxPriorityFeePerGas: '0x64', eth_getBlockByNumber: { baseFeePerGas: '0x3e8' }, eth_estimateGas: '0xc350', eth_getTransactionReceipt: { status: '0x1' }, eth_getTransactionByHash: null, ...over };
+  const answers: Record<string, unknown> = { eth_blockNumber: '0x64', eth_getTransactionCount: '0x7', eth_maxPriorityFeePerGas: '0x64', eth_getBlockByNumber: { baseFeePerGas: '0x3e8' }, eth_estimateGas: '0xc350', eth_getTransactionReceipt: { status: '0x1' }, eth_getTransactionByHash: null, ...over };
   const rpc = { request: vi.fn(async (method: string, params: readonly unknown[]) => {
     if (method === 'eth_sendRawTransaction') sent.push(String(params[0]));
     const a = answers[method];
@@ -88,16 +88,46 @@ describe('a named call is signed once', () => {
     expect(again).toMatchObject({ resumed: true, hash: held.hash });
   });
 
-  it('is replaced only when it can never take effect: reverted, or its nonce spent by something else', async () => {
+  it('is replaced only when it can never take effect: reverted, or its nonce spent by something else, twelve blocks deep', async () => {
     const start = async () => { const r = rig(unmined); const held = await r.sign(NAMED); await held.broadcast(); return { directory: r.directory, hash: held.hash }; };
-    for (const dead of [{ eth_getTransactionReceipt: { status: '0x0' } }, { ...unmined, eth_getTransactionCount: '0x8' }]) {
+    const settled = '0x58'; // the head, 0x64, less twelve
+    const count = (deep: string) => (p: readonly unknown[]) => (p[1] === settled ? deep : '0x8');
+    for (const dead of [{ eth_getTransactionReceipt: { status: '0x0', blockNumber: settled } }, { ...unmined, eth_getTransactionCount: count('0x8') }]) {
       expect((await rig(dead, (await start()).directory).sign(NAMED)).resumed).toBe(false);
     }
-    // RED: mined, still waiting, or unreadable all keep the one burn.
-    for (const alive of [{ eth_getTransactionCount: '0x8' }, unmined, { eth_getTransactionReceipt: new Error('down'), eth_getTransactionCount: '0x8' }]) {
+    // RED: mined, still waiting, unreadable, or too recent to tell (a node whose receipts lag its nonces) all keep the one burn.
+    for (const alive of [
+      { eth_getTransactionReceipt: { status: '0x1', blockNumber: settled }, eth_getTransactionCount: count('0x8') }, unmined,
+      { eth_getTransactionReceipt: new Error('down'), eth_getTransactionCount: count('0x8') },
+      { ...unmined, eth_getTransactionCount: count('0x7') }, { eth_getTransactionReceipt: { status: '0x0', blockNumber: '0x59' } },
+    ]) {
       const s = await start();
       expect(await rig(alive, s.directory).sign(NAMED)).toMatchObject({ resumed: true, hash: s.hash });
     }
+  });
+
+  it('a call Base never took can be sent again by its hash alone, and nothing else can', async () => {
+    const first = rig({ ...unmined, eth_sendRawTransaction: new Error('rate limited'), eth_getTransactionByHash: new Error('down') });
+    const held = await first.sign(NAMED);
+    await held.broadcast();
+    const later = rig();
+    const again = (name: string, hash: string) => resendNamedCall(name, hash, { rpcs: [later.rpc], directory: first.directory });
+    await again('burn-other-0', held.hash);
+    await again(NAMED.name, `0x${'1'.repeat(64)}`);
+    expect(later.sent).toEqual([]);
+    await again(NAMED.name, held.hash);
+    expect(later.sent).toEqual([first.sent[0]]);
+  });
+
+  it('a step that could not be written is not sent, and leaves nothing behind to trip on', async () => {
+    const r = rig(unmined, join(mkdtempSync(join(tmpdir(), 'erc8004-')), 'sub'));
+    const held = await r.sign(NAMED);
+    writeFileSync(r.directory, 'a file where the directory should be');
+    await expect(held.broadcast()).rejects.toThrow();
+    expect(r.sent).toEqual([]);
+    rmSync(r.directory);
+    await (await r.sign(NAMED)).broadcast();
+    expect(readdirSync(r.directory)).toEqual(['burn-0xabc-0.tx']); // and no drafts
   });
 
   it('RED: two processes at the same step send one; a file from another wallet or step is refused', async () => {

@@ -18,7 +18,7 @@ import { createProvenAddressProofEvidence, PROVEN_ADDRESSES_COLLECTION } from '.
 import { VALIDATION_ANSWER_TYP, type SignedValidationAnswer } from './answer';
 import { ERC8004_VALIDATION_REGISTRY, VALIDATION_INTERFACE, type OnchainValidation, type ValidationAnswerCall, type ValidationRegistry } from './registry';
 import {
-  acceptValidationPresentation, advanceValidation, challengeValidation, markAnswerRead, ERC8004_VALIDATIONS_COLLECTION, openValidation,
+  acceptValidationPresentation, advanceValidation, challengeValidation, ERC8004_VALIDATIONS_COLLECTION, openValidation,
   publicValidationStatus, readValidation, sweepValidations, takeIssuedPresentation, type ValidationDeps, type ValidationRow,
 } from './validations';
 
@@ -273,27 +273,27 @@ describe('nothing is burned for an answer that cannot come (RED controls)', () =
 });
 
 describe('the presentation (RED controls)', () => {
-  it('a retry just after the answer gets that answer, not a second burn; later the same question is new', async () => {
+  it('asking again returns the posted answer for a day, and sooner is a new question only when the record has changed', async () => {
     const w = setup();
     const { hash, challenge } = await asked(w);
     const { token, burnTx } = await present(w, w.atlas, challenge);
     await acceptValidationPresentation(w.deps, w.atlas.wallet, hash, token);
     await advanceValidation(w.deps, hash);
     const row = await advanceValidation(w.deps, hash) as ValidationRow;
-    const again = (minutes: number, burn?: string) => openValidation({ ...w.deps, now: () => row.answered_at! * 1000 + minutes * 60_000 }, w.atlas.wallet, { erc8004_agent_id: AGENT_ID, question: QUESTION, ...(burn ? { burn_tx_hash: burn } : {}) });
-    // Never read: a run cut short is still owed this answer hours later.
+    const again = (minutes: number, over: { burn?: string; witnessed?: number } = {}) => openValidation({
+      ...w.deps, now: () => row.answered_at! * 1000 + minutes * 60_000,
+      vocabulary: async () => ({ ...w.facts, ...(over.witnessed === undefined ? {} : { 'work.witnessed': over.witnessed }) }),
+    }, w.atlas.wallet, { erc8004_agent_id: AGENT_ID, question: QUESTION, ...(over.burn ? { burn_tx_hash: over.burn } : {}) });
     expect(await again(23 * 60)).toMatchObject({ request_hash: hash, status: 'answered', call: null });
-    await markAnswerRead({ ...w.deps, now: () => row.answered_at! * 1000 }, row);
-    await markAnswerRead(w.deps, (await readValidation(w.deps.db, hash))!);
-    expect(await again(14)).toMatchObject({ request_hash: hash, status: 'answered', call: null });
-    const later = await again(16);
-    expect(later.status).toBe('open');
-    expect(later.request_hash).not.toBe(hash);
+    expect(await again(14, { witnessed: 1 })).toMatchObject({ request_hash: hash, status: 'answered' });
     // A burn already spent always leads to the answer it bought, never to a new request.
-    expect(await again(90 * 24 * 60, burnTx)).toMatchObject({ request_hash: hash, status: 'answered', call: null });
+    expect(await again(90 * 24 * 60, { burn: burnTx, witnessed: 1 })).toMatchObject({ request_hash: hash, status: 'answered', call: null });
+    const changed = await again(16, { witnessed: 1 });
+    expect(changed).toMatchObject({ status: 'open', current_answer: false });
+    expect(changed.request_hash).not.toBe(hash);
   });
 
-  it('an answer never read becomes a past one after a day', async () => {
+  it('after a day the same question is a new one', async () => {
     const w = setup();
     const { hash, challenge } = await asked(w);
     await acceptValidationPresentation(w.deps, w.atlas.wallet, hash, (await present(w, w.atlas, challenge)).token);

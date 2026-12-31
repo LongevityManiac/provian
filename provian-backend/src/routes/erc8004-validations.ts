@@ -17,7 +17,7 @@ import { Router, type Request, type Response } from 'express';
 import type { Firestore } from 'firebase-admin/firestore';
 import { BurnConsumptionError } from '../core/commons/burn-consumption';
 import {
-  acceptValidationPresentation, advanceValidation, challengeValidation, isRequestHash, markAnswerRead, openValidation,
+  acceptValidationPresentation, advanceValidation, challengeValidation, isRequestHash, openValidation,
   publicValidationStatus, readValidation, ValidationError, VALIDATION_PAGE_BASE, VALIDATION_TAG,
   type ValidationDeps, type ValidationRow,
 } from '../core/erc8004/validations';
@@ -68,10 +68,7 @@ export function createAgentValidationsRouter(deps: ValidationRouterDeps): Router
     if (!row || row.wallet_id !== wallet.id) { res.status(404).json({ error: 'validation_not_found' }); return; }
     let current: ValidationRow | null = row;
     // The presentation is already safe. A step that cannot finish now is finished by a later one.
-    try {
-      current = await advanceValidation(deps, row.request_hash);
-      if (current) await markAnswerRead(deps, current);
-    }
+    try { current = await advanceValidation(deps, row.request_hash); }
     catch (error) { console.error(`[ERC8004] answer ${row.request_hash} did not advance:`, error instanceof Error ? error.message : 'unknown'); }
     res.json(publicValidationStatus(current ?? row));
   }));

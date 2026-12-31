@@ -193,6 +193,8 @@ export interface ToolContext {
     /** Waits for the transaction to be mined. */
     mined(): Promise<'success' | 'reverted'>;
   }>;
+  /** LOCAL stdio only: send a named call's saved bytes again when they are this transaction. Signs nothing. */
+  resendBaseCall?: (name: string, hash: string) => Promise<void>;
   /** Tests only: waits between reads (default: real time). */
   sleep?: (ms: number) => Promise<void>;
   /** Tests only: one eth_call on Base (default: the two built-in RPCs). Null when the contract reverts. */

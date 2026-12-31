@@ -17,7 +17,7 @@ import { decryptLocalThreadMessage } from './core/thread-reader';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { buildProvianMcpServer } from './core/server';
 import type { ToolContext } from './core/types';
-import { baseCallSigner } from './chain-sender';
+import { baseCallSigner, resendNamedCall } from './chain-sender';
 import { genesisOfferLines } from './core/genesis-offer';
 import {
   AGENT_CREDS_PATH,
@@ -126,6 +126,7 @@ export function buildLocalContext(env: NodeJS.ProcessEnv = process.env): ToolCon
     ensureDeviceStatementKey: (walletId) => ensureLocalDeviceStatementKey(walletId, {
       env, relayUrl: (env.PROVIAN_RELAY_URL || DEFAULT_RELAY_URL).replace(/\/$/, ''),
     }),
+    resendBaseCall: (name, hash) => resendNamedCall(name, hash),
     signBaseCall: baseCallSigner((use) => {
       const passphrase = env.PROVIAN_KEYSTORE_PASSPHRASE;
       const completed = passphrase ? loadCompletedAgentWalletIdentity(passphrase) : null;

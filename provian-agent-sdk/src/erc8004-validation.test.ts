@@ -27,7 +27,7 @@ const down = (status: number | null) => new ProvianNetworkError('down', status a
 /** A relay that behaves like the real one, with each step overridable. */
 function world(over: {
   json?: string; hash?: string; owner?: string; status?: string; callNeeded?: boolean;
-  attempt?: number; taken?: boolean; challenge?: Record<string, unknown>; states?: unknown[]; fail?: Record<string, unknown[]>; receipt?: 'success' | 'reverted';
+  signed?: (id: string) => boolean; attempt?: number; taken?: boolean; challenge?: Record<string, unknown>; states?: unknown[]; fail?: Record<string, unknown[]>; receipt?: 'success' | 'reverted';
 } = {}) {
   const json = over.json ?? documentFor();
   const hash = over.hash ?? keccak(json);
@@ -49,7 +49,7 @@ function world(over: {
   const send = vi.fn(async () => { log.push('send'); return { hash: REQUEST_TX }; });
   const respond = vi.fn(async (_challenge: unknown, _operationId: string) => { log.push('burn'); return { token: 'tok', txHash: BURN_TX, burnAmountAtomic: FLOOR.toString() }; });
   const deps: ValidationRequestDeps = {
-    walletId: 'wallet_aw_me', request: request as never, floorAtomic: async () => FLOOR, respond,
+    walletId: 'wallet_aw_me', request: request as never, floorAtomic: async () => FLOOR, respond, wasSigned: async (id) => over.signed?.(id) ?? false,
     send: send as never, waitForReceipt: (async () => over.receipt ?? 'success') as never, sleep: async () => undefined,
   };
   const run = (opts: Partial<AskValidatorOptions> = {}) => runValidationRequest(deps, { agentId: 1234720, question: QUESTION, privateKeyHex: KEY, rpcUrl: 'http://rpc', ...opts });
@@ -181,6 +181,12 @@ describe('after the burn', () => {
     w.respond.mockRejectedValueOnce(new ChainNonceError('OPERATION_MISMATCH', 'x'));
     await w.run();
     expect(ids(w).map((id) => id.slice(-3))).toEqual(['0-0', '0-0']);
+  });
+
+  it('a burn signed under a later name is used before one that was only reserved', async () => {
+    const w = world({ signed: (id) => id.endsWith('-0-1') });
+    await w.run();
+    expect(ids(w).map((id) => id.slice(-3))).toEqual(['0-1']);
   });
 
   it('a reverted registry request is sent again under a new name', async () => {

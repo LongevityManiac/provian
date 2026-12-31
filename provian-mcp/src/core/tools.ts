@@ -2613,9 +2613,12 @@ const askValidator: ProvianToolDef = {
             });
           }
           let prepared: Record<string, unknown> = {};
+          const burnName = `burn-${requestHash}-${String(opened.attempt ?? 0)}`;
+          // A burn named by its hash may be one this server signed that Base never took.
+          if (burn) await ctx.resendBaseCall?.(burnName, burn.burn_tx).catch(() => undefined);
           if (!burn) {
             // One burn per attempt, whatever happened to earlier calls: the signer returns the one it signed.
-            const sending = await local({ ...burnCall, name: `burn-${requestHash}-${String(opened.attempt ?? 0)}` });
+            const sending = await local({ ...burnCall, name: burnName });
             burn = { burn_tx: sending.hash, burn_amount_atomic: burnAmountOf(sending.data) };
             presentArgs.burn_amount_atomic = burn.burn_amount_atomic;
             if (!sending.resumed) {
@@ -2630,7 +2633,7 @@ const askValidator: ProvianToolDef = {
           const outcome = recordOf(JSON.parse(issued.content[0].text));
           if (!issued.isError) presented = String(outcome?.token ?? '');
           else if (recordOf(recordOf(outcome?.details)?.relay)?.reason === 'tx_failed') {
-            return errorResult(`the burn ${burn.burn_tx} reverted on Base, so nothing was burned; call ask_validator again`, { request_hash: requestHash });
+            return errorResult(`the burn ${burn.burn_tx} reverted on Base, so nothing was burned; call ask_validator again in a minute`, { request_hash: requestHash });
           } else if (!await alreadyTaken()) {
             return errorResult('The burn was sent but not presented. Do not burn again: call ask_validator again with this burn_tx_hash and burn_amount_atomic.', { ...burn, burn_tx_hash: burn.burn_tx, cause: issued.content[0].text });
           }

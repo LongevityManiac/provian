@@ -64,11 +64,12 @@ function world(over: { nonce?: number; attempt?: number; taken?: boolean; docume
     const tx = saved ?? { hash: `0x${(n += 1).toString(16).padStart(64, '0')}`, data: call.data };
     return { ...tx, resumed: saved !== undefined, broadcast: async () => { if (call.name) SIGNED.set(call.name, tx); log.push(`${saved ? 'resend' : 'send'} ${name}`); }, mined: async () => 'success' as const };
   });
+  const resendBaseCall = vi.fn(async (name: string, hash: string) => { if (SIGNED.get(name)?.hash === hash) log.push('resend burn'); });
   const burnTx = () => (bodies.present?.burn as { tx_hash: string }).tx_hash;
   const ctx: ToolContext = {
     baseUrl: 'https://relay.test', fetchImpl, auth: { apiKey: 'pvn_live_' + 'a'.repeat(32), apiSecret: 'pvns_' + 'b'.repeat(64) }, mode: 'local', fetchRequesterKeys: async () => KEYS,
     withLocalSovereignIdentity: ((fn: (id: unknown) => unknown) => fn({ address: ME, walletId: 'wallet_aw_me', pubkey: 'ab'.repeat(64), signEip191: () => '', signPop: () => 'deadbeef' })) as ToolContext['withLocalSovereignIdentity'],
-    hasDeviceStatementSource: () => false, signBaseCall, sleep: async () => undefined, ...over.ctx,
+    hasDeviceStatementSource: () => false, signBaseCall, resendBaseCall, sleep: async () => undefined, ...over.ctx,
   };
   return { ctx, log, bodies, signBaseCall, hash, burnTx, ask: (extra: Record<string, unknown> = {}) => callProvianTool('ask_validator', { ...ARGS, ...extra }, ctx) };
 }
@@ -131,6 +132,7 @@ describe('ask_validator, local', () => {
       const again = world({ nonce: -1, sent: true });
       expect(parse(await again.ask({ confirm: true, ...extra }))).toMatchObject({ status: 'answered', burn_tx: first.burnTx(), burn_amount_atomic: FLOOR });
       expect(again.log).not.toContain('send burn');
+      expect(again.log).toContain('resend burn'); // in case Base never took it
       expect(again.bodies.present).toMatchObject({ burn: { tx_hash: first.burnTx(), amount_atomic: FLOOR } });
     }
   });

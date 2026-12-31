@@ -43,10 +43,10 @@ export const VALIDATION_API_BASE = 'https://api.provian.ai/v1/validations';
 export const VALIDATION_PAGE_BASE = 'https://provian.ai/validations/';
 const CHALLENGE_TTL_SECONDS = 900;
 const POST_RETRY_MS = 120_000;
-/** Asking the same thing again gets the same answer for this long after the agent first read it, */
+/** Asking the same thing again gets the posted answer for this long, so a run that was cut short finds what it paid for, */
+const SAME_ANSWER_WINDOW_MS = 24 * 3_600_000;
+/** but once this long has passed, only while the record still answers the same. */
 const ANSWER_RETRY_WINDOW_MS = 15 * 60_000;
-/** or for this long if it never has: a run that was cut short comes back for an answer it paid for. */
-const UNREAD_ANSWER_WINDOW_MS = 24 * 3_600_000;
 const HASH_RE = /^0x[0-9a-f]{64}$/;
 const MAX_UINT256 = (1n << 256n) - 1n;
 
@@ -83,8 +83,6 @@ export interface ValidationRow {
   readonly posting_until?: number;
   readonly response_tx?: string | null;
   readonly answered_at?: number;
-  /** When the agent that asked first read the answer (ms). */
-  readonly read_at?: number;
   readonly refusal?: string;
   /** How many burns for this request failed on Base. The next one is a new burn, not a retry of those. */
   readonly failed_burns?: number;
@@ -204,8 +202,9 @@ export async function openValidation(deps: ValidationDeps, wallet: AgentPrincipa
     if (isRequestHash(current)) {
       const existing = (await tx.get(rowRef(deps.db, current))).data() as ValidationRow | undefined;
       // An open request written for an earlier validator address can no longer be answered.
-      if (existing?.status === 'answered' && createdAt < (existing.read_at !== undefined
-        ? existing.read_at + ANSWER_RETRY_WINDOW_MS : (existing.answered_at ?? 0) * 1000 + UNREAD_ANSWER_WINDOW_MS)) return existing;
+      const age = createdAt - (existing?.answered_at ?? 0) * 1000;
+      const changed = answer !== null && answer !== (existing?.response === 100);
+      if (existing?.status === 'answered' && age < (changed ? ANSWER_RETRY_WINDOW_MS : SAME_ANSWER_WINDOW_MS)) return existing;
       if (existing && (existing.status === 'presented' || (existing.status === 'open' && requestValidator(existing) === validator))) return existing;
     }
     const created: ValidationRow = {
@@ -338,11 +337,6 @@ async function requestOfBurn(deps: ValidationDeps, wallet: AgentPrincipalSource,
   // The relay's own copy, judged at the moment it was issued: only the reply was late.
   await takePresentation(deps, wallet, row, presentation, presentation.payload.iat);
   return mine(row.request_hash);
-}
-
-/** The agent has now read its answer, so asking the same thing later is a new question. */
-export async function markAnswerRead(deps: ValidationDeps, row: ValidationRow): Promise<void> {
-  if (row.status === 'answered' && row.read_at === undefined) await rowRef(deps.db, row.request_hash).update({ read_at: nowMs(deps) });
 }
 
 async function takePresentation(deps: ValidationDeps, wallet: AgentPrincipalSource, row: ValidationRow, presentation: Presentation, atSeconds: number): Promise<void> {

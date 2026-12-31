@@ -6,7 +6,7 @@
  * after a lost reply or a restart, sends those bytes again instead of signing another. Only a
  * transaction Base ran and reverted, or whose nonce another transaction took, is ever replaced.
  */
-import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from 'fs';
+import { closeSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
 import { Transaction, Wallet } from 'ethers';
@@ -17,6 +17,8 @@ import type { ToolContext } from './core/types';
 
 const BASE_CHAIN_ID = 8453;
 const RECEIPT_POLLS = 45;
+/** Blocks behind the head before a dead transaction counts as dead. */
+const SETTLED_BLOCKS = 12n;
 
 export interface ChainSenderDeps {
   readonly rpcs?: readonly PointerRpc[];
@@ -39,7 +41,7 @@ export function baseCallSigner(withKey: <T>(use: (privateKey: string) => T) => T
     if (!allowed) throw new Error('this server signs only an ERC-8004 validation request or a PVT burn');
 
     const from = withKey((key) => new Wallet(key).address);
-    const directory = deps.directory ?? join(homedir(), '.provian', 'erc8004');
+    const directory = deps.directory ?? callDirectory();
     const file = name === undefined ? null : join(directory, `${name}.tx`);
     const handle = (tx: Transaction, resumed: boolean) => callHandle(tx, resumed, rpcs, sleep, () => {
       if (file && !resumed) keep(directory, file, tx.serialized);
@@ -73,6 +75,8 @@ export function baseCallSigner(withKey: <T>(use: (privateKey: string) => T) => T
   };
 }
 
+const callDirectory = (): string => join(homedir(), '.provian', 'erc8004');
+
 function readSaved(file: string): Transaction | null {
   let raw: string;
   try { raw = readFileSync(file, 'utf8'); } catch (error) {
@@ -82,26 +86,39 @@ function readSaved(file: string): Transaction | null {
   return Transaction.from(raw);
 }
 
-/** On disk, or not sent. A second process at the same step finds the file and stops. */
+/** On disk whole, or not sent. A second process at the same step finds the file and stops. */
 function keep(directory: string, file: string, raw: string): void {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  let fd: number;
-  try { fd = openSync(file, 'wx', 0o600); } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new Error('another call just sent this step; call again for its answer. This call sent nothing.');
-    throw error;
-  }
-  try { writeSync(fd, raw); fsyncSync(fd); } finally { closeSync(fd); }
+  const draft = `${file}.${process.pid}.${Date.now()}`;
+  try {
+    const fd = openSync(draft, 'wx', 0o600);
+    try { writeSync(fd, raw); fsyncSync(fd); } finally { closeSync(fd); }
+    try { linkSync(draft, file); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new Error('another call just sent this step; call again for its answer. This call sent nothing.');
+      throw error;
+    }
+  } finally { rmSync(draft, { force: true }); }
 }
 
-/** True only when every provider agrees: Base ran it and it reverted, or its nonce is spent and Base never saw it. */
+/**
+ * True only when every provider agrees, twelve blocks deep: Base ran it and it reverted, or its nonce
+ * was already spent by then and there is still no receipt for it. A fresh head proves neither.
+ */
 async function neverHappened(tx: Transaction, rpcs: readonly PointerRpc[]): Promise<boolean> {
   const verdicts = await Promise.all(rpcs.map(async (r) => {
-    // The nonce is read first: spent, and still no receipt afterwards, means something else spent it.
-    const spent = BigInt(String(await r.request('eth_getTransactionCount', [tx.from, 'latest']))) > BigInt(tx.nonce);
-    const receipt = await r.request('eth_getTransactionReceipt', [tx.hash]) as { status?: string } | null;
-    return receipt ? receipt.status !== '0x1' : spent;
+    const settled = BigInt(String(await r.request('eth_blockNumber', []))) - SETTLED_BLOCKS;
+    const spent = BigInt(String(await r.request('eth_getTransactionCount', [tx.from, `0x${settled.toString(16)}`]))) > BigInt(tx.nonce);
+    const receipt = await r.request('eth_getTransactionReceipt', [tx.hash]) as { status?: string; blockNumber?: string } | null;
+    return receipt ? receipt.status !== '0x1' && BigInt(String(receipt.blockNumber)) <= settled : spent;
   })).catch(() => [false]);
   return verdicts.every(Boolean);
+}
+
+/** Send the named call's saved bytes again, if this is the transaction they hold. Needs no key. */
+export async function resendNamedCall(name: string, hash: string, deps: ChainSenderDeps = {}): Promise<void> {
+  const saved = readSaved(join(deps.directory ?? callDirectory(), `${name}.tx`));
+  if (saved?.hash?.toLowerCase() !== hash.toLowerCase()) return;
+  await Promise.allSettled((deps.rpcs ?? protocolChainNetwork().rpcs).map((r) => r.request('eth_sendRawTransaction', [saved.serialized])));
 }
 
 function callHandle(tx: Transaction, resumed: boolean, rpcs: readonly PointerRpc[], sleep: (ms: number) => Promise<void>, beforeSend: () => void) {
