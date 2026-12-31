@@ -156,6 +156,7 @@ import { createPledgesRouter } from './routes/pledges';
 import { createPEVerifyRouter } from './routes/pe-verify';
 import { createPresentRouter } from './routes/present';
 import { createAgentHaltsRouter } from './routes/agent-halts';
+import { isHalted } from './core/agent-wallet/owner-halt';
 import { createAgentHostPublishRouter, createAgentHostsRouter } from './routes/agent-hosts';
 import { isOpenApiPath } from './routes/middleware/open-api-cors';
 import { buildPeSchema } from './core/schema/pe-schema';
@@ -2207,7 +2208,7 @@ app.get('/v1/relay/agent/sessions', authenticate, async (req: Request, res: Resp
       // These enrichments are independent. Running them serially made Atlas's
       // one-agent response take 7–23 seconds in production; the five-second hub
       // poll then stacked overlapping requests until some failed at the edge.
-      const [pe_count, capture, external_address_linked] = await Promise.all([
+      const [pe_count, capture, external_address_linked, owner_halted] = await Promise.all([
         (async (): Promise<number> => {
           if (!w.agent_id) return 0;
           try { return await countVisibleAgentPEs(db, w.agent_id); }
@@ -2232,11 +2233,14 @@ app.get('/v1/relay/agent/sessions', authenticate, async (req: Request, res: Resp
           try { return await hasProvenExternalAddress(db, w.agent_id); }
           catch { return false; }
         })(),
+        // Null when it can't be read, so the app never shows "running" for an agent that may be stopped.
+        isHalted(db, doc.id).catch(() => null),
       ]);
       return {
         ...identity,
         pe_count,
         external_address_linked,
+        owner_halted,
         // capture-health of the earning device — the card's truthful
         // "is it receiving now / last real activity" source.
         ...capture,

@@ -57,6 +57,7 @@ import BackButton, { BACK_BUTTON_SIZE } from '../../components/BackButton';
 import RenameAgentSheet from '../../components/RenameAgentSheet';
 import AgentCaptureHealthHint from './AgentCaptureHealthHint';
 import AgentReplyPolicyCard from './AgentReplyPolicyCard';
+import OwnerHaltCard from './OwnerHaltCard';
 
 // Icons
 const ICONS = {
@@ -759,6 +760,11 @@ export default function AgentDetailScreen({ navigation, route }: AgentDetailScre
                             {t('agentDetail.beneficiaryProjectionNote', { share: beneficiary.human_share_bps / 100 })}
                         </Text>
                     </View>
+                )}
+
+                {/* Stop it at gates, or let it back in. Shown only when the relay says which of the two it is. */}
+                {typeof agent.linked?.owner_halted === 'boolean' && (
+                    <OwnerHaltCard walletId={agent.linked.wallet_id} agentName={agent.displayName} halted={agent.linked.owner_halted} />
                 )}
 
                 {/* The beneficiary link is yours: end it alone. */}
