@@ -23,6 +23,8 @@ CONNECTION_TOKEN="${PROVIAN_CONNECTION_TOKEN:-}"
 AGENT_DEVICE_TOKEN="${PROVIAN_AGENT_DEVICE_TOKEN:-}"
 SETUP_TOKEN="${PROVIAN_SETUP_TOKEN:-}"
 RESTORE_WALLET_ID="${PROVIAN_RESTORE_WALLET_ID:-}"
+RECORDER_APP="${PROVIAN_RECORDER_APP:-}"
+RECORDER_CODE="${PROVIAN_RECORDER_CODE:-}"
 DEVICE_NAME="${PROVIAN_DEVICE_NAME:-}"
 
 MODE=''
@@ -31,10 +33,12 @@ if [ -n "$CONNECTION_TOKEN" ]; then MODE=agent; MODES=$((MODES + 1)); fi
 if [ -n "$AGENT_DEVICE_TOKEN" ]; then MODE=agent-device; MODES=$((MODES + 1)); fi
 if [ -n "$SETUP_TOKEN" ]; then MODE=device; MODES=$((MODES + 1)); fi
 if [ -n "$RESTORE_WALLET_ID" ]; then MODE=restore; MODES=$((MODES + 1)); fi
+if [ -n "$RECORDER_APP" ]; then MODE=recorder; MODES=$((MODES + 1)); fi
 if [ "$MODES" -ne 1 ]; then
   say 'Provian installer: set exactly one of PROVIAN_CONNECTION_TOKEN (connect an agent),'
   say 'PROVIAN_AGENT_DEVICE_TOKEN (a device for your agent), PROVIAN_SETUP_TOKEN (this computer)'
-  say 'or PROVIAN_RESTORE_WALLET_ID (restore an agent wallet). The Provian app shows the full line, e.g.'
+  say 'PROVIAN_RESTORE_WALLET_ID (restore an agent wallet), or PROVIAN_RECORDER_APP with PROVIAN_RECORDER_CODE'
+  say '(connect the recorder to an app). The Provian app, or the app you connect, shows the full line, e.g.'
   say '  curl -fsSL https://provian.ai/install.sh | PROVIAN_CONNECTION_TOKEN=PROV-XXXX-XXXX sh'
   exit 1
 fi
@@ -60,6 +64,14 @@ case "$MODE" in
   restore)
     case "$RESTORE_WALLET_ID" in
       *[!A-Za-z0-9_-]*) say 'That wallet id is not valid. Copy the restore command again from the Provian app.'; exit 1 ;;
+    esac
+    ;;
+  recorder)
+    case "$RECORDER_APP" in
+      *[!A-Za-z0-9.-]*|.*|-*) say 'That app address is not valid. Copy the whole line again from the app.'; exit 1 ;;
+    esac
+    case "$RECORDER_CODE" in
+      ''|*[!A-Za-z0-9-]*) say 'That connection code is not valid. Copy the whole line again from the app.'; exit 1 ;;
     esac
     ;;
 esac
@@ -118,6 +130,7 @@ case "$MODE" in
   agent-device) say 'Setting up this computer for your agent.' ;;
   device) say 'Setting up this computer with Provian.' ;;
   restore) say 'Restoring your agent wallet on this computer.' ;;
+  recorder) say "Setting up the recorder on this computer for $RECORDER_APP." ;;
 esac
 # Provian's rule: on a platform that approves network requests one at a time,
 # the human grants a STANDING allow once; nothing here works around it.
@@ -526,5 +539,11 @@ case "$MODE" in
     PROVIAN_RELAY_URL="$RELAY_URL" \
     PROVIAN_BUNDLE_PATH="$BUNDLE" \
     exec node "$BUNDLE" restore-wallet </dev/tty
+    ;;
+  recorder)
+    PROVIAN_RECORDER_CODE="$RECORDER_CODE" \
+    PROVIAN_RELAY_URL="$RELAY_URL" \
+    PROVIAN_BUNDLE_PATH="$BUNDLE" \
+    exec node "$BUNDLE" recorder connect "$RECORDER_APP"
     ;;
 esac

@@ -34,6 +34,8 @@ $ConnectionToken = [string]$env:PROVIAN_CONNECTION_TOKEN
 $AgentDeviceToken = [string]$env:PROVIAN_AGENT_DEVICE_TOKEN
 $SetupToken = [string]$env:PROVIAN_SETUP_TOKEN
 $RestoreWalletId = [string]$env:PROVIAN_RESTORE_WALLET_ID
+$RecorderApp = [string]$env:PROVIAN_RECORDER_APP
+$RecorderCode = [string]$env:PROVIAN_RECORDER_CODE
 $DeviceName = [string]$env:PROVIAN_DEVICE_NAME
 
 $modes = @()
@@ -41,10 +43,12 @@ if ($ConnectionToken) { $modes += 'agent' }
 if ($AgentDeviceToken) { $modes += 'agent-device' }
 if ($SetupToken) { $modes += 'device' }
 if ($RestoreWalletId) { $modes += 'restore' }
+if ($RecorderApp) { $modes += 'recorder' }
 if ($modes.Count -ne 1) {
   Say 'Provian installer: set exactly one of PROVIAN_CONNECTION_TOKEN (connect an agent),'
   Say 'PROVIAN_AGENT_DEVICE_TOKEN (a device for your agent), PROVIAN_SETUP_TOKEN (this computer)'
-  Say 'or PROVIAN_RESTORE_WALLET_ID (restore an agent wallet). The Provian app shows the full line, e.g.'
+  Say 'PROVIAN_RESTORE_WALLET_ID (restore an agent wallet), or PROVIAN_RECORDER_APP with PROVIAN_RECORDER_CODE'
+  Say '(connect the recorder to an app). The Provian app, or the app you connect, shows the full line, e.g.'
   Say '  $env:PROVIAN_CONNECTION_TOKEN=''PROV-XXXX-XXXX''; irm https://provian.ai/install.ps1 | iex'
   $global:LASTEXITCODE = 1; return
 }
@@ -61,6 +65,14 @@ if (($Mode -eq 'agent-device' -and $AgentDeviceToken -cnotmatch '^[0-9a-f]{64}$'
 }
 if ($Mode -eq 'restore' -and $RestoreWalletId -cnotmatch '^[A-Za-z0-9_-]+$') {
   Say 'That wallet id is not valid. Copy the restore command again from the Provian app.'
+  $global:LASTEXITCODE = 1; return
+}
+if ($Mode -eq 'recorder' -and $RecorderApp -cnotmatch '^[A-Za-z0-9][A-Za-z0-9.-]*$') {
+  Say 'That app address is not valid. Copy the whole line again from the app.'
+  $global:LASTEXITCODE = 1; return
+}
+if ($Mode -eq 'recorder' -and $RecorderCode -cnotmatch '^[A-Za-z0-9-]+$') {
+  Say 'That connection code is not valid. Copy the whole line again from the app.'
   $global:LASTEXITCODE = 1; return
 }
 if ($DeviceName -cnotmatch '^[A-Za-z0-9 _.,()@-]*$') { $DeviceName = '' }
@@ -98,6 +110,7 @@ switch ($Mode) {
   'agent-device' { Say 'Setting up this computer for your agent.' }
   'device' { Say 'Setting up this computer with Provian.' }
   'restore' { Say 'Restoring your agent wallet on this computer.' }
+  'recorder' { Say "Setting up the recorder on this computer for $RecorderApp." }
 }
 Say 'If your platform approves network requests host by host, ask your human once for ONE standing'
 Say 'allow covering every host Provian contacts:'
@@ -395,6 +408,10 @@ switch ($Mode) {
     # The recovered key is typed at a hidden prompt in this console, never in the command.
     $env:PROVIAN_WALLET_ID = $RestoreWalletId
     & node $bundle restore-wallet
+  }
+  'recorder' {
+    $env:PROVIAN_RECORDER_CODE = $RecorderCode
+    & node $bundle recorder connect $RecorderApp
   }
 }
 }

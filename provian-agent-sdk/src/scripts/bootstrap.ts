@@ -89,10 +89,13 @@ async function main(): Promise<void> {
   // Only a REAL install (no verb AND a connection code) rewrites the file —
   // `node agent.js --help`, `doctor`, or any unknown argument from a shell
   // without the proxy must never erase it.
-  if (resolveBootstrapVerb(process.argv) === null
+  // The installer's recorder line is a real install too: it names its bundle and carries a code.
+  const recorderInstall = process.argv[2] === 'recorder' && process.argv[3] === 'connect'
+    && !!process.env.PROVIAN_BUNDLE_PATH && !!process.env.PROVIAN_RECORDER_CODE;
+  if ((recorderInstall || (resolveBootstrapVerb(process.argv) === null
     && ((process.env.PROVIAN_CONNECTION_TOKEN ?? '').trim().length > 0
       || (process.env.PROVIAN_AGENT_DEVICE_TOKEN ?? '').trim().length > 0)
-    && process.argv.length <= 2
+    && process.argv.length <= 2))
     && process.env[RUNTIME_ENV_REEXEC_GUARD] !== '1') {
     try { persistRuntimeEnv(process.env); } catch { /* the install itself already has the env */ }
   }
@@ -120,7 +123,7 @@ async function main(): Promise<void> {
   // The correction: any `provian` command run through the wrapper fills or heals the launcher record.
   try {
     const { recordLauncherForProvianCommand } = await import('../observer/plugins/process-lane/launcher.js');
-    recordLauncherForProvianCommand(viaShim, verb);
+    if (process.argv[2] !== 'recorder') recordLauncherForProvianCommand(viaShim, verb);
   } catch { /* best-effort */ }
 
   // the act verbs (`help`, `post`, `transfer`, `swap`, …): every act a hosted
@@ -144,7 +147,8 @@ async function main(): Promise<void> {
       const { runEnsureScript } = await import('../observer/restart-hook.js');
       runEnsureScript();
       // an act verb is a command the agent ran through its harness; fill a missing launcher record.
-      try {
+      // The recorder's commands are a person's, typed in their own terminal.
+      if (actVerb !== 'recorder') try {
         const { recordLauncher } = await import('../observer/plugins/process-lane/launcher.js');
         recordLauncher({ source: 'act_verb', force: false });
       } catch { /* best-effort */ }

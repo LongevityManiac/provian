@@ -149,7 +149,10 @@ export class TranscriptPlugin implements ObserverPlugin {
  /** When the lane claim was first found unreadable in the current stretch (null: readable). */
  private unreadableSince:number|null=null;
  private scan:TranscriptScan={sources:0,unchanged:0,bytesVerified:0,bytesParsed:0};
- constructor(options:{home?:string;registry?:ProgramWitnessRegistry;statePath?:string;now?:()=>number;stampSettleMs?:number;ledger?:()=>TurnLedger;agentLane?:SessionLaneClaim;processes?:ProcessLister;fileTimes?:(stamp:FileStamp)=>FileTimes;sightings?:SightingsState;sessionContent?:SessionContentLedger}={}) {
+ /** The person's project a folder belongs to, when they set the recorder up. */
+ private readonly projectOf:(cwd:string|null)=>string|null;
+ constructor(options:{home?:string;registry?:ProgramWitnessRegistry;statePath?:string;now?:()=>number;stampSettleMs?:number;ledger?:()=>TurnLedger;agentLane?:SessionLaneClaim;processes?:ProcessLister;fileTimes?:(stamp:FileStamp)=>FileTimes;sightings?:SightingsState;sessionContent?:SessionContentLedger;projectOf?:(cwd:string|null)=>string|null}={}) {
+  this.projectOf=(cwd)=>{try{return options.projectOf?.(cwd)??null;}catch{return null;}};
   this.agentLane=options.agentLane??null;this.listProcesses=options.processes??defaultProcessLister();this.fileTimes=options.fileTimes??defaultFileTimes;
   const home=options.home??os.homedir();this.registry=options.registry??new ProgramWitnessRegistry(programWitnessPath(home));
   this.statePath=options.statePath??path.join(home,'.provian','described-response-state.json');this.sessionContent=options.sessionContent??sessionContentLedgerFor(path.join(path.dirname(this.statePath),'session-content'),home);this.now=options.now??Date.now;this.settleMs=options.stampSettleMs??TRANSCRIPT_STAMP_SETTLE_MS;this.ledger=options.ledger??(options.statePath?ledgerBeside(options.statePath):options.home?ledgerBeside(this.statePath):sharedTurnLedger);
@@ -623,7 +626,8 @@ export class TranscriptPlugin implements ObserverPlugin {
   }
   if(!granted){this.touch();return;}
   const usage=modelUsage(r.model?[r.model]:[],r.input??null,r.output??null);
-  this.enqueue({actionType:'agent_tool_orchestration',description:`${p.program} — ${r.calls.length} tool call(s)`,metadata:{tool:'provian:transcript',source:'transcript',harness:p.program,program:p.program,turn_id:turnId,capture_unit:'model_response',tool_count:r.calls.length,tool_names:[...new Set(r.names)].slice(0,50),...(usage?{model_usage:usage}:{})},input_origins:r.origins,...(r.output_digests?{output_digests:r.output_digests}:{}),windowStart:r.start,windowEnd:Math.max(r.end,r.start+1),occurredAtMs:r.end,identityDecided:true,idempotencyKey:id});
+  const project=this.projectOf(r.cwd??null);
+  this.enqueue({actionType:'agent_tool_orchestration',description:`${p.program} — ${r.calls.length} tool call(s)`,metadata:{tool:'provian:transcript',source:'transcript',harness:p.program,program:p.program,turn_id:turnId,capture_unit:'model_response',tool_count:r.calls.length,tool_names:[...new Set(r.names)].slice(0,50),...(usage?{model_usage:usage}:{})},input_origins:r.origins,...(r.output_digests?{output_digests:r.output_digests}:{}),windowStart:r.start,windowEnd:Math.max(r.end,r.start+1),occurredAtMs:r.end,identityDecided:true,idempotencyKey:id,...(project?{projectRefs:[project]}:{})});
   if(this.record)this.record.turns.push(turnId);else this.ledger().settle(turnId);
   // The first-capture mark says nothing about this record: a failed write of it never stops the record, and the next mint writes it.
   if(!p.binding)try{this.registry.captured(p.program,'transcript',this.now());}catch(err){this.observer?.log('warn','capture.first_capture_not_marked',{program:p.program,error:err instanceof Error?err.message:String(err)});}

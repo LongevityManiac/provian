@@ -10,6 +10,8 @@
  *   PROVIAN_AGENT_DEVICE_TOKEN  set this computer up as a device for an agent (the same bundle)
  *   PROVIAN_SETUP_TOKEN         set this computer up as the human's own device (the bundle's register-device)
  *   PROVIAN_RESTORE_WALLET_ID   restore an agent wallet here from the phone-recovered key
+ *   PROVIAN_RECORDER_APP        connect this computer's recorder to an app, with the app's one-time
+ *                               PROVIAN_RECORDER_CODE (no wallet and no Provian account)
  *
  * The files are built from this repository (scripts/build-static-installer.ts writes them into
  * provian-website/public/, and static-installer.test.ts refuses a committed copy that differs) and
@@ -49,13 +51,15 @@ export const INSTALL_MODE_VARIABLES = [
   'PROVIAN_AGENT_DEVICE_TOKEN',
   'PROVIAN_SETUP_TOKEN',
   'PROVIAN_RESTORE_WALLET_ID',
+  'PROVIAN_RECORDER_APP',
 ] as const;
 
 /** What the installer prints when none (or more than one) is set. */
 export const NO_MODE_LINES: readonly string[] = [
   'Provian installer: set exactly one of PROVIAN_CONNECTION_TOKEN (connect an agent),',
   'PROVIAN_AGENT_DEVICE_TOKEN (a device for your agent), PROVIAN_SETUP_TOKEN (this computer)',
-  'or PROVIAN_RESTORE_WALLET_ID (restore an agent wallet). The Provian app shows the full line, e.g.',
+  'PROVIAN_RESTORE_WALLET_ID (restore an agent wallet), or PROVIAN_RECORDER_APP with PROVIAN_RECORDER_CODE',
+  '(connect the recorder to an app). The Provian app, or the app you connect, shows the full line, e.g.',
   `  curl -fsSL ${INSTALL_SH_URL} | PROVIAN_CONNECTION_TOKEN=PROV-XXXX-XXXX sh`,
 ];
 
@@ -112,6 +116,8 @@ CONNECTION_TOKEN="\${PROVIAN_CONNECTION_TOKEN:-}"
 AGENT_DEVICE_TOKEN="\${PROVIAN_AGENT_DEVICE_TOKEN:-}"
 SETUP_TOKEN="\${PROVIAN_SETUP_TOKEN:-}"
 RESTORE_WALLET_ID="\${PROVIAN_RESTORE_WALLET_ID:-}"
+RECORDER_APP="\${PROVIAN_RECORDER_APP:-}"
+RECORDER_CODE="\${PROVIAN_RECORDER_CODE:-}"
 DEVICE_NAME="\${PROVIAN_DEVICE_NAME:-}"
 
 MODE=''
@@ -120,6 +126,7 @@ if [ -n "$CONNECTION_TOKEN" ]; then MODE=agent; MODES=$((MODES + 1)); fi
 if [ -n "$AGENT_DEVICE_TOKEN" ]; then MODE=agent-device; MODES=$((MODES + 1)); fi
 if [ -n "$SETUP_TOKEN" ]; then MODE=device; MODES=$((MODES + 1)); fi
 if [ -n "$RESTORE_WALLET_ID" ]; then MODE=restore; MODES=$((MODES + 1)); fi
+if [ -n "$RECORDER_APP" ]; then MODE=recorder; MODES=$((MODES + 1)); fi
 if [ "$MODES" -ne 1 ]; then
 ${NO_MODE_LINES.map((l) => `  say ${shQuote(l)}`).join('\n')}
   exit 1
@@ -148,6 +155,14 @@ case "$MODE" in
       *[!A-Za-z0-9_-]*) say 'That wallet id is not valid. Copy the restore command again from the Provian app.'; exit 1 ;;
     esac
     ;;
+  recorder)
+    case "$RECORDER_APP" in
+      *[!A-Za-z0-9.-]*|.*|-*) say 'That app address is not valid. Copy the whole line again from the app.'; exit 1 ;;
+    esac
+    case "$RECORDER_CODE" in
+      ''|*[!A-Za-z0-9-]*) say 'That connection code is not valid. Copy the whole line again from the app.'; exit 1 ;;
+    esac
+    ;;
 esac
 case "$DEVICE_NAME" in
   *[!A-Za-z0-9\\ _.,\\(\\)@-]*) DEVICE_NAME='' ;;
@@ -170,6 +185,7 @@ case "$MODE" in
   agent-device) say 'Setting up this computer for your agent.' ;;
   device) say 'Setting up this computer with Provian.' ;;
   restore) say 'Restoring your agent wallet on this computer.' ;;
+  recorder) say "Setting up the recorder on this computer for $RECORDER_APP." ;;
 esac
 # Provian's rule: on a platform that approves network requests one at a time,
 # the human grants a STANDING allow once; nothing here works around it.
@@ -217,6 +233,12 @@ case "$MODE" in
     PROVIAN_BUNDLE_PATH="$BUNDLE" \\
     exec node "$BUNDLE" restore-wallet </dev/tty
     ;;
+  recorder)
+    PROVIAN_RECORDER_CODE="$RECORDER_CODE" \\
+    PROVIAN_RELAY_URL="$RELAY_URL" \\
+    PROVIAN_BUNDLE_PATH="$BUNDLE" \\
+    exec node "$BUNDLE" recorder connect "$RECORDER_APP"
+    ;;
 esac
 `;
 }
@@ -238,6 +260,8 @@ $ConnectionToken = [string]$env:PROVIAN_CONNECTION_TOKEN
 $AgentDeviceToken = [string]$env:PROVIAN_AGENT_DEVICE_TOKEN
 $SetupToken = [string]$env:PROVIAN_SETUP_TOKEN
 $RestoreWalletId = [string]$env:PROVIAN_RESTORE_WALLET_ID
+$RecorderApp = [string]$env:PROVIAN_RECORDER_APP
+$RecorderCode = [string]$env:PROVIAN_RECORDER_CODE
 $DeviceName = [string]$env:PROVIAN_DEVICE_NAME
 
 $modes = @()
@@ -245,6 +269,7 @@ if ($ConnectionToken) { $modes += 'agent' }
 if ($AgentDeviceToken) { $modes += 'agent-device' }
 if ($SetupToken) { $modes += 'device' }
 if ($RestoreWalletId) { $modes += 'restore' }
+if ($RecorderApp) { $modes += 'recorder' }
 if ($modes.Count -ne 1) {
 ${NO_MODE_LINES.map((l) => `  Say ${psQuote(l.replace(`curl -fsSL ${INSTALL_SH_URL} | PROVIAN_CONNECTION_TOKEN=PROV-XXXX-XXXX sh`, `$env:PROVIAN_CONNECTION_TOKEN='PROV-XXXX-XXXX'; irm ${INSTALL_PS1_URL} | iex`))}`).join('\n')}
   ${PS_STOP}
@@ -264,6 +289,14 @@ if ($Mode -eq 'restore' -and $RestoreWalletId -cnotmatch '^[A-Za-z0-9_-]+$') {
   Say 'That wallet id is not valid. Copy the restore command again from the Provian app.'
   ${PS_STOP}
 }
+if ($Mode -eq 'recorder' -and $RecorderApp -cnotmatch '^[A-Za-z0-9][A-Za-z0-9.-]*$') {
+  Say 'That app address is not valid. Copy the whole line again from the app.'
+  ${PS_STOP}
+}
+if ($Mode -eq 'recorder' -and $RecorderCode -cnotmatch '^[A-Za-z0-9-]+$') {
+  Say 'That connection code is not valid. Copy the whole line again from the app.'
+  ${PS_STOP}
+}
 if ($DeviceName -cnotmatch '^[A-Za-z0-9 _.,()@-]*$') { $DeviceName = '' }
 
 # Never silently replace the device this computer already is: a person's own computer is not
@@ -280,6 +313,7 @@ switch ($Mode) {
   'agent-device' { Say 'Setting up this computer for your agent.' }
   'device' { Say 'Setting up this computer with Provian.' }
   'restore' { Say 'Restoring your agent wallet on this computer.' }
+  'recorder' { Say "Setting up the recorder on this computer for $RecorderApp." }
 }
 ${egressAllowPs(RELAY_HOST)}
 
@@ -317,6 +351,10 @@ switch ($Mode) {
     # The recovered key is typed at a hidden prompt in this console, never in the command.
     $env:PROVIAN_WALLET_ID = $RestoreWalletId
     & node $bundle restore-wallet
+  }
+  'recorder' {
+    $env:PROVIAN_RECORDER_CODE = $RecorderCode
+    & node $bundle recorder connect $RecorderApp
   }
 }
 `);
