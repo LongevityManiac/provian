@@ -1372,7 +1372,7 @@ export interface ActIO {
  * Run one verb and print its JSON. Returns the process exit code (0 ok, 1 act failed, 2 usage,
  * 3 incomplete — `verify-export` on a file that verifies but names PEs it does not carry, or
  * `receipt-check` on a receipt whose day is not anchored yet or whose Base reads were skipped;
- * 4 `receipt-check` could not be run).
+ * 4 `receipt-check` or `receipt-evidence` could not be run).
  * Everything printed — result or error — is scrubbed of the key and the API secret.
  */
 export async function runActVerbCli(verb: string, args: readonly string[], deps: ActDeps = defaultActDeps(), io: ActIO = {
@@ -1401,7 +1401,7 @@ export async function runActVerbCli(verb: string, args: readonly string[], deps:
     result = await runActVerb(verb, args, wrapped);
     if (result && result.status === 'error') code = 1;
     else if (result && result.status === 'incomplete') code = 3;
-    else if (verb === 'receipt-check' && result && result.status === 'unavailable') code = 4;
+    else if ((verb === 'receipt-check' || verb === 'receipt-evidence') && result && result.status === 'unavailable') code = 4;
   } catch (err) {
     result = errorResultOf(err);
     code = err instanceof ActUsageError || err instanceof RecorderInputError ? 2 : 1;

@@ -1,7 +1,7 @@
 /**
  * Commands this CLI hands to the SDK whole: the receipt commands, `publish-directory` and
- * `signed-fetch`. One implementation, two front doors: `npx @provian/agent-sdk <command>` runs the
- * same code, reads the same ~/.provian and prints the same JSON.
+ * `signed-fetch`. One implementation, two front doors: the SDK's own command
+ * runs the same code, reads the same ~/.provian and prints the same JSON.
  */
 import { defaultActDeps, runActVerbCli, type ActDeps } from '@provian/agent-sdk';
 import type { CommandResult } from './relay-http';

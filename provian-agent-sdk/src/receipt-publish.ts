@@ -462,5 +462,8 @@ export async function downloadEvidence(ref: string, file: string, options: Recei
   const evidence = JSON.parse(text) as { receipt?: { receipt_id?: unknown } };
   if (evidence.receipt?.receipt_id !== id) throw new ReceiptBuildError('the relay sent the evidence of another receipt', 'EVIDENCE_MISMATCH');
   atomicReplacePrivateFile(file, text);
-  return { file, bytes: Buffer.byteLength(text), ...await verifyReceipt(evidence, options) };
+  const report = await verifyReceipt(evidence, options).catch((error: unknown) => {
+    throw new ReceiptBuildError(`the evidence is saved in ${file}, but Base could not be read, so there is no verdict (${(error as Error).message}). Try another --rpc-url`, 'CHECK_NOT_RUN');
+  });
+  return { file, bytes: Buffer.byteLength(text), ...report };
 }

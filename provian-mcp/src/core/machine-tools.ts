@@ -37,7 +37,7 @@ function commandsFor(args: readonly string[]): { npx: string; hosted: string; cl
   const sub = args.map((a) => quoted(a)).join(' ');
   return {
     npx: `npx @provian/agent-sdk@1.32.0 ${sub}`, hosted: `${hostedProvianPrefix()} ${sub}`,
-    cli: `npx -y @provian/cli@1.21.0 ${sub.replace(/^receipt-/, 'receipt ')}`,
+    cli: `npx -y @provian/cli@1.22.0 ${sub.replace(/^receipt-/, 'receipt ')}`,
   };
 }
 

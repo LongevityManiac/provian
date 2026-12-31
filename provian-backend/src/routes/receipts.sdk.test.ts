@@ -264,6 +264,10 @@ describe('publishing', () => {
     expect(fs.readFileSync(file, 'utf8')).not.toContain(REPO);
     expect((await getReceipt(out.link, { ...r.read, dir: '/nowhere' })).private_text).toEqual({ title: SECRETS.title, client: SECRETS.client, notes: { 5: SECRETS.note } });
     expect((await getReceipt(id, { ...r.read, dir: '/nowhere' })).private_text).toBeNull();
+    // An RPC that gives no answer keeps the file and is no verdict.
+    const unread = path.join(r.dir, 'unread.json');
+    await expect(downloadEvidence(id, unread, { ...r.read, rpcUrl: 'http://127.0.0.1:9', pins: PINS })).rejects.toMatchObject({ code: 'CHECK_NOT_RUN' });
+    expect(fs.existsSync(unread)).toBe(true);
     // Again, after a lost answer: the same receipt, and nothing is signed.
     expect(await r.publish(id)).toMatchObject({ receipt_id: id, link: out.link });
     expect(r.signatures()).toBe(1);

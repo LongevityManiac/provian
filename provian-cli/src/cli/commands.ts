@@ -39,7 +39,7 @@ import { cmdPes, printPesHelp } from './pes-commands';
 import { cmdReceipt, printReceiptHelp } from './receipt-commands';
 import { cmdHalt, printHaltHelp } from './halt-commands';
 import { cmdRecourse, printRecourseHelp } from './recourse-commands';
-import { cmdReceiptAct, printSignedRequestHelp, RECEIPT_ACT_HELP, runSdkCommand } from './act-commands';
+import { cmdReceiptAct, printSignedRequestHelp, runSdkCommand } from './act-commands';
 import {
   cmdPayAgent,
   cmdCreateEscrow,
@@ -147,9 +147,9 @@ export async function run(argv: string[]): Promise<CommandResult | null> {
     // PE meter: this machine's own PEs (the relay keeps none).
     case 'pes':
       return cmdPes(positionals, flags);
-    // Work receipts: anyone can check one.
+    // Work receipts: make one of your own work; anyone can read and check one.
     case 'receipt':
-      return cmdReceipt(positionals, flags);
+      return (await cmdReceiptAct(argv.slice(3))) ?? cmdReceipt(positionals, flags);
     // An agent's owner stops it at every gate, or lets it back in.
     case 'halt':
     case 'lift':
@@ -188,9 +188,7 @@ export async function run(argv: string[]): Promise<CommandResult | null> {
       return cmdAskValidator(flags);
     case 'check-validation':
       return cmdCheckValidation(positionals, flags);
-    // Work receipts, and signed requests (Web Bot Auth): the SDK's own commands
-    case 'receipt':
-      return (await cmdReceiptAct(argv.slice(3))) ?? { status: 'error', error: 'Usage: provian receipt draft|publish|show|evidence. Run provian receipt --help.' };
+    // Signed requests (Web Bot Auth) and the recorder: the SDK's own commands
     case 'publish-directory':
     case 'signed-fetch':
     case 'recorder':
@@ -480,7 +478,6 @@ function printHelp(command: string): void {
   if (command === 'search-agents') { printSearchAgentsHelp(); return; }
   if (command === 'subscribe') { printSubscribeHelp(); return; }
   if (['challenge', 'check-challenge', 'respond', 'present', 'verify', 'requester-key', 'ask-validator', 'check-validation'].includes(command)) { printPresentationHelp(); return; }
-  if (command === 'receipt') { console.log(`provian receipt — work receipts\n\n${RECEIPT_ACT_HELP}`); return; }
   if (command === 'recorder') { console.log('provian recorder — Keep your own record of the work done on this computer. `provian recorder` lists its commands; docs/RECORDER.md explains them.'); return; }
   if (command === 'publish-directory' || command === 'signed-fetch') { printSignedRequestHelp(); return; }
   if (command === 'burn') { printBurnHelp(); return; }
@@ -505,8 +502,9 @@ Provenance commands:
                   \`pes prove <pe_id>\` prints the pe_fact entry a presentation carries;
                   \`pes export\` writes every PE you own to one verifiable file;
                   \`pes verify <file>\` checks an export against Base (no Provian server)
-  receipt         Work receipts: \`receipt check <file>\` checks one against Base (free, no
-                  account, no Provian server)
+  receipt         Work receipts: \`receipt draft\`, then \`receipt publish\`, makes one of your own
+                  work for a client (burns 5 PVT once); \`receipt show\`, \`receipt evidence\` and
+                  \`receipt check <file>\` read and check anyone's (free, no account)
   halt, lift      Stop your agent at every gate, or let it back in (its owner's wallet signs)
   git-identity    Register this agent's git author identity so connected-repo pushes credit it
   recourse        Your Recourse Pool membership (join, leave, rejoin, status) and theft reports
@@ -546,10 +544,6 @@ Burn-to-present — the counterparty trust loop:
   signed-fetch    Make a signed request; with --yes it answers a gate's challenge in the same step
   burn            Burn PVT and record it (broadcast + record, or record-only)
 
-Work receipts:
-  receipt         Make a receipt of your own work for a client: \`receipt draft\`, then
-                  \`receipt publish\` (burns 5 PVT once); \`receipt show\` and
-                  \`receipt evidence\` read and check anyone's (free, no account)
   recorder        Keep your own record of the work done on this computer, by project
 
 Wallet & inbox:

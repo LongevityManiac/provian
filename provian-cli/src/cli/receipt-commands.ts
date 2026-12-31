@@ -3,6 +3,8 @@
  *
  * provian receipt check <file>   check an evidence file against Base through one RPC. Free, with no
  *                                account and no Provian server: the SDK's `verifyReceiptFile`.
+ *
+ * `draft`, `publish`, `show` and `evidence` are in act-commands.ts.
  */
 import {
   receiptStatusOf,
@@ -11,6 +13,7 @@ import {
   type ReceiptCheckOptions,
   type ReceiptReport,
 } from '@provian/agent-sdk';
+import { RECEIPT_ACT_HELP } from './act-commands';
 
 type CommandResult = Record<string, unknown>;
 type Flags = Record<string, string | boolean>;
@@ -21,6 +24,7 @@ export interface ReceiptCliDeps {
 }
 
 const CHECK_USAGE = 'Usage: provian receipt check <file> [--rpc-url <url>] [--offline]';
+const USAGE = 'Usage: provian receipt draft|publish|show|evidence|check. Run provian receipt --help';
 
 export async function cmdReceipt(positionals: readonly string[], flags: Flags, depsIn: Partial<ReceiptCliDeps> = {}): Promise<CommandResult | null> {
   if (flags.help) {
@@ -28,7 +32,7 @@ export async function cmdReceipt(positionals: readonly string[], flags: Flags, d
     return null;
   }
   const deps: ReceiptCliDeps = { checkReceipt: verifyReceiptFile, env: process.env, ...depsIn };
-  if (positionals[0] !== 'check') return { status: 'error', error: CHECK_USAGE };
+  if (positionals[0] !== 'check') return { status: 'error', error: USAGE };
   const file = positionals[1] ?? (typeof flags.file === 'string' ? flags.file : null);
   if (!file) return { status: 'error', error: CHECK_USAGE };
   const offline = flags.offline === true || flags.offline === 'true';
@@ -48,7 +52,7 @@ export async function cmdReceipt(positionals: readonly string[], flags: Flags, d
 export function printReceiptHelp(): void {
   console.log(`provian receipt — work receipts
 
-  provian receipt check <file> [--rpc-url <url>] [--offline]
+${RECEIPT_ACT_HELP}  provian receipt check <file> [--rpc-url <url>] [--offline]
       Check a receipt's evidence file: the owner's signature, Provian's statement,
       every act's path to its anchor and the burn. Reads Base through one public
       RPC and contacts no Provian server. Free, with no account and no wallet.

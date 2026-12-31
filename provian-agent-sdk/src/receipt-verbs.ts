@@ -224,8 +224,14 @@ export async function runReceiptVerb(verb: ReceiptVerb, parsed: ParsedActArgs, d
   }
   if (verb === 'receipt-evidence') {
     if (ref === undefined) throw usageError(`Usage: ${command(usage)}`);
-    const report = await downloadEvidence(ref, text(p, 'out') ?? `${parseReceiptRef(ref).id}.json`, { relayUrl, fetchFn, dir, ...(on(p, 'offline') ? { offline: true } : { rpcUrl }) });
-    return { status: receiptStatusOf(report.verdict), ...report };
+    const file = text(p, 'out') ?? `${parseReceiptRef(ref).id}.json`;
+    try {
+      const report = await downloadEvidence(ref, file, { relayUrl, fetchFn, dir, ...(on(p, 'offline') ? { offline: true } : { rpcUrl }) });
+      return { status: receiptStatusOf(report.verdict), ...report };
+    } catch (error) {
+      if (!(error instanceof ReceiptBuildError) || error.code !== 'CHECK_NOT_RUN') throw error;
+      return { status: 'unavailable', file, error: error.message };
+    }
   }
 
   const machine = await (deps.receiptMachine ?? (() => openReceiptMachine(deps.env)))();
