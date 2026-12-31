@@ -14,14 +14,16 @@ This page says what the recorder does and defines the contract an app implements
 | Sessions | `sessions` | Sessions of an AI tool with anything recorded in them. |
 | Model responses | `model_responses` | Complete answers from a model. |
 | Tokens | `input_tokens`, `output_tokens` | As the AI tool recorded them. Input includes tokens the provider wrote to or read from its cache. |
-| Commits | `commits` | Commits made on this computer. Commits fetched from elsewhere are not counted. |
-| Files and lines | `files_changed`, `lines_added`, `lines_removed` | From each commit. A file changed in two commits counts twice. |
+| Commits | `commits` | Commits made on this computer. Commits fetched from elsewhere are not counted. An amended commit takes the place of the one it replaced. |
+| Files and lines | `files_changed`, `lines_added`, `lines_removed` | From each commit. A file changed in two commits counts twice. A merge counts no files or lines: they were written in other commits. |
 | How much a person directed | `person_messages`, `directed_share_bps` | Messages a person typed, and the share of model responses that came within 10 minutes after one, in the same session. 10,000 is all of them. |
-| Tools and models | `tools`, `models` | Names, most used first, up to 20 of each. |
+| Tools and models | `tools`, `models` | Names, most used first, up to 20 of each and 80 characters long. |
 
 `person_messages` and `directed_share_bps` are known for Claude Code and Codex, in sessions a person opened. Their records tell a person's message from one a program wrote. For any other tool the recorder does not guess: the tool is named in `person_unknown`, and the share covers only the responses it could judge.
 
 The recorder reads the session files AI tools write on the computer, such as those of Claude Code, Codex and Grok Build. A tool that keeps no session file it knows is not recorded. Neither is a tool whose file gives no times. Work done in a browser is not recorded.
+
+On a computer that also makes Provenance Envelopes, some programs are witnessed another way: from a described session store, through OpenTelemetry, through the model proxy, or by the commands they run. The recorder reads their session files too, when it knows the format, and that changes nothing about how they are witnessed. Some keep no such file. Then only their commits are counted, and `provian recorder status` names them under `sessions_not_counted`.
 
 It starts when the person sets it up. Work from before then is not read.
 
@@ -29,10 +31,11 @@ It starts when the person sets it up. Work from before then is not read.
 
 Prompts, answers, code, commands, the output of commands, file names, folder paths and conversations are never sent to anyone. The recorder reads session files to count what is in them, and keeps only times, counts, tool and model names, and hashes.
 
-Two things need saying exactly:
+Three things need saying exactly:
 
 - **Folder paths** of the person's projects are kept on the computer, in the list of which folder belongs to which project. They are not sent.
 - **Project names** are the words the person typed. They go to the app that project is reported to. They never go to Provian and never to a blockchain. If a client's name is confidential, the person can give the project another name.
+- **Tool and model names** come from the tools' own records, where something else can stand in their place: the path of a model's file, or a title made of a command. Anything longer than 80 characters, or that could be a path or a title, is recorded and sent as `other`. A tool from an MCP server is sent under its own name, without the name the person gave the server.
 
 The recorder does ask Provian for one thing: whether there is a newer version of itself. That request carries nothing about the person or their work.
 
@@ -70,7 +73,7 @@ If the shell doesn't find `provian`, use `"$HOME/.provian/bin/provian"`.
 provian recorder project add ~/code/zebra --name "Zebra website"
 ```
 
-Everything under that folder now belongs to the project: its subfolders and, for a git repository, its other worktrees wherever they are. A folder inside it can be given to another project. The closest folder wins.
+Everything under that folder now belongs to the project: its subfolders and, for a git repository, its other worktrees wherever they are. A folder inside it can be given to another project, and so can a worktree. The closest folder wins, and a worktree with a project of its own keeps to it.
 
 The assignment is for good. It survives restarts, updates and turning on proof. To change it:
 
@@ -92,7 +95,7 @@ A project goes to one app: the one that is connected, or the one named with `--a
 | `provian recorder project add <folder> --name "<project>" [--app <app>]` | Gives a folder to a project. |
 | `provian recorder project list` | Lists the projects, their folders and their apps. |
 | `provian recorder project move <folder> --to "<project>" [--app <app>]` | Gives a folder to another project from now on. |
-| `provian recorder status` | Shows what is connected, what was last sent and today's figures. |
+| `provian recorder status` | Shows what is connected, what was last sent, today's figures and the programs whose sessions can't be counted. |
 | `provian recorder report` | Sends what is new now. It also happens every five minutes. |
 | `provian recorder share-actions <app> [--off]` | Lets an app see each action, or stops it. |
 | `provian recorder disconnect <app>` | Ends a connection. |
@@ -108,7 +111,7 @@ A company may want to see what the AI tools on its computers do, action by actio
 provian recorder share-actions console.example.com
 ```
 
-From then on that app gets a row for each tool call: when, what kind of action, which tool, which AI tool made it and whether it worked. It covers every AI tool the recorder reads on this computer, not only work in a project. It never includes what was asked, the command, the file or the output. The name of a tool added by an MCP server includes the name the server was given.
+From then on that app gets a row for each tool call: when, what kind of action, which tool, which AI tool made it and whether it worked. It covers every AI tool the recorder reads on this computer, not only work in a project. It never includes what was asked, the command, the file or the output.
 
 `--off` stops it and deletes what was waiting to be sent.
 
@@ -250,6 +253,7 @@ The recorder POSTs to `reports_url` when there is something new. It looks every 
 - **A row states the whole day so far. It replaces the row you had** for that connection, project and day. Never add it to what is there.
 - `day` is a UTC day. `from_ms` and `to_ms` are the part of the day the row covers. A project given to the app at noon starts at noon.
 - `projects` is the full list this app may see, with today's names. `ref` is `prj_` and 32 hex characters. It is random and never changes. Only the name can.
+- Names in `tools`, `models` and `person_unknown` are 1 to 80 printable ASCII characters, up to 20 in each list.
 - Every measure is a whole number. A measure that is missing is unknown. It is not zero.
 - `person_unknown` names the tools whose responses `directed_share_bps` does not cover.
 - `proof_since_ms` is when this computer started making Provenance Envelopes, or null while it makes none.
@@ -282,7 +286,7 @@ Only when the person turned it on, the recorder POSTs to `actions_url`:
 ```
 
 - `type` is `command`, `read`, `edit`, `web`, `mcp`, `agent` or `other`. It comes from the tool's name.
-- `tool` is the tool's own name, up to 80 characters. A name with unexpected characters is sent as `other`.
+- `tool` is the tool's own name, up to 80 letters, digits, `_` and `-`. Any other name is sent as `other`. An MCP tool comes without its server's name.
 - `result` is `ok`, `error` or `unknown`. It is what the AI tool recorded. It is `unknown` when no result was recorded within an hour.
 - There are 1 to 500 actions in a request. Unlike days, they are new each time: add them.
 - `seq` here is its own series, separate from the reports'. Answer `{ "last_seq": … }` in the same way.
