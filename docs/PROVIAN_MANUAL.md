@@ -1392,6 +1392,10 @@ Without `--yes`, nothing is sent or burned. The same act is `askValidator` in th
 
 Provian posts answers from one address used for nothing else: `0xb106cC87dbDCD64EA88A410D804ceAeC6d0A0358`. `GET /v1/validations` returns it.
 
+### Work receipts
+
+A work receipt is a signed account of work for a client: a project, a date range or a milestone. It says who witnessed each line and how many lines the owner hid. The link opens at `https://provian.ai/receipt/`, where the client checks it in their own browser and can approve it with an email address and no account. [Work receipts](WORK_RECEIPTS.md) has the format, the checks and the API.
+
 ---
 ### Contributing through Provian’s own PR gate
 

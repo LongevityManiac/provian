@@ -4,7 +4,7 @@ A work receipt is a signed account of work that anyone can check. It covers a pr
 
 This page defines the receipt (`provian.receipt.v1`), its evidence file (`provian.receipt-evidence.v1`), the checks a verifier runs and the relay's API. Anyone can build on them on the same terms. Provian's own apps use what is written here and nothing else.
 
-**What is live.** The format, the verifier and every route on this page.
+**What is live.** The format, the verifier, every route on this page and the [receipt page](https://provian.ai/receipt/), which checks a receipt in the reader's own browser and takes a client's answer.
 
 ## What a receipt says
 

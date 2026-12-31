@@ -1392,6 +1392,10 @@ Without `--yes`, nothing is sent or burned. The same act is `askValidator` in th
 
 Provian posts answers from one address used for nothing else: `0xb106cC87dbDCD64EA88A410D804ceAeC6d0A0358`. `GET /v1/validations` returns it.
 
+### Work receipts
+
+A work receipt is a signed account of work for a client: a project, a date range or a milestone. It says who witnessed each line and how many lines the owner hid. The link opens at `https://provian.ai/receipt/`, where the client checks it in their own browser and can approve it with an email address and no account. [Work receipts](https://provian.ai/docs-md/work-receipts.md) has the format, the checks and the API.
+
 ---
 ### Contributing through Provian’s own PR gate
 
@@ -3032,7 +3036,7 @@ armed monetary template (`record-path-estimate.ts`).
 
 ### Current action index
 
-Source commitment: `sha256:977f40706663203e162783c19a6912195404799f55ef3928d2a52c3791f05f53`. 270 current-feature rows. The signed source also retains non-minting compatibility records. Weights are basis points; 10,000 bps is 1.0×. These are row bases before witness-class overrides and the factors in §5.
+Source commitment: `sha256:09cf33adba800e97e1a57d6947c576dd962a1268d32afba2bb89f107d3249b7f`. 270 current-feature rows. The signed source also retains non-minting compatibility records. Weights are basis points; 10,000 bps is 1.0×. These are row bases before witness-class overrides and the factors in §5.
 
 | Action type | Category | Base bps | Disposition | Evidence | Attestation pricing |
 |---|---|---:|---|---|---|
