@@ -85,7 +85,7 @@ const PROBLEM: Record<string, string> = {
   unreachable: 'Provian did not answer. Try again.',
   answer_not_found: 'This answer is no longer waiting for a code. Send a new one.',
   receipt_not_found: 'This receipt is no longer published.',
-  receipt_has_too_many_answers: 'This receipt cannot take any more answers.',
-  answer_malformed: 'This answer is too long or incomplete. Go back and change it.',
+  answer_too_long: 'Your message is too long. Go back and shorten it.',
+  answer_malformed: 'This answer is incomplete. Go back and change it.',
 }
 export const problem = (reason: string): string => PROBLEM[reason] ?? 'This answer was not accepted. Reload the page and start again.'
