@@ -7788,7 +7788,7 @@ Base URL `https://api.provian.ai`. These routes accept any origin and use no coo
 | `POST /v1/receipts/{id}/answers` | Anyone | Start an answer: `{ email, email_salt, answer, lines?, sealed, language? }`. The relay emails a six-digit code. Returns `{ answer_id, code_sent, expires_at_ms }`. |
 | `POST /v1/receipts/{id}/answers/{answer_id}/confirm` | The code | `{ code }`. Returns `{ answer_id, statement, sealed, pe_id }`. `pe_id` names the act the approval sealed, or is null. |
 
-The burn is spent only when `publish` succeeds. If a check fails first, correct the receipt, sign it again for the same burn and start over. A draft can't be published after 24 hours, and is then deleted with its parts. Every request can be repeated safely.
+The burn is spent only when `publish` succeeds. If a check fails first, correct the receipt, sign it again for the same burn and start over. A draft can't be published after 24 hours, and is then deleted with its parts. It answers `410 draft_expired`; start again with the same burn. The evidence file is at most 24 MB, and a new receipt must leave 2 MB of that for answers (`evidence_too_large`). Every request can be repeated safely.
 
 The relay keeps a batch's proof for 30 days after its day is anchored. For older work, put the batch's `anchor` in its entry, from your own copy, and the relay checks it on Base.
 
