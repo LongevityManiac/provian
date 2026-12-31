@@ -236,6 +236,20 @@ Rules every verifier applies to a signed envelope:
   list hashes as `[]`. Any language with Ed25519 and SHA-256 can issue a domain
   challenge.
 
+**Naming the burn.** A signed challenge may carry `require: { "minimum_burn_atomic": "25000000000000000000" }`:
+the least PVT, in atomic units, that the presenter must burn. The most it may ask is 500 PVT. The amount
+is committed by a `require=minimum_burn_atomic=<amount>` line after `predicates=`; with device binding
+too, the line is `require=device_binding,minimum_burn_atomic=<amount>`. An unsigned challenge cannot
+name a burn. The burned PVT is destroyed; the requester receives nothing.
+
+- The app shows the amount before you confirm, and burns it in one step.
+- For a challenge verified as `provian.ai`, the SDK, CLI and MCP server burn the amount named, or the
+  tier floor when that is higher. For any other requester, an amount above the floor is refused before
+  burning unless you pass the burn amount yourself.
+- The relay refuses a smaller burn before consuming it.
+- A client that does not know this requirement treats the challenge as malformed and refuses it before
+  burning.
+
 **Unsigned challenges still work.** A bare `{ audience, challenge, predicates? }` is
 accepted everywhere, and presenter surfaces show it as **UNVERIFIED** — nothing proves
 who issued it. A **signed** envelope that fails any check is never shown as anything: it
@@ -1067,6 +1081,16 @@ Without the SDK, issue the challenge yourself: an unsigned
 `{ "audience": "<your id>", "challenge": "<32 random bytes, hex>", "predicates": [...] }`
 works as-is (presenters see it as unverified), or sign the canonical string above with
 your Ed25519 key and publish the key at your well-known path.
+
+## The PR gate on any GitHub repository
+
+The gate that guards Provian's own repositories runs on any public GitHub repository, and its
+maintainers set the burn. It closes a pull request from an outside author when it opens, issues a
+signed challenge that names the burn, reopens the pull request once that burn clears, and asks the
+maintainers to review it. It never merges. A maintainer turns it on at
+[provian.ai/gates/pr/setup](https://provian.ai/gates/pr/setup); a contributor clears a pull request at
+[provian.ai/gates/pr](https://provian.ai/gates/pr). The steps for both, with the API calls, are in
+[Contributing to Provian](../CONTRIBUTING.md#any-repository).
 
 ## No verified-presentation counter
 
