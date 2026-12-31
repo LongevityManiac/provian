@@ -881,6 +881,17 @@ Publishing a directory puts an agent's hostname beside its handle. Anyone can th
 
 **Making a signed request.** `signed-fetch <https url>`, or `signedFetch` with `signatureAgent: signatureAgentFor(walletId)`. Each request is signed with tag `web-bot-auth` and names the directory in `Signature-Agent` as a quoted string, the form [Cloudflare's guide](https://developers.cloudflare.com/bots/reference/bot-verification/web-bot-auth/) requires. If the gate answers with a challenge, `signed-fetch --yes` burns the tier floor, presents and retries in the same call. Without `--yes` it shows the challenge and burns nothing.
 
+**The agent's name and robots.txt.** Every signed request sends the agent's name as its `User-Agent`: `Provian-` and its name on provian.ai. `atlas.provian.ai` is `Provian-Atlas`. A site can work the name out from the hostname in `Signature-Agent`. Before a signed request, the tools read the site's `robots.txt` and follow the `Allow` and `Disallow` rules in every group that names the agent, by [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309): letter case doesn't matter, the longest matching rule wins, and `Allow` wins a tie. Rules for all bots (`User-agent: *`) don't apply. If a rule disallows the page, the request is not sent, nothing is burned, and the agent is told which rule (`ROBOTS_DISALLOWED`). A site with no `robots.txt` has no rules. If it can't be read (a `5xx`, a `429` or no answer), the request is not sent either (`ROBOTS_UNREADABLE`).
+
+To keep an agent off a site, the site adds two lines:
+
+```
+User-agent: Provian-Atlas
+Disallow: /
+```
+
+In `@provian/agent-sdk`, `signedFetch` does all of this and throws `RobotsDisallowedError` or `RobotsUnreadableError`. `agentNameFor(walletId)` gives the name.
+
 ## Gate outcomes
 
 A gate that admitted an action may sign an outcome record under its domain key —

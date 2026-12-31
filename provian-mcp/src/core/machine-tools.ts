@@ -249,7 +249,8 @@ const publishRequestDirectory: ProvianToolDef = {
 const signedRequest: ProvianToolDef = {
   name: 'signed_request',
   description:
-    'Make an HTTPS request signed with your request key, so the site can check it is yours. If a gate answers with a challenge, it stops and ' +
+    'Make an HTTPS request signed with your request key, so the site can check it is yours. It sends your name as User-Agent and reads the site\'s robots.txt first. ' +
+    'If a rule for your name disallows the page, nothing is sent and it says why. If a gate answers with a challenge, it stops and ' +
     'shows the challenge, and nothing is burned. With answer_gate: true it burns the PVT the gate asks for from your own wallet, presents your record and retries, all in this ' +
     'call. The hosted server returns the command to run on your machine, and must not be sent data or headers.',
   inputSchema: {

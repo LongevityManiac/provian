@@ -28,6 +28,8 @@ export interface RequestKey {
   /** RFC 7638 thumbprint (SHA-256, base64url) — the `keyid` and the bound `request_key_thumbprint`. */
   readonly thumbprint: string;
   readonly privateKey: KeyObject;
+  /** Whose key it is, when it was loaded for a wallet. */
+  readonly owner?: { readonly walletId: string; readonly home?: string };
 }
 
 export const REQUEST_KEY_THUMBPRINT_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -73,15 +75,16 @@ export function requestKeyPath(walletId: string, home = os.homedir()): string {
  */
 export function loadOrCreateRequestKey(walletId: string, opts: { home?: string } = {}): RequestKey {
   const file = requestKeyPath(walletId, opts.home);
+  const owner = { walletId, ...(opts.home === undefined ? {} : { home: opts.home }) };
   if (fs.existsSync(file)) {
     const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as { v?: unknown; wallet_id?: unknown; private_key_pem?: unknown };
     if (raw.v !== 1 || raw.wallet_id !== walletId || typeof raw.private_key_pem !== 'string') {
       throw new Error(`the request key file ${file} is not this wallet's; it was left unchanged`);
     }
-    return requestKeyFromPrivate(raw.private_key_pem);
+    return { ...requestKeyFromPrivate(raw.private_key_pem), owner };
   }
   const key = generateRequestKey();
   const pem = key.privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
   atomicReplacePrivateFile(file, JSON.stringify({ v: 1, wallet_id: walletId, public_jwk: key.publicJwk, private_key_pem: pem }));
-  return key;
+  return { ...key, owner };
 }

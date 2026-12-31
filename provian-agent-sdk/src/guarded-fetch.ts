@@ -18,6 +18,8 @@ export class EgressRefusedError extends Error {
 export interface GuardedFetchOptions {
   readonly fetchFn?: typeof globalThis.fetch;
   readonly resolveHost?: HostResolver;
+  /** Return a redirect without its body instead of throwing. It is never followed: the caller sends the next hop through this guard. */
+  readonly returnRedirects?: boolean;
 }
 
 function abortable<T>(promise: Promise<T>, signal?: AbortSignal | null): Promise<T> {
@@ -188,6 +190,7 @@ export async function guardedFetch(
     const res = await abortable(f(input, requestInit), signal);
     if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) {
       void res.body?.cancel().catch(() => undefined);
+      if (options.returnRedirects && res.status >= 300) { cleanup(); return new Response(null, { status: res.status, headers: res.headers }); }
       throw new Error('egress redirect refused');
     }
     if (!res.body) { cleanup(); return res; }

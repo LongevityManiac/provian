@@ -13,7 +13,8 @@
  * is sent; `signature-agent` when that header is sent. `expires - created` is 60 seconds; the nonce
  * is 32 random bytes; `keyid` is the key's RFC 7638 thumbprint.
  *
- * `signedFetch` flow against a gate:
+ * `signedFetch` sends the agent's name as `User-Agent` and first reads the site's robots.txt
+ * (robots.ts). A page a rule for that name disallows is never requested. Against a gate:
  *   1. Send the request signed.
  *   2. `401` with `WWW-Authenticate: Provian challenge="…"` / `Provian-Challenge` → verify the signed
  *      challenge before anything is burned, present with this request key bound (and the device
@@ -25,7 +26,7 @@
  *   4. After the gate opens a window, later requests carry only the signature.
  */
 import { createHash, randomBytes, sign as edSign, verify as edVerify, createPublicKey } from 'crypto';
-import { guardedFetcher } from './guarded-fetch';
+import { guardedFetch, guardedFetcher } from './guarded-fetch';
 import { compactPresentationToken } from './presentation-verify';
 import type { HostResolver } from './egress-guard';
 import { ProvianError } from './errors';
@@ -40,6 +41,8 @@ import {
   type FetchRequesterKeys,
 } from './challenge';
 import { jwkThumbprint, type Ed25519PublicJwk, type RequestKey } from './request-key';
+import { readRobots, refuseDisallowed, requireAgentName, type RobotsRule } from './robots';
+import { agentNameFor, agentNameOf } from './web-bot-auth';
 import {
   buildPaymentHeader,
   decodePaymentRequired,
@@ -55,6 +58,8 @@ export const REQUEST_KEY_HEADER = 'provian-request-key';
 export const PROVIAN_CHALLENGE_HEADER = 'provian-challenge';
 export const PRESENTATION_EXTENSION_KEY = 'provian-presentation';
 export const SIGNATURE_WINDOW_SECONDS = 60;
+/** How long one signedFetch keeps a site's robots.txt. */
+const ROBOTS_KEPT_SECONDS = 600;
 
 /** The parts of a request a signature covers. */
 export interface SignableRequest {
@@ -213,6 +218,12 @@ export interface SignedFetchOptions {
   readonly requestKey: RequestKey;
   /** The published directory to name in `Signature-Agent` (web-bot-auth.ts `signatureAgentFor`). Absent: none is named. */
   readonly signatureAgent?: string | null;
+  /**
+   * The agent's name, sent as `User-Agent` and looked for in robots.txt. Default: the name of the
+   * hostname in `signatureAgent`, else of the wallet the request key was loaded for (web-bot-auth.ts
+   * `agentNameFor`). Without either it is required.
+   */
+  readonly agentName?: string;
   /** Answer a challenge (burn + present with the request key bound). Absent: a challenge is returned as is. */
   readonly present?: PresentForChallenge;
   /** Pay an x402 402 with the agent's own key, never above `maxAmountAtomic` (USDC atomic units). */
@@ -245,7 +256,8 @@ async function readRequest(input: string | URL | Request, init?: RequestInit): P
 }
 
 /**
- * A fetch that signs every request with the agent's request key and answers a gate's Provian
+ * A fetch that names the agent, follows the robots.txt rules written for that name
+ * ({@link RobotsDisallowedError}), signs every request with the agent's request key and answers a gate's Provian
  * challenge (and an x402 payment demand) in one retry. Every request leaves through the SDK egress
  * guard. A signed challenge that does not verify, has expired or names another presenter is refused
  * before anything is burned ({@link ChallengeRefusedError}).
@@ -253,16 +265,34 @@ async function readRequest(input: string | URL | Request, init?: RequestInit): P
 export function createSignedFetch(opts: SignedFetchOptions): (input: string | URL | Request, init?: RequestInit) => Promise<Response> {
   const base = guardedFetcher(opts.fetchFn, opts.resolveHost);
   const now = opts.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
-  const send = async (r: { url: URL; method: string; headers: Record<string, string>; body?: Uint8Array }, extra: Record<string, string>): Promise<Response> => {
-    const signed = signRequest({
-      method: r.method, authority: r.url.host, path: r.url.pathname, query: r.url.search.replace(/^\?/, ''),
-      headers: { ...r.headers, ...(opts.signatureAgent ? { 'signature-agent': opts.signatureAgent } : {}), ...extra }, ...(r.body ? { body: r.body } : {}),
-    }, opts.requestKey, { created: now() });
-    return base(r.url.toString(), { method: r.method, headers: signed, ...(r.body ? { body: r.body } : {}), redirect: 'manual' });
+  const { owner } = opts.requestKey;
+  const directoryHost = /^"https:\/\/([a-z0-9.-]+)"$/.exec(opts.signatureAgent ?? '')?.[1];
+  const name = opts.agentName ?? (directoryHost !== undefined ? agentNameOf(directoryHost) : owner !== undefined ? agentNameFor(owner.walletId, owner) : undefined);
+  if (name === undefined) throw new ProvianError('pass agentName: every signed request names the agent that sends it', 'AGENT_NAME_REQUIRED');
+  requireAgentName(name);
+  interface Outgoing { url: URL; method: string; headers: Record<string, string>; body?: Uint8Array }
+  // The name goes last: a header the caller passes can't change who is asking.
+  const sign = (r: Outgoing, extra: Record<string, string>): Record<string, string> => signRequest({
+    method: r.method, authority: r.url.host, path: r.url.pathname, query: r.url.search.replace(/^\?/, ''),
+    headers: { ...r.headers, ...(opts.signatureAgent ? { 'signature-agent': opts.signatureAgent } : {}), ...extra, 'user-agent': name }, ...(r.body ? { body: r.body } : {}),
+  }, opts.requestKey, { created: now() });
+  const send = (r: Outgoing, extra: Record<string, string>): Promise<Response> =>
+    base(r.url.toString(), { method: r.method, headers: sign(r, extra), ...(r.body ? { body: r.body } : {}), redirect: 'manual' });
+  // Signed too, so a site that turns unknown bots away still shows this one its rules.
+  const robots = new Map<string, { rules: RobotsRule[]; until: number }>();
+  const rulesOf = async (origin: string): Promise<RobotsRule[]> => {
+    const kept = robots.get(origin);
+    if (kept !== undefined && kept.until > now()) return kept.rules;
+    const rules = await readRobots(origin, name, (url, signal) => guardedFetch(url.toString(), { headers: sign({ url, method: 'GET', headers: {} }, {}), signal },
+      { fetchFn: opts.fetchFn, resolveHost: opts.resolveHost, returnRedirects: true }));
+    if (robots.size >= 1_000) robots.clear();
+    robots.set(origin, { rules, until: now() + ROBOTS_KEPT_SECONDS });
+    return rules;
   };
 
   return async (input, init) => {
     const req = await readRequest(input, init);
+    refuseDisallowed(req.url, name, await rulesOf(req.url.origin));
     const first = await send(req, {});
     if (first.status !== 401 && first.status !== 402) return first;
 

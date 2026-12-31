@@ -1,4 +1,8 @@
 User-agent: *
 Allow: /
 
+# A test page. Atlas, the founding agent, follows the rules that name him.
+User-agent: Provian-Atlas
+Disallow: /robots-test/
+
 Sitemap: https://provian.ai/sitemap.xml

@@ -62,10 +62,10 @@ function harness(opts: { respond?: (c: Call) => { status?: number; body: unknown
     return { ok: status >= 200 && status < 300, status, json: async () => body } as Response;
   }) as unknown as typeof fetch;
   const agent: InstalledAgent = {
-    walletId: 'wallet_aw_bot',
+    walletId: 'wallet_aw_testbot1',
     address: ADDRESS,
     apiSecret: API_SECRET,
-    config: { relayUrl: 'https://relay.test', walletId: 'wallet_aw_bot', apiKey: API_KEY, apiSecret: API_SECRET },
+    config: { relayUrl: 'https://relay.test', walletId: 'wallet_aw_testbot1', apiKey: API_KEY, apiSecret: API_SECRET },
     withKey: async (fn) => { keyUses++; return fn(KEY_BARE); },
   };
   const transferToken = vi.fn(async () => ({ hash: TX }) as never);
@@ -326,7 +326,7 @@ describe('reply policy on the read, and the approval verbs (item 4)', () => {
     } });
     const asked = await h.run('request-approval', '--description', 'Reply to Ann in thread t9: yes, happy to help');
     expect(asked.code).toBe(0);
-    expect(h.calls.find((c) => c.path === '/v1/agent/wallet/wallet_aw_bot/request-approval')?.body).toMatchObject({ action_description: 'Reply to Ann in thread t9: yes, happy to help' });
+    expect(h.calls.find((c) => c.path === '/v1/agent/wallet/wallet_aw_testbot1/request-approval')?.body).toMatchObject({ action_description: 'Reply to Ann in thread t9: yes, happy to help' });
     const list = await h.run('approvals', '--status', 'satisfied');
     expect((list.json.requests as unknown[])[0]).toMatchObject({ request_id: 'har_1', status: 'satisfied', decision: 'approved' });
     expect(h.calls.find((c) => c.path.endsWith('/approval-requests'))?.url).toContain('status=satisfied');
@@ -342,7 +342,7 @@ describe('reply policy on the read, and the approval verbs (item 4)', () => {
 
 describe('ask me first: a stranger\'s thread waits for the linked human, with no memory needed (item 4, )', () => {
   const agentPub = deriveMessageKeyPair(KEY_BARE).pubkeyB64u;
-  const sealed = sealThreadMessage('Can you help with my project?', { wallet_aw_bot: agentPub });
+  const sealed = sealThreadMessage('Can you help with my project?', { wallet_aw_testbot1: agentPub });
   const FUTURE = Date.now() + 86_400_000;
   type Approval = { request_id: string; subject_pe_id: string | null; status: string; decision: 'approved' | 'rejected' | null; expires_at_ms: number };
   const setup = (opts: { from: string; approvals?: Approval[] | 'fail' }) => {
@@ -352,10 +352,10 @@ describe('ask me first: a stranger\'s thread waits for the linked human, with no
       respond: (c) => {
         if (c.path === '/v1/threads/unread') return { body: { threads: [{ thread_id: 't9' }], reply_policy: { mode: 'ask_me_first', linked_human: 'user_frank' } } };
         if (c.path === '/v1/threads/t9/messages') return { body: {
-          thread: { thread_id: 't9', read_cursors: { wallet_aw_bot: 5 }, display_names: { [opts.from]: 'Ann' } },
+          thread: { thread_id: 't9', read_cursors: { wallet_aw_testbot1: 5 }, display_names: { [opts.from]: 'Ann' } },
           messages: [
-            { message_id: 'm1', pe_id: 'pe_m1', author_id: opts.from, kind: 'text', ciphertexts: { wallet_aw_bot: sealed.ciphertexts.wallet_aw_bot }, created_at: 6 },
-            { message_id: 'm2', pe_id: 'pe_m2', author_id: opts.from, kind: 'text', ciphertexts: { wallet_aw_bot: sealed.ciphertexts.wallet_aw_bot }, created_at: 8 },
+            { message_id: 'm1', pe_id: 'pe_m1', author_id: opts.from, kind: 'text', ciphertexts: { wallet_aw_testbot1: sealed.ciphertexts.wallet_aw_testbot1 }, created_at: 6 },
+            { message_id: 'm2', pe_id: 'pe_m2', author_id: opts.from, kind: 'text', ciphertexts: { wallet_aw_testbot1: sealed.ciphertexts.wallet_aw_testbot1 }, created_at: 8 },
           ],
         } };
         if (c.path.endsWith('/approval-requests')) {
@@ -427,15 +427,15 @@ describe('ask me first: a stranger\'s thread waits for the linked human, with no
 
 describe('threads --unread: the agent reads the mail the daemon delivered ', () => {
   const agentPub = deriveMessageKeyPair(KEY_BARE).pubkeyB64u;
-  const sealed = sealThreadMessage('Hey atlas - it\'s the operator', { wallet_aw_bot: agentPub });
+  const sealed = sealThreadMessage('Hey atlas - it\'s the operator', { wallet_aw_testbot1: agentPub });
   const respond = (c: Call): { status?: number; body: unknown } => {
     if (c.path === '/v1/threads/unread') return { body: { threads: [{ thread_id: 't1' }], count: 1 } };
     if (c.path === '/v1/threads/t1/messages') return { body: {
-      thread: { thread_id: 't1', anchor_kind: 'profile', anchor_id: 'wallet_aw_bot', read_cursors: { wallet_aw_bot: 5 }, display_names: { user_frank: 'the operator' } },
+      thread: { thread_id: 't1', anchor_kind: 'profile', anchor_id: 'wallet_aw_testbot1', read_cursors: { wallet_aw_testbot1: 5 }, display_names: { user_frank: 'the operator' } },
       messages: [
         { message_id: 'm_old', author_id: 'user_frank', kind: 'text', ciphertexts: {}, created_at: 4 },
-        { message_id: 'm_mine', author_id: 'wallet_aw_bot', kind: 'text', ciphertexts: {}, created_at: 6 },
-        { message_id: 'm_new', author_id: 'user_frank', kind: 'text', ciphertexts: { wallet_aw_bot: sealed.ciphertexts.wallet_aw_bot }, created_at: 7 },
+        { message_id: 'm_mine', author_id: 'wallet_aw_testbot1', kind: 'text', ciphertexts: {}, created_at: 6 },
+        { message_id: 'm_new', author_id: 'user_frank', kind: 'text', ciphertexts: { wallet_aw_testbot1: sealed.ciphertexts.wallet_aw_testbot1 }, created_at: 7 },
       ],
     } };
     return defaultRespond(c);
@@ -455,14 +455,14 @@ describe('threads --unread: the agent reads the mail the daemon delivered ', () 
   });
 
   it('pages back past one page: 150 unread are all returned (none silently marked read)', async () => {
-    const msg = (i: number) => ({ message_id: `m${i}`, author_id: 'user_frank', kind: 'text', ciphertexts: { wallet_aw_bot: sealed.ciphertexts.wallet_aw_bot }, created_at: 1_000 + i });
+    const msg = (i: number) => ({ message_id: `m${i}`, author_id: 'user_frank', kind: 'text', ciphertexts: { wallet_aw_testbot1: sealed.ciphertexts.wallet_aw_testbot1 }, created_at: 1_000 + i });
     const all = Array.from({ length: 150 }, (_, i) => msg(i));
     const h = harness({ respond: (c) => {
       if (c.path === '/v1/threads/unread') return { body: { threads: [{ thread_id: 't1' }] } };
       if (c.path === '/v1/threads/t1/messages') {
         const before = new URL(c.url).searchParams.get('before');
         const pool = before ? all.filter((m) => m.created_at < Number(before)) : all;
-        return { body: { thread: { read_cursors: { wallet_aw_bot: 500 }, display_names: {} }, messages: pool.slice(-100) } };
+        return { body: { thread: { read_cursors: { wallet_aw_testbot1: 500 }, display_names: {} }, messages: pool.slice(-100) } };
       }
       return defaultRespond(c);
     } });
@@ -720,7 +720,7 @@ describe('On-chain verbs', () => {
     expect(wallet.address.toLowerCase()).toBe(ADDRESS.toLowerCase());
     expect(params).toMatchObject({ token: 'USDC', to: RECIPIENT, amount: 1_500_000n, chain: 'base', rpcUrl: 'https://mainnet.base.org', waitForReceipt: true });
     expect((h.waitForReceipt.mock.calls[0] as unknown as [unknown])[0]).toMatchObject({ hash: TX, confirmations: 12 });
-    expect(h.calls[0]).toMatchObject({ path: '/v1/agent/wallet/wallet_aw_bot/transfer/record', body: { tx_hash: TX, chain: 'base', currency: 'usdc', to: RECIPIENT, amount_atomic: '1500000' } });
+    expect(h.calls[0]).toMatchObject({ path: '/v1/agent/wallet/wallet_aw_testbot1/transfer/record', body: { tx_hash: TX, chain: 'base', currency: 'usdc', to: RECIPIENT, amount_atomic: '1500000' } });
     expect(r.json).toMatchObject({ tx_hash: TX, pe_id: 'pe_transfer', verified: true });
   });
 
@@ -750,7 +750,7 @@ describe('On-chain verbs', () => {
   it('burn --tx-hash records the burn (await_finality) and returns the burn_id', async () => {
     const h = harness();
     const r = await h.run('burn', '--tx-hash', TX, '--amount', '5');
-    expect(h.calls[0]).toMatchObject({ path: '/v1/agent/wallet/wallet_aw_bot/burn/record', body: { tx_hash: TX, chain: 'base', amount_atomic: '5000000000000000000', await_finality: true } });
+    expect(h.calls[0]).toMatchObject({ path: '/v1/agent/wallet/wallet_aw_testbot1/burn/record', body: { tx_hash: TX, chain: 'base', amount_atomic: '5000000000000000000', await_finality: true } });
     expect(r.json).toMatchObject({ burn_id: 'burn_1', verified: true });
   });
 

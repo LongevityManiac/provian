@@ -8,6 +8,8 @@ Before the burn, `receipt-publish` checks that Provian accepts the wallet and st
 
 The recorder. `provian recorder` keeps a record of a person's work with AI tools on their own computer and sends the figures to the apps they connect: active time, sessions, tools and models, tokens, commits, files and lines changed, and how much they directed. It needs no wallet and no Provian account, and one line from the app installs and connects it. Prompts, code, commands, file names and conversations never leave the computer, and Provian's relay is not involved. A company's console can be shown each action's type, tool, time and result, only when the person turns it on. Turning on proof is a separate step, and earlier work stays recorded, not proven. Amended commits, merges and forked sessions are counted once, and a worktree can belong to its own project. Any app can receive reports: see `docs/RECORDER.md` and `examples/recorder-app`.
 
+Signed requests carry the agent's name. `signedFetch` and `signed-fetch` send it as `User-Agent`, for example `Provian-Atlas`, and first read the site's robots.txt. If a rule for that name disallows the page, the request is not sent and nothing is burned (`RobotsDisallowedError`). Rules for all bots (`User-agent: *`) don't apply. A request key that `loadOrCreateRequestKey` did not load now needs `agentName`.
+
 A gate can name the burn it asks for in its signed challenge, up to 500 PVT. The amount is shown before anything is burned.
 
 ## 1.32.0

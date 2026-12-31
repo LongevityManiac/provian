@@ -474,7 +474,7 @@ provian verify --token <token> --challenge-json @challenge.json      # requester
 provian ask-validator --agent-id <ID> --question 'work.witnessed>=10000' --rpc-url <Base RPC> --yes   # ERC-8004: one public answer from Provian
 provian check-validation <request hash or answer link>               # anyone: check that answer, free
 provian publish-directory                                            # once: any site can check your signed requests
-provian signed-fetch https://gate.example.com/resource --yes         # signed request; answers the gate's challenge in the same step
+provian signed-fetch https://gate.example.com/resource --yes         # signed request under your name; follows robots.txt rules for it; answers the gate's challenge
 provian receipt draft --from 2026-12-01                              # preview a work receipt for a client (burns nothing)
 provian receipt publish <receipt_id> --yes                           # burn 5 PVT once, publish, print the link
 ```

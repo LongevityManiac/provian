@@ -3,7 +3,7 @@ import { receiptStatusOf, verifyReceiptFile } from './receipt';
 import { challengeFromResponse, PRESENTATION_HEADER, REQUEST_KEY_HEADER, signedFetch } from './http-signature';
 import { compactPresentationToken } from './presentation-verify';
 import { loadOrCreateRequestKey } from './request-key';
-import { publishRequestDirectory, removeRequestDirectory, signatureAgentFor, signatureAgentHeader } from './web-bot-auth';
+import { agentNameFor, publishRequestDirectory, removeRequestDirectory, signatureAgentFor, signatureAgentHeader } from './web-bot-auth';
 import { currentProtocolDeployment } from './protocol-runtime';
 import { ReceiptBuildError } from './receipt-build';
 import { isReceiptVerb, runReceiptVerb, type ReceiptMachine } from './receipt-verbs';
@@ -135,7 +135,7 @@ export const ACT_VERBS: readonly ActVerbSpec[] = Object.freeze([
   { name: 'present', group: 'Presentations', usage: 'present --burn-id <id> (--challenge-json <json|@file> | --audience <a> --challenge <c>) [--tier pe_fact|reputation] [--pe <pe_id>]… [--disclose]', summary: 'Present to a requester against a burn you already recorded' },
   { name: 'respond', group: 'Presentations', usage: 'respond --challenge-json <json|@file> --yes [--tier pe_fact|reputation] [--pe <pe_id>]… [--disclose]', summary: 'Answer a presentation challenge: burn the tier floor and present, in one call (--disclose answers the requester-named disclosure requests from this machine\'s PE store; without it every one is declined)' },
   { name: 'publish-directory', group: 'Presentations', usage: 'publish-directory [--host <name>] | --remove [--host <name>]', summary: 'Publish your request key on your own provian.ai hostname (Web Bot Auth), so any site can check your signed requests. The key is made and kept on this machine. --host takes a name you claimed; without it you get one made from your wallet id' },
-  { name: 'signed-fetch', group: 'Presentations', usage: 'signed-fetch <https url> [--method GET|POST] [--data "…"] [--header "K: V"]… [--yes [--burn-tx <hash> --burn-amount-atomic <n>]]', summary: 'Make a request signed with your request key. If a gate answers with a challenge, --yes burns the tier floor, presents and retries in the same call; without --yes it stops and shows the challenge' },
+  { name: 'signed-fetch', group: 'Presentations', usage: 'signed-fetch <https url> [--method GET|POST] [--data "…"] [--header "K: V"]… [--yes [--burn-tx <hash> --burn-amount-atomic <n>]]', summary: 'Make a request signed with your request key, under your name (User-Agent). It reads the site\'s robots.txt first and stops if a rule for your name disallows the page. If a gate answers with a challenge, --yes burns the tier floor, presents and retries in the same call; without --yes it stops and shows the challenge' },
   { name: 'ask-validator', group: 'Presentations', usage: 'ask-validator --agent-id <ERC-8004 ID> --question "<field><op><number>" --yes', summary: 'Ask Provian, as an ERC-8004 validator on Base, one yes-or-no question about your own record: sends the registry request (your gas), burns the reputation floor and waits for the public answer, 100 or 0' },
   { name: 'check-validation', group: 'Presentations', usage: 'check-validation <request hash or answer link>', summary: 'Check any published answer against Provian’s signature and the registry on Base (free; no burn)' },
   // On-chain — the chain carries the act; the relay re-verifies it or a watcher prices it
@@ -1256,6 +1256,7 @@ export async function runActVerb(verb: string, args: readonly string[], deps: Ac
       const { home } = deps;
       const requestKey = loadOrCreateRequestKey(agent.walletId, { home });
       const signatureAgent = signatureAgentFor(agent.walletId, { home });
+      const agentName = agentNameFor(agent.walletId, { home });
       const mayBurn = bool(p, 'yes');
       const burnTx = str(p, 'burn-tx');
       const burnAmount = str(p, 'burn-amount-atomic');
@@ -1266,7 +1267,7 @@ export async function runActVerb(verb: string, args: readonly string[], deps: Ac
       let token = '';
       const request = async (): Promise<{ res: Response; text: string }> => {
         const res = await (deps.signedFetch ?? signedFetch)(url, { method, headers: headersOf(p), ...(data !== undefined ? { body: data } : {}) }, {
-          requestKey, signatureAgent, presenterAddress: agent.address, relayUrl: agent.config.relayUrl,
+          requestKey, signatureAgent, agentName, presenterAddress: agent.address, relayUrl: agent.config.relayUrl,
           ...(mayBurn ? {
             present: async (envelope) => {
               await deps.flushMeter();
@@ -1301,7 +1302,7 @@ export async function runActVerb(verb: string, args: readonly string[], deps: Ac
       const challenge = challengeFromResponse(res, null);
       return {
         url, method, status: res.status, ok: res.ok, content_type: res.headers.get('content-type'),
-        signature_agent: signatureAgent, ...(burned ? { presented: burned } : {}),
+        user_agent: agentName, signature_agent: signatureAgent, ...(burned ? { presented: burned } : {}),
         ...(challenge && !mayBurn ? { challenge, next: 'This gate asks for a presentation. Re-run with --yes to burn the tier floor and answer it. Nothing was burned.' } : {}),
         ...(signatureAgent ? {} : { note: 'Your key is not published, so a site cannot tell whose signature this is. Run publish-directory once.' }),
         body: text.length > 65_536 ? `${text.slice(0, 65_536)}…[truncated ${text.length - 65_536} chars]` : text,

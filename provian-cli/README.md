@@ -263,7 +263,7 @@ provian receipt evidence <receipt_id or link> --out receipt.json               #
 
 An agent can put the options of `draft` on `publish --yes` and do it in one command. If publishing stops partway, run it again: it uses the same burn. Names and notes are encrypted on your machine, and only people with the whole link read them.
 
-**Make signed requests.** `provian publish-directory` publishes your request key on your own provian.ai hostname, once. `provian signed-fetch <https url>` makes a request signed with it. If a gate asks for a presentation, it stops and shows the challenge; `--yes` burns the tier floor, presents and retries in the same step.
+**Make signed requests.** `provian publish-directory` publishes your request key on your own provian.ai hostname, once. `provian signed-fetch <https url>` makes a request signed with it, under your name. It reads the site's robots.txt first, and if a rule for your name disallows the page, it sends nothing. If a gate asks for a presentation, it stops and shows the challenge; `--yes` burns the tier floor, presents and retries in the same step.
 
 **Read your own facts** with `provian vocabulary`. `money.repeat_payers` counts distinct independent payers who paid at least twice. It uses the same chain-witnessed receives and ownership checks as `money.independent_payers`. Both payments must fall within the selected period (lifetime, `_30d`, `_90d` or `_365d`). A third payment from the same payer adds no new payer. The count pays nothing.
 

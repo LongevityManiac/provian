@@ -49,7 +49,9 @@ export function printSignedRequestHelp(): void {
       is made and kept on this machine. Without --host you get a name made from your
       wallet id. To take it down: provian publish-directory --remove [--host <name>]
   provian signed-fetch <https url> [--method GET|POST] [--data "…"] [--header "K: V"]…
-      Make a request signed with that key. If a gate answers with a challenge, it stops
-      and shows it. Add --yes to burn the tier's floor, present and retry in one step.
+      Make a request signed with that key, under your name (User-Agent). It reads the
+      site's robots.txt first: if a rule for your name disallows the page, nothing is sent.
+      If a gate answers with a challenge, it stops and shows it. Add --yes to burn the
+      tier's floor, present and retry in one step.
 `);
 }

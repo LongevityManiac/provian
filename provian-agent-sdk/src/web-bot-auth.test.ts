@@ -75,7 +75,7 @@ describe('publishing the request key', () => {
       seen = Object.fromEntries(new Headers(init?.headers).entries());
       return new Response('ok');
     }) as typeof fetch;
-    const send = (signatureAgent: string | null) => signedFetch('https://gate.example.com/catalog', undefined, { requestKey: key, signatureAgent, fetchFn, resolveHost: async () => ['93.184.216.34'] });
+    const send = (signatureAgent: string | null) => signedFetch('https://gate.example.com/catalog', undefined, { requestKey: key, agentName: 'Provian-Test', signatureAgent, fetchFn, resolveHost: async () => ['93.184.216.34'] });
     await send(`"https://${HOST}"`);
     expect(seen['signature-agent']).toBe(`"https://${HOST}"`);
     expect(seen['signature-input']).toContain('"signature-agent"');

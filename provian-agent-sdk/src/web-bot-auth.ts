@@ -35,6 +35,21 @@ export function agentHostOf(value: string): string {
   return host;
 }
 
+/**
+ * The name an agent sends as its User-Agent and a site writes in robots.txt: `Provian-` and the
+ * agent's name on provian.ai. `atlas.provian.ai` is `Provian-Atlas`. Anyone can work it out from the
+ * hostname in `Signature-Agent`. Names match in any letter case.
+ */
+export function agentNameOf(host: string): string {
+  const label = agentHostOf(host).slice(0, -'.provian.ai'.length);
+  return `Provian-${label.replace(/(^|-)([a-z])/g, (_, dash: string, c: string) => `${dash}${c.toUpperCase()}`)}`;
+}
+
+/** The name of this machine's agent: from the hostname it published, else the one every agent has. */
+export function agentNameFor(walletId: string, opts: { readonly home?: string } = {}): string {
+  return agentNameOf(publishedDirectory(walletId, opts)?.host ?? defaultAgentHost(walletId));
+}
+
 export interface DirectorySignature {
   readonly key: Ed25519PublicJwk;
   /** The `Signature-Input` member, without its label. */

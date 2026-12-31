@@ -97,6 +97,7 @@ function gate(opts: { paid?: boolean; challenge?: ChallengeEnvelope }) {
   const windows = new Set<string>();
   const fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
+    if (url.pathname === '/robots.txt') return new Response('', { status: 404 });
     const headers: Record<string, string> = {};
     new Headers(init?.headers).forEach((v, k) => { headers[k] = v; });
     seen.push({ headers, url: url.toString() });
@@ -123,7 +124,7 @@ describe('signedFetch', () => {
     const key = generateRequestKey();
     const g = gate({});
     const present = vi.fn<PresentForChallenge>(async (_env, ctx) => ({ token: `TOKEN-${ctx.requestKey.thumbprint}` }));
-    const f = createSignedFetch({ requestKey: key, present, fetchRequesterKeys, fetchFn: g.fetchFn, nowSeconds: () => NOW });
+    const f = createSignedFetch({ agentName: 'Provian-Test', requestKey: key, present, fetchRequesterKeys, fetchFn: g.fetchFn, nowSeconds: () => NOW });
     const res = await f('https://gate.test/r?x=1');
     expect(res.status).toBe(200);
     expect(present).toHaveBeenCalledTimes(1);
@@ -142,7 +143,7 @@ describe('signedFetch', () => {
     const key = generateRequestKey();
     const g = gate({ paid: true });
     const present = vi.fn<PresentForChallenge>(async () => ({ token: 'T' }));
-    const f = createSignedFetch({ requestKey: key, present, fetchRequesterKeys, fetchFn: g.fetchFn, nowSeconds: () => NOW,
+    const f = createSignedFetch({ agentName: 'Provian-Test', requestKey: key, present, fetchRequesterKeys, fetchFn: g.fetchFn, nowSeconds: () => NOW,
       pay: { wallet: { privateKeyHex: PAY_KEY, address: privateKeyToAddress(PAY_KEY as `0x${string}`) }, maxAmountAtomic: 20000n } });
     const res = await f('https://gate.test/paid', { method: 'POST', body: '{"q":1}' });
     expect(res.status).toBe(200);
@@ -155,7 +156,7 @@ describe('signedFetch', () => {
   it('RED: a 402 this fetch cannot pay is returned as is — nothing presented (nothing burned)', async () => {
     const g = gate({ paid: true });
     const present = vi.fn<PresentForChallenge>(async () => ({ token: 'T' }));
-    const res = await createSignedFetch({ requestKey: generateRequestKey(), present, fetchRequesterKeys, fetchFn: g.fetchFn, nowSeconds: () => NOW })('https://gate.test/paid');
+    const res = await createSignedFetch({ agentName: 'Provian-Test', requestKey: generateRequestKey(), present, fetchRequesterKeys, fetchFn: g.fetchFn, nowSeconds: () => NOW })('https://gate.test/paid');
     expect(res.status).toBe(402);
     expect(present).not.toHaveBeenCalled();
   });
@@ -163,7 +164,7 @@ describe('signedFetch', () => {
   it('RED: a payment above the ceiling refuses before anything is presented', async () => {
     const g = gate({ paid: true });
     const present = vi.fn<PresentForChallenge>(async () => ({ token: 'T' }));
-    const f = createSignedFetch({ requestKey: generateRequestKey(), present, fetchRequesterKeys, fetchFn: g.fetchFn, nowSeconds: () => NOW,
+    const f = createSignedFetch({ agentName: 'Provian-Test', requestKey: generateRequestKey(), present, fetchRequesterKeys, fetchFn: g.fetchFn, nowSeconds: () => NOW,
       pay: { wallet: { privateKeyHex: PAY_KEY, address: privateKeyToAddress(PAY_KEY as `0x${string}`) }, maxAmountAtomic: 1n } });
     await expect(f('https://gate.test/paid')).rejects.toThrow();
     expect(present).not.toHaveBeenCalled();
@@ -173,11 +174,11 @@ describe('signedFetch', () => {
     const tampered = { ...gateChallenge(), challenge: 'y'.repeat(64) };
     const g = gate({ challenge: tampered });
     const present = vi.fn<PresentForChallenge>(async () => ({ token: 'T' }));
-    const f = createSignedFetch({ requestKey: generateRequestKey(), present, fetchRequesterKeys, fetchFn: g.fetchFn, nowSeconds: () => NOW });
+    const f = createSignedFetch({ agentName: 'Provian-Test', requestKey: generateRequestKey(), present, fetchRequesterKeys, fetchFn: g.fetchFn, nowSeconds: () => NOW });
     await expect(f('https://gate.test/r')).rejects.toBeInstanceOf(ChallengeRefusedError);
     expect(present).not.toHaveBeenCalled();
     const g2 = gate({});
-    const late = createSignedFetch({ requestKey: generateRequestKey(), present, fetchRequesterKeys, fetchFn: g2.fetchFn, nowSeconds: () => NOW + 10_000 });
+    const late = createSignedFetch({ agentName: 'Provian-Test', requestKey: generateRequestKey(), present, fetchRequesterKeys, fetchFn: g2.fetchFn, nowSeconds: () => NOW + 10_000 });
     await expect(late('https://gate.test/r')).rejects.toBeInstanceOf(ChallengeRefusedError);
     expect(present).not.toHaveBeenCalled();
   });
@@ -189,7 +190,7 @@ describe('signedFetch', () => {
     }, GATE_KEY.privateKeyPem);
     const g = gate({ challenge: otherDomain });
     const present = vi.fn<PresentForChallenge>(async () => ({ token: 'T' }));
-    const f = createSignedFetch({ requestKey: generateRequestKey(), present, fetchRequesterKeys, fetchFn: g.fetchFn, nowSeconds: () => NOW });
+    const f = createSignedFetch({ agentName: 'Provian-Test', requestKey: generateRequestKey(), present, fetchRequesterKeys, fetchFn: g.fetchFn, nowSeconds: () => NOW });
     await expect(f('https://evil.test/r')).rejects.toBeInstanceOf(ChallengeRefusedError);
     expect(present).not.toHaveBeenCalled();
 
@@ -199,6 +200,7 @@ describe('signedFetch', () => {
     }, GATE_KEY.privateKeyPem);
     const gWallet = gate({ challenge: walletEnv });
     const fWallet = createSignedFetch({
+      agentName: 'Provian-Test',
       requestKey: generateRequestKey(), present, fetchRequesterKeys,
       fetchFn: (async (input: string | URL | Request, init?: RequestInit) => {
         if (String(input).endsWith('/v1/present/jwks')) return new Response(JSON.stringify({ keys: [GATE_KEY.publicJwk] }), { status: 200 });
@@ -213,8 +215,8 @@ describe('signedFetch', () => {
 
   it('RED: a private destination is refused by the egress guard before any request leaves', async () => {
     const g = gate({});
-    const f = createSignedFetch({ requestKey: generateRequestKey(), fetchFn: g.fetchFn, nowSeconds: () => NOW });
-    await expect(f('https://127.0.0.1/r')).rejects.toThrow();
+    const f = createSignedFetch({ agentName: 'Provian-Test', requestKey: generateRequestKey(), fetchFn: g.fetchFn, nowSeconds: () => NOW });
+    await expect(f('https://127.0.0.1/r')).rejects.toThrow('egress refused');
     expect(g.seen).toHaveLength(0);
   });
 });

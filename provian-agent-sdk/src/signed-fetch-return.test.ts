@@ -19,7 +19,7 @@ import path from 'path';
 const NOW = 1_790_000_100;
 const KEY = 'a'.repeat(64);
 const RPC = 'https://base-rpc.test';
-const WALLET = 'wallet_aw_me';
+const WALLET = 'wallet_aw_testme01';
 const BURN_TX = '0x' + 'be'.repeat(32);
 const GATE_KEY = generateRequesterKey({ kid: 'k1' });
 const RETURN_URL = 'https://gate.example.com/gates/resource/decide';
@@ -109,7 +109,7 @@ describe('signedFetch with a return-enabled challenge (the README example)', () 
     const w = world();
     const requestKey = generateRequestKey();
     const fetchSigned = createSignedFetch({
-      requestKey,
+      agentName: 'Provian-Test', requestKey,
       present: async (env, { requestKey }) =>
         w.institutions.respondToChallenge(env, { privateKeyHex: KEY, rpcUrl: RPC, requestKey, deliver: true, fetchRequesterKeys, nowSeconds: NOW }),
       fetchRequesterKeys, fetchFn: w.fetchFn, nowSeconds: () => NOW,

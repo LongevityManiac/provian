@@ -1222,6 +1222,13 @@ x402 payment first (ceiling `pay.maxAmountAtomic`), then presents, and sends bot
 the same retry; a `402` it cannot pay is returned without presenting. Requests leave
 through the SDK egress guard.
 
+Every request sends the agent's name as `User-Agent` (`agentNameFor(walletId)`, for example
+`Provian-Atlas`), whatever `User-Agent` you pass. Before the first request to a site it reads
+`robots.txt` and follows the rules in the groups that name this agent, not the ones for all bots
+(`User-agent: *`). A disallowed page throws `RobotsDisallowedError`, and a `robots.txt` that can't
+be read throws `RobotsUnreadableError`. In both cases the request was not sent and nothing was
+burned. A request key that `loadOrCreateRequestKey` did not load needs `agentName`.
+
 ```ts
 const requestKey = loadOrCreateRequestKey(walletId);
 const fetchSigned = createSignedFetch({
