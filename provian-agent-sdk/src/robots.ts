@@ -36,10 +36,12 @@ export function robotsRulesFor(text: string, agentName: string): RobotsRule[] {
   // Agent lines in a row share one group. The first rule after them ends the run.
   let naming = false;
   for (const raw of text.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/)) {
-    const line = /^\s*([A-Za-z-]+)\s*:\s*(.*?)\s*$/.exec(raw.replace(/#.*$/, ''));
-    if (line === null) continue;
-    const key = line[1].toLowerCase();
-    const value = line[2];
+    // No pattern here: a site writes these lines, and a long one must not take long to read.
+    const [line] = raw.split('#', 1);
+    const colon = line.indexOf(':');
+    if (colon < 0) continue;
+    const key = line.slice(0, colon).trim().toLowerCase();
+    const value = line.slice(colon + 1).trim();
     if (key === 'user-agent') {
       if (!naming) named = false;
       naming = true;
@@ -53,42 +55,36 @@ export function robotsRulesFor(text: string, agentName: string): RobotsRule[] {
   return rules;
 }
 
-/** One spelling per octet, so `%7Eme` and `~me` are the same path. */
-function normalized(path: string): string {
-  return path
-    .replace(/[^\x21-\x7e]+/g, (s) => [...Buffer.from(s, 'utf8')].map((b) => `%${b.toString(16).padStart(2, '0')}`).join(''))
-    .replace(/%([0-9A-Fa-f]{2})/g, (whole, hex: string) => {
-      const c = String.fromCharCode(parseInt(hex, 16));
-      return /[A-Za-z0-9._~-]/.test(c) ? c : whole.toUpperCase();
-    });
-}
+/** The octets a path stands for, one character each. `%7Eme` and `~me` are one path, and so are `?u=https%3A%2F%2Fa` and `?u=https://a`. */
+const octets = (path: string): string => Buffer.from(path, 'utf8').toString('latin1')
+  .replace(/%([0-9A-Fa-f]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
 
-/** `*` is any run of characters and a final `$` is the end. Anything else is a prefix. */
-function matches(pattern: string, path: string): boolean {
-  const ends = pattern.endsWith('$');
-  const parts = (ends ? pattern.slice(0, -1) : pattern).split('*');
-  if (!path.startsWith(parts[0])) return false;
-  if (parts.length === 1) return !ends || path.length === parts[0].length;
+/** How many octets of rule cover `path`, or null when it doesn't. In a rule `*` is any run and a final `$` is the end; `%2A` and `%24` are the characters. */
+function covers(rule: string, path: string): number | null {
+  const ends = rule.endsWith('$');
+  const parts = (ends ? rule.slice(0, -1) : rule).split('*').map(octets);
+  const length = parts.reduce((n, part) => n + part.length, parts.length - 1 + (ends ? 1 : 0));
+  if (!path.startsWith(parts[0])) return null;
+  if (parts.length === 1) return !ends || path.length === parts[0].length ? length : null;
   let at = parts[0].length;
   const last = parts.length - 1;
   for (let i = 1; i <= last; i += 1) {
-    if (i === last && ends) return path.length - parts[i].length >= at && path.endsWith(parts[i]);
+    if (i === last && ends) return path.length - parts[i].length >= at && path.endsWith(parts[i]) ? length : null;
     const found = path.indexOf(parts[i], at);
-    if (found < 0) return false;
+    if (found < 0) return null;
     at = found + parts[i].length;
   }
-  return true;
+  return length;
 }
 
 /** The rule that disallows `path` (path and query), or null. The longest match wins, and Allow wins a tie. */
 export function disallowedBy(rules: readonly RobotsRule[], path: string): RobotsRule | null {
-  const target = normalized(path);
+  const target = octets(path);
   if (target === '/robots.txt') return null;
   let best: { rule: RobotsRule; length: number } | null = null;
   for (const rule of rules) {
-    const pattern = normalized(rule.path);
-    if (!matches(pattern, target)) continue;
-    if (best === null || pattern.length > best.length || (pattern.length === best.length && rule.allow)) best = { rule, length: pattern.length };
+    const length = covers(rule.path, target);
+    if (length !== null && (best === null || length > best.length || (length === best.length && rule.allow))) best = { rule, length };
   }
   return best === null || best.rule.allow ? null : best.rule;
 }
@@ -96,7 +92,7 @@ export function disallowedBy(rules: readonly RobotsRule[], path: string): Robots
 /** The site told this agent not to open the page. */
 export class RobotsDisallowedError extends ProvianError {
   constructor(readonly agentName: string, readonly robotsUrl: string, readonly rule: RobotsRule) {
-    super(`${robotsUrl} tells ${agentName} not to open this page (Disallow: ${rule.path}). The request was not sent and nothing was burned`, 'ROBOTS_DISALLOWED');
+    super(`${robotsUrl} tells ${agentName} not to open this page (Disallow: ${rule.path.length > 200 ? `${rule.path.slice(0, 200)}…` : rule.path}). The request was not sent and nothing was burned`, 'ROBOTS_DISALLOWED');
     this.name = 'RobotsDisallowedError';
   }
 }

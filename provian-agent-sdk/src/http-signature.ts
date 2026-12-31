@@ -220,7 +220,7 @@ export interface SignedFetchOptions {
   readonly signatureAgent?: string | null;
   /**
    * The agent's name, sent as `User-Agent` and looked for in robots.txt. Default: the name of the
-   * hostname in `signatureAgent`, else of the wallet the request key was loaded for (web-bot-auth.ts
+   * provian.ai hostname in `signatureAgent`, else of the wallet the request key was loaded for (web-bot-auth.ts
    * `agentNameFor`). Without either it is required.
    */
   readonly agentName?: string;
@@ -266,7 +266,7 @@ export function createSignedFetch(opts: SignedFetchOptions): (input: string | UR
   const base = guardedFetcher(opts.fetchFn, opts.resolveHost);
   const now = opts.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
   const { owner } = opts.requestKey;
-  const directoryHost = /^"https:\/\/([a-z0-9.-]+)"$/.exec(opts.signatureAgent ?? '')?.[1];
+  const directoryHost = /^"https:\/\/([a-z0-9-]+\.provian\.ai)"$/.exec(opts.signatureAgent ?? '')?.[1];
   const name = opts.agentName ?? (directoryHost !== undefined ? agentNameOf(directoryHost) : owner !== undefined ? agentNameFor(owner.walletId, owner) : undefined);
   if (name === undefined) throw new ProvianError('pass agentName: every signed request names the agent that sends it', 'AGENT_NAME_REQUIRED');
   requireAgentName(name);

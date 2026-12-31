@@ -43,12 +43,19 @@ describe('which pages a rule covers', () => {
     ['the query is part of the page', named('Disallow: /s?q='), '/s?q=1', '/s?q='],
     ['one spelling per octet', named('Disallow: /%7eme/%e2%82%ac'), '/~me/%E2%82%AC', '/%7eme/%e2%82%ac'],
     ['letters outside ASCII', named('Disallow: /€'), '/%E2%82%AC/1', '/€'],
-    ['an encoded slash is not a slash', named('Disallow: /a/b'), '/a%2Fb', null],
+    ['an address inside the query', named('Disallow: /r?u=https%3A%2F%2Fa.com'), '/r?u=https://a.com', '/r?u=https%3A%2F%2Fa.com'],
+    ['a star written as a character', named('Disallow: /file-%2A.html'), '/file-*.html', '/file-%2A.html'],
+    ['a star written as a character is not any run', named('Disallow: /file-%2A.html'), '/file-1.html', null],
+    ['a dollar written as a character', named('Disallow: /a%24'), '/a$b', '/a%24'],
+    ['characters the browser encodes', named('Disallow: /{id}'), '/%7Bid%7D', '/{id}'],
+    ['either side encoded', named('Disallow: /@me(1)'), '/%40me%281%29', '/@me(1)'],
+    ['a longer spelling is not a longer rule', named('Disallow: /%61%62', 'Allow: /abc'), '/abcd', null],
     ['robots.txt itself is always open', named('Disallow: /'), '/robots.txt', null],
   ])('%s', (_, robots, target, rule) => { expect(blocked(robots, target)).toBe(rule); });
 
-  it('a pattern full of stars is answered at once', () => {
+  it('RED: no line can keep it busy', () => {
     const start = Date.now();
+    expect(blocked(`User-agent: *\nDisallow: /${' '.repeat(400_000)}x\n${'#'.repeat(100_000)}\u2028\nUser-agent: Provian-Atlas\nDisallow: /x`, '/x')).toBe('/x');
     expect(blocked(named(`Disallow: /${'*a'.repeat(200)}b`), `/${'a'.repeat(5_000)}`)).toBeNull();
     expect(Date.now() - start).toBeLessThan(500);
   });
@@ -148,7 +155,11 @@ describe('a signed request', () => {
     const rest = { fetchFn, resolveHost: async () => ['93.184.216.34'] };
     await createSignedFetch({ requestKey: loadOrCreateRequestKey('wallet_aw_94ee6b1e-3ffc', { home }), ...rest })('https://site.test/');
     expect(seen).toEqual(['Provian-Aw-94ee6b1e-3ffc', 'Provian-Aw-94ee6b1e-3ffc']);
+    // A directory on another host names no Provian agent, so the wallet does.
+    await createSignedFetch({ requestKey: loadOrCreateRequestKey('wallet_aw_94ee6b1e-3ffc', { home }), signatureAgent: '"https://bots.example.com"', ...rest })('https://site.test/');
+    expect(seen.pop()).toBe('Provian-Aw-94ee6b1e-3ffc');
     expect(() => createSignedFetch({ requestKey: key, ...rest })).toThrow(/agentName/);
+    expect(() => createSignedFetch({ requestKey: key, signatureAgent: '"https://bots.example.com"', ...rest })).toThrow(/agentName/);
     expect(() => createSignedFetch({ requestKey: key, agentName: 'Bad name\r\nX: 1', ...rest })).toThrow(/letters/);
   });
 });
