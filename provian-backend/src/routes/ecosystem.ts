@@ -231,6 +231,12 @@ export function createEcosystemRouter(db?: Pick<Firestore, 'collection'>, option
           pull: ['GET /v1/archive/days/:day/object', 'GET /v1/archive/device/days/:day/object', 'GET /v1/archive/mobile/days/:wallet/:day/object'],
           note: 'Your PEs stay yours: the Archive keeps encrypted days you choose to pay for. One object per uploaded part, written once and never replaced, sealed on the owner\'s device to the owner (and an agent\'s linked human), each PE with its proof against that day\'s anchor; the relay holds ciphertext and a small index only. With it on, devices keep the most recent 30 days and pull older days back to present them. When the paid space is used up and the next GB is not paid, new days stay on the devices; nothing is deleted.',
         },
+        work_receipts: {
+          status: 'live',
+          endpoints: ['POST /v1/receipts', 'POST /v1/receipts/:id/acts', 'POST /v1/receipts/:id/publish', 'GET /v1/receipts/:id', 'GET /v1/receipts/:id/evidence', 'POST /v1/receipts/:id/answers', 'POST /v1/receipts/:id/answers/:answer_id/confirm'],
+          note: 'A signed account of work that names who witnessed each line. The issuer burns 5 PVT from its own wallet. Checking one is free, with no account, no wallet and no Provian server. A client approves by emailed code from any app.',
+          docs: 'https://github.com/LongevityManiac/provian/blob/master/docs/WORK_RECEIPTS.md',
+        },
         pe_onchain_verification: anchoringConfigured
           ? {
             status: 'available',

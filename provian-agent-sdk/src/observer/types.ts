@@ -51,6 +51,8 @@ export interface ObserverConfig {
    * Absent / null → the mailbox stays on the relay (dropped there after 30 days).
    */
   messageSecretKey?: () => Promise<Uint8Array | null>;
+  /** Told of each recorded PE that belongs to one of the person's projects (kept on this machine for their receipts). */
+  onProjectAct?: (peId: string, projectRefs: readonly string[], atMs: number) => void;
 }
 
 /**
@@ -197,5 +199,6 @@ export interface PluginPE {
    * it was emitted. The PE's timestamp is this (never later than now); absent: the record time.
    */
   occurredAtMs?: number;
-
+  /** The person's own projects this work belongs to, by their random refs. Kept on this machine: never part of the PE and never sent. */
+  projectRefs?: string[];
 }

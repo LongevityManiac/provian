@@ -11,6 +11,7 @@
  *   GET /.well-known/mcp.json    - MCP descriptor
  */
 
+import { RECEIPT_AND_HALT_PATHS } from './openapi-receipts';
 import { AGENT_WALLET_REGISTRATION_CHANNELS } from '../core/agent-wallet/types';
 import type { Express, Request, Response } from 'express';
 import { PROVIAN_TOOLS } from '../mcp/core/tools';
@@ -365,6 +366,8 @@ export function buildOpenAPISpec(): Record<string, unknown> {
     },
     security: [{ ApiKeyAuth: [] }],
     paths: {
+      ...RECEIPT_AND_HALT_PATHS,
+
       // --- Wallet ---
       '/v1/agent/wallet/challenge': {
         get: {

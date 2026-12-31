@@ -18,7 +18,7 @@ const KEYS: RequesterJwk[] = [{ kty: 'OKP', crv: 'Ed25519', x: X, kid: 'k1' }];
 const AUTH = { apiKey: 'pvn_live_' + 'a'.repeat(32), apiSecret: 'pvns_' + 'b'.repeat(64) };
 const priv = createPrivateKey({ key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.from(SEED, 'hex')]), format: 'der', type: 'pkcs8' });
 
-function envelope(require?: { device_binding: true }): ChallengeEnvelope {
+function envelope(require?: ChallengeEnvelope['require']): ChallengeEnvelope {
   const base = {
     v: 1, audience: 'gate.example.com', challenge: 'a'.repeat(64), issuedAt: 1790000000, expiresAt: 1790000900,
     requester: { type: 'domain' as const, id: 'gate.example.com', kid: 'k1' }, ...(require ? { require } : {}),
@@ -177,5 +177,25 @@ describe('gate-written approvals and outcomes', () => {
     ]);
     expect((await callProvianTool('contest_outcome', { wallet_id: 'wallet_aw_me', outcome_id: 'go_1', statement: '  ' }, ctx)).isError).toBe(true);
     expect(calls).toHaveLength(2);
+  });
+});
+
+describe('a price named in the signed challenge', () => {
+  const priced = () => envelope({ minimum_burn_atomic: '22500000000000000000' });
+  it('check_challenge names it before anything is burned', async () => {
+    const { ctx } = ctxWith(presentOk);
+    const out = JSON.parse((await callProvianTool('check_challenge', { challenge_envelope: priced() }, ctx)).content[0].text) as Record<string, unknown>;
+    expect(out).toMatchObject({ may_present: true, minimum_burn_atomic: '22500000000000000000', minimum_burn_pvt: '22.5' });
+    expect(String(out.next_step)).toContain('burn at least 22.5 PVT');
+    const free = JSON.parse((await callProvianTool('check_challenge', { challenge_envelope: envelope() }, ctx)).content[0].text) as Record<string, unknown>;
+    expect(free.minimum_burn_pvt).toBeNull();
+  });
+  it('RED: present refuses a smaller burn without calling the relay; the exact amount goes out on the reputation tier', async () => {
+    const { ctx, calls } = ctxWith(presentOk, { hasDeviceStatementSource: () => false });
+    const args = (amount: string) => ({ wallet_id: 'wallet_aw_me', challenge_envelope: priced(), burn_tx_hash: '0x' + 'ab'.repeat(32), burn_amount_atomic: amount });
+    const low = await callProvianTool('present', args('15000000000000000000'), ctx);
+    expect(low.isError).toBe(true); expect(low.content[0].text).toMatch(/at least 22\.5 PVT/); expect(calls).toHaveLength(0);
+    expect((await callProvianTool('present', args('22500000000000000000'), ctx)).isError).not.toBe(true);
+    expect(calls[0].body?.tier).toBe('reputation');
   });
 });

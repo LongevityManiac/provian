@@ -18,7 +18,7 @@ import { generatePE } from '../agent-bank/pe-utils';
 import { provenEmailHash } from '../agent-attribution/author-mappings';
 import { PVT_BURN_RECORDS_COLLECTION } from '../commons/burn-consumption';
 import {
-  receiptEmailCommitmentOf, receiptSealedDigestOf, receiptSealedOk, RECEIPT_ANSWER_TYP, RECEIPT_ISS, RECEIPT_MAX_ANSWERS,
+  receiptEmailCommitmentOf, receiptSealedDigestOf, receiptSealedOk, RECEIPT_ANSWER_TYP, RECEIPT_ISS,
   type Receipt, type ReceiptAnswer, type ReceiptAnswerEntry, type ReceiptAnswerKind,
 } from '../meter/receipt-wire';
 import { signCompactJws } from '../presentation/signer';
@@ -30,6 +30,8 @@ import {
 
 export const ANSWER_CODE_LIFETIME_MS = 15 * 60_000;
 export const ANSWER_CODE_ATTEMPTS = 5;
+/** Room for about 5,000 characters of words. Every answer has to fit in the evidence file beside the acts. */
+export const ANSWER_MAX_SEALED_CHARS = 8_000;
 /** A repeated request inside this window gets the same answer id and no second email. */
 const RESEND_AFTER_MS = 60_000;
 const KINDS: readonly ReceiptAnswerKind[] = ['approved', 'milestone_accepted', 'questioned'];
@@ -61,6 +63,7 @@ export function parseAnswerRequest(body: unknown): AnswerRequest {
   if (email.length > 254 || !EMAIL.test(email) || email.includes('..')) throw new ReceiptError(400, 'email_invalid');
   if (typeof b.email_salt !== 'string' || !/^[0-9a-f]{32}$/.test(b.email_salt) || !(KINDS as readonly unknown[]).includes(b.answer)
     || !receiptSealedOk(b.sealed)) throw new ReceiptError(400, 'answer_malformed');
+  if (b.sealed.ciphertext.length > ANSWER_MAX_SEALED_CHARS) throw new ReceiptError(400, 'answer_too_long');
   const lines = b.lines;
   if (lines !== undefined && (!Array.isArray(lines) || lines.length < 1 || lines.length > 100
     || !lines.every((n) => Number.isSafeInteger(n)) || new Set(lines).size !== lines.length)) throw new ReceiptError(400, 'answer_malformed');
@@ -72,7 +75,7 @@ export function parseAnswerRequest(body: unknown): AnswerRequest {
 }
 
 /** Send a code to the client. The same request again keeps its answer id. */
-export async function startAnswer(deps: AnswerDeps, receiptId: string, request: AnswerRequest): Promise<{ answer_id: string; code_sent: true; expires_at_ms: number }> {
+export async function startAnswer(deps: AnswerDeps, receiptId: string, request: AnswerRequest): Promise<{ answer_id: string; code_sent: boolean; expires_at_ms: number }> {
   const { db } = deps;
   const row = await readPublished(db, receiptId);
   const receipt = JSON.parse(row.receipt_json) as Receipt;
@@ -81,7 +84,7 @@ export async function startAnswer(deps: AnswerDeps, receiptId: string, request: 
   const commitment = receiptEmailCommitmentOf(request.email, request.email_salt);
   const answerId = `ans_${sha256([receiptId, commitment, request.answer, (request.lines ?? []).join(','), receiptSealedDigestOf(request.sealed)].join('\n')).slice(0, 32)}`;
   const hashes = { email_sha256: sha256(request.email), forge_email_sha256: provenEmailHash(request.email) };
-  const sharesOwner = await emailBelongsToOwner(db, row, hashes, request.email);
+  const sharesOwner = await emailBelongsToOwner(db, row, hashes);
   const now = (deps.now ?? Date.now)();
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
   const salt = randomBytes(16).toString('hex');
@@ -100,7 +103,7 @@ export async function startAnswer(deps: AnswerDeps, receiptId: string, request: 
     txn.set(ref, pending as unknown as FirebaseFirestore.DocumentData);
     return null;
   });
-  if (held !== null) return { answer_id: answerId, code_sent: true, expires_at_ms: held };
+  if (held !== null) return { answer_id: answerId, code_sent: false, expires_at_ms: held };
   if (!await deps.sendCode(request.email, code, { receiptId, answer: request.answer, minutes: ANSWER_CODE_LIFETIME_MS / 60_000 }, request.language)) {
     // Nothing was delivered, so the next try must send at once.
     await db.runTransaction(async (txn) => {
@@ -159,12 +162,10 @@ export async function confirmAnswer(deps: AnswerDeps, receiptId: string, answerI
   const receiptRef = db.collection(WORK_RECEIPTS_COLLECTION).doc(receiptId);
   const { expire_at: _pendingExpiry, ...kept } = answer;
   const confirmed = { ...kept, status: 'confirmed', statement, answered_at_ms: now };
-  const total = await db.collection(WORK_RECEIPT_ANSWERS_COLLECTION).where('receipt_id', '==', receiptId).where('status', '==', 'confirmed').get();
-  if (total.docs.length >= RECEIPT_MAX_ANSWERS) throw new ReceiptError(409, 'receipt_has_too_many_answers');
 
   if (answer.answer !== 'questioned' && receipt.approval === undefined && !answer.shares_owner
     // Asked again now: an account linked since the code was sent counts.
-    && !await emailBelongsToOwner(db, receipt, answer, null)) {
+    && !await emailBelongsToOwner(db, receipt, answer)) {
     const burn = (await db.collection(PVT_BURN_RECORDS_COLLECTION).doc(receipt.burn_id).get()).data();
     // Minutes after publishing at most. Until the burn is final, the receipt itself could still be withdrawn.
     if (burn?.finality === 'provisional') throw new ReceiptError(503, 'burn_not_final_yet');

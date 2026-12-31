@@ -461,6 +461,8 @@ export {
   REQUESTER_WELL_KNOWN_PATH,
   parseChallengeRequirements,
   challengeRequirementsString,
+  challengeMinimumBurnAtomic,
+  CHALLENGE_MINIMUM_BURN_MAX_ATOMIC,
   isChallengeReturnUrl,
   CHALLENGE_RETURN_MAX_LEN,
 } from './challenge';
@@ -1009,3 +1011,16 @@ export { readStandingMembershipState } from './recourse-standing-state';
 export { standingMembershipSigningHash, standingMembershipDebitSigningHash, deriveMembershipExitSecret,
   membershipExitCommitment } from './recourse-membership-authorization';
 export type { StandingMembershipAuthorization, StandingMembershipMandate } from './recourse-membership-authorization';
+
+// The recorder (docs/RECORDER.md): a person's own record of the work done on their computer, sent as
+// figures to the apps they connect. It needs no wallet and no Provian account.
+export {
+  connectRecorder, disconnectRecorder, shareRecorderActions, reportRecorderNow, addRecorderProject,
+  recorderProjects, recorderProjectActs, moveRecorderProject, recorderMeasures, recorderStatus,
+} from './recorder';
+export type {
+  ConnectionView as RecorderConnection, Project as RecorderProject, RecorderMeasures, RecorderNet,
+  RecorderOptions, RecorderReportOutcome, RecorderStatus,
+} from './recorder';
+export type { RecorderReport } from './recorder/connections';
+export type { ActionRow as RecorderAction } from './recorder/session-activity';

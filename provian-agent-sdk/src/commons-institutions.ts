@@ -42,6 +42,7 @@ import {
 } from './presentation-verify';
 import {
   parseChallengeEnvelope,
+  challengeMinimumBurnAtomic,
   isSignedChallenge,
   checkSignedStructure,
   verifyChallengeEnvelope,
@@ -3862,8 +3863,13 @@ export class CommonsInstitutions {
    * The requester's named predicates ride straight through as the reputation-tier
    * disclosure directive (every one must be answered; `verify_presentation` refuses
    * a presentation that leaves one unanswered). Tier is inferred: `reputation` when
-   * the challenge names predicates, else `pe_fact` (the cheaper handshake floor),
-   * unless `opts.tier` overrides.
+   * the challenge names predicates or a burn, else `pe_fact` (the cheaper handshake
+   * floor), unless `opts.tier` overrides.
+   *
+   * A signed challenge can name the least it accepts (`require.minimum_burn_atomic`). Provian's
+   * own gates get exactly that amount; any other requester's price above the floor needs
+   * `opts.burnAmountAtomic`, so no one else can raise what this call burns. An amount under the
+   * price is refused before anything burns.
    *
    * MONEY: this burns REAL PVT (the agent's own, governance-free) — exactly the
    * resolved floor unless `opts.burnAmountAtomic` overrides. It is EXPLICIT by
@@ -3971,7 +3977,8 @@ export class CommonsInstitutions {
     if (!opts.rpcUrl) throw new ProvianValidationError('rpcUrl is required to broadcast the burn');
     const predicates: PredicateRequest[] = [...(parsed.predicates ?? [])];
     const asked: CanonicalDisclosureRequest[] = [...(parsed.disclosures ?? [])];
-    const tier: PresentationTier = opts.tier ?? (predicates.length > 0 || asked.length > 0 ? 'reputation' : 'pe_fact');
+    const requiredBurn = challengeMinimumBurnAtomic(parsed);
+    const tier: PresentationTier = opts.tier ?? (predicates.length > 0 || asked.length > 0 || requiredBurn !== null ? 'reputation' : 'pe_fact');
     if (tier === 'pe_fact' && predicates.length > 0) {
       throw new ProvianValidationError('a challenge that names predicates requires the reputation tier (predicates are reputation-only)');
     }
@@ -3988,7 +3995,7 @@ export class CommonsInstitutions {
     // verify the challenge BEFORE the burn. A signed challenge that is invalid / expired /
     // addressed to someone else throws here — nothing is burned. the floor read runs
     // alongside it (both are reads; neither burns).
-    const [requesterVerdict, amount] = await Promise.all([
+    const [requesterVerdict, chosen] = await Promise.all([
       this.checkChallengeBeforeBurn(parsed, {
         privateKeyHex: opts.privateKeyHex,
         onRequester: opts.onRequester,
@@ -4001,7 +4008,16 @@ export class CommonsInstitutions {
           ? Promise.resolve(BigInt(String(opts.burnAmountAtomic)))
           : this.presentationFloorAtomic(tier, parsed.audience),
     ]);
-    if (amount <= 0n) throw new ProvianValidationError('resolved burn amount must be positive');
+    if (chosen <= 0n) throw new ProvianValidationError('resolved burn amount must be positive');
+    let amount = chosen;
+    if (requiredBurn !== null && amount < requiredBurn) {
+      const provianGate = requesterVerdict.status === 'verified' && requesterVerdict.requester.type === 'domain' && requesterVerdict.requester.id === 'provian.ai';
+      if (opts.burnTx || opts.burnAmountAtomic != null || !provianGate) {
+        throw new ProvianValidationError(`this challenge requires a burn of at least ${requiredBurn} atomic PVT and ${opts.burnTx ? 'the burn you passed' : 'this call'} is ${amount}: `
+          + `${opts.burnTx ? 'it was not presented' : 'pass burnAmountAtomic to accept the price; nothing was burned'}`);
+      }
+      amount = requiredBurn;
+    }
     if (parsed.audience === SPEECH_AUDIENCE) {
       const passFloor = await this.talkingPassFloorAtomic();
       if (amount < passFloor) throw new TalkingPassBelowFloorError(amount, passFloor);

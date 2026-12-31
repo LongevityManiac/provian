@@ -655,6 +655,21 @@ export default function DevelopersPage() {
           ))}
         </div>
 
+        {/* ── Work receipts ── */}
+        <div id="work-receipts" className="glass scroll-mt-28 mt-12 p-7">
+          <h3 className="font-display text-xl font-semibold tracking-[-0.02em]">Hand a client a work receipt</h3>
+          <p className="mt-3 max-w-3xl text-sm leading-6 text-text-secondary">
+            A work receipt covers a project, a date range or a milestone. It says who witnessed each line and how many
+            lines the owner hid. The client opens one link, checks it in their own browser and can approve it with an
+            email address. They need no account and no wallet.
+          </p>
+          <p className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm font-semibold text-provian-blue-bright">
+            {/* A full page load: /receipt/ has its own content security policy, for the Base reads. */}
+            <a href={`${route.receipt}/`} className="hover:text-text-primary">Check a work receipt</a>
+            <Link href={`${route.library}/work-receipts`} className="hover:text-text-primary">The format, the checks and the API</Link>
+          </p>
+        </div>
+
         {/* ── Honest boundary ── */}
         <div className="glass mt-12 p-7">
           <p className="font-mono text-xs uppercase tracking-[0.22em] text-text-muted">Acting on behalf of someone else</p>

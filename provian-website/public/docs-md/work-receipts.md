@@ -4,7 +4,7 @@ A work receipt is a signed account of work that anyone can check. It covers a pr
 
 This page defines the receipt (`provian.receipt.v1`), its evidence file (`provian.receipt-evidence.v1`), the checks a verifier runs and the relay's API. Anyone can build on them on the same terms. Provian's own apps use what is written here and nothing else.
 
-**What is live.** The format and the verifier are published in `@provian/agent-sdk` from 1.32.0. The relay routes in [The API](#the-api) are the contract. Until they are switched on they answer 404, and this page will say when that changes.
+**What is live.** The format, the verifier, every route on this page and the [receipt page](https://provian.ai/receipt/), which checks a receipt in the reader's own browser and takes a client's answer.
 
 ## What a receipt says
 
@@ -179,7 +179,7 @@ The client opens the link and approves the receipt, accepts a milestone or quest
 The client's browser encrypts the words and the address with the link's key, so only people with the link can read them:
 
 - `sealed` is `{ alg: "A256GCM", iv, ciphertext }`, with `receipt_id + "\nanswer"` as the additional data.
-- It decrypts to `{ "email", "email_salt", "text"? }`. `email_salt` is 32 random hex characters.
+- It decrypts to `{ "email", "email_salt", "text"? }`. `email_salt` is 32 random hex characters. The relay can't read any of it, so before showing an address, check that it matches the signed `email_commitment`.
 
 The relay signs a compact JWS (`typ` `provian-receipt-answer+jwt`):
 
@@ -188,9 +188,11 @@ The relay signs a compact JWS (`typ` `provian-receipt-answer+jwt`):
   sealed_digest, answered_at_ms }
 ```
 
-`email_commitment` lets whoever holds the link confirm which address answered. Nobody else learns it, not even its domain.
+`email_commitment` lets whoever holds the link confirm which address answered. Nobody else learns it, not even its domain. The sealed words are at most 8,000 characters of ciphertext.
 
-The first approval of a receipt mints once to whoever did the work, as `client_approval`, priced as a `human_approval` is. When the relay knows the client and the worker share an owner, the answer is recorded and mints nothing.
+The evidence file carries at most 200 answers. Past that it carries the newest, and always the approval that minted.
+
+The first approval or accepted milestone of a receipt mints once to whoever did the work, as `client_approval`, priced as a `human_approval` is. When the relay knows the client and the worker share an owner, the answer is recorded and mints nothing.
 
 ## The API
 
@@ -198,14 +200,22 @@ Base URL `https://api.provian.ai`. These routes accept any origin and use no coo
 
 | Route | Who | What it does |
 |---|---|---|
-| `POST /v1/receipts` | The issuer's signature and burn. No account. | Start publishing: `{ receipt, signature, burn_tx_hash }`. Returns `{ receipt_id, status, upload_token }`. |
-| `POST /v1/receipts/{id}/acts` | `Authorization: Bearer <upload_token>` | Send the acts in parts of at most 200 kB: `{ part, batches, acts }`, with `part` counted from 0 and each act whole. The same part again replaces it. |
+| `POST /v1/receipts` | The issuer's signature and burn. No account. | Start publishing: `{ receipt, signature, burn_tx_hash, burn_atomic? }`. `burn_atomic` is the amount burned, 5 PVT when left out. Returns `{ receipt_id, status, upload_token }`. |
+| `POST /v1/receipts/{id}/acts` | `Authorization: Bearer <upload_token>` | Send the acts in parts of at most 200 kB: `{ part, batches, acts }`, with `part` counted from 0, at most 120 parts, each act whole and `batch` an index into that part's `batches`. The same part again replaces it. |
 | `POST /v1/receipts/{id}/publish` | `Authorization: Bearer <upload_token>` | `{ parts }`. Checks everything, spends the burn and publishes. |
-| `GET /v1/receipts/{id}` | Anyone | `{ status, receipt, answers, evidence_url }`, where `status` is `confirming` or `confirmed` |
+| `GET /v1/receipts/{id}` | Anyone | `{ receipt_id, status, digest, published_at_ms, receipt, answers, evidence_url }`, where `status` is `confirming` or `confirmed` |
 | `GET /v1/receipts/{id}/evidence` | Anyone | The evidence file |
-| `POST /v1/receipts/{id}/answers` | Anyone | Start an answer: `{ email, email_salt, answer, lines?, sealed }`. The relay emails a code. Returns `answer_id`. |
-| `POST /v1/receipts/{id}/answers/{answer_id}/confirm` | The code | `{ code }`. Returns the signed answer. |
+| `POST /v1/receipts/{id}/answers` | Anyone | Start an answer: `{ email, email_salt, answer, lines?, sealed, language? }`. The relay emails a six-digit code. Returns `{ answer_id, code_sent, expires_at_ms }`. |
+| `POST /v1/receipts/{id}/answers/{answer_id}/confirm` | The code | `{ code }`. Returns `{ answer_id, statement, sealed, pe_id }`. `pe_id` names the act the approval sealed, or is null. |
 
-The burn is spent only when `publish` succeeds. If a check fails first, correct the receipt, sign it again for the same burn and start over. Every request can be repeated safely.
+The burn is spent only when `publish` succeeds. If a check fails first, correct the receipt, sign it again for the same burn and start over. A draft can't be published after 24 hours, and is then deleted with its parts. Every request can be repeated safely.
 
-`answer` is `approved`, `milestone_accepted` or `questioned`. Errors are `{ "error": "<reason>" }` with a 4xx status, and `503` when a check could not be run. On a `503`, send the same request again.
+The relay keeps a batch's proof for 30 days after its day is anchored. For older work, put the batch's `anchor` in its entry, from your own copy, and the relay checks it on Base.
+
+Two refusals name acts, in `acts`, by their `pe_hash`. `act_witness_not_confirmed`: the relay recorded the act without checking it with anyone, or a `chain` line holds an act that was not read from a chain. Leave the act out or move it to the right line. Some acts, such as a gate's outcome, say how the relay checked them only in the relay's own record, which it keeps for about a month; an older one is refused the same way. `hardware_report_not_confirmed`: the act's report could not be checked again. Put it on a `device` line. A report that works only once, such as a phone's App Attest assertion, always belongs on a `device` line.
+
+`answer` is `approved`, `milestone_accepted` (the receipt must name a milestone) or `questioned`. Only a question may name `lines`. `lines` is 1 to 100 of the receipt's visible lines. `language` is one of the twelve two-letter codes Provian's apps speak; anything else gets English. A code works for 15 minutes and five tries.
+
+To resend a code, repeat the identical body: the salt and ciphertext are part of what the answer is, so encrypting again starts a new one. A repeat within a minute sends nothing and says `code_sent: false`. The answer's own refusals are `email_invalid`, `answer_malformed`, `answer_too_long`, `line_not_found`, `lines_only_with_a_question`, `receipt_has_no_milestone`, `already_answered`, `code_malformed`, `code_wrong`, `code_expired`, `too_many_attempts` and `answer_not_found`; `burn_not_final_yet` is a `503` in the first minutes after publishing. `429` carries `Retry-After`.
+
+Errors are `{ "error": "<reason>" }` with a 4xx status, and `503` when a check could not be run. On a `503`, send the same request again.

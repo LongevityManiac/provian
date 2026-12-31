@@ -125,6 +125,7 @@ import { createAgentBondsRouter } from './routes/agent-bonds';
 import { createWitnessesGitHubRouter } from './routes/witnesses-github';
 import { createGitHubIdentityRouter } from './routes/github-identity';
 import { createGitHubPrGateRouter } from './routes/github-pr-gate';
+import { createGitHubPrGateSetupRouter } from './routes/github-pr-gate-setup';
 import { createWitnessesGitLabRouter } from './routes/witnesses-gitlab';
 import { createWitnessesBitbucketRouter } from './routes/witnesses-bitbucket';
 import { createWitnessesInstallsRouter } from './routes/witnesses-installs';
@@ -157,6 +158,8 @@ import { createPEVerifyRouter } from './routes/pe-verify';
 import { createPresentRouter } from './routes/present';
 import { createAgentHaltsRouter } from './routes/agent-halts';
 import { createReceiptsRouter } from './routes/receipts';
+import { rememberOwnerEmail } from './core/receipts/owner-emails';
+import { isHalted } from './core/agent-wallet/owner-halt';
 import { createAgentHostPublishRouter, createAgentHostsRouter } from './routes/agent-hosts';
 import { isOpenApiPath } from './routes/middleware/open-api-cors';
 import { buildPeSchema } from './core/schema/pe-schema';
@@ -179,6 +182,7 @@ import { createConformanceRouter } from './routes/conformance';
 import { validateEmailConfig, sendConnectCommand, sendReceiptAnswerCode } from './email';
 import { readOnChainRoot } from './core/meter/meter-anchor';
 import { completeReceiptAnchors } from './core/receipts/publish';
+import { deleteExpiredDrafts } from './core/receipts/store';
 import {
   buildDeviceRegisterCommand,
   mintCommandIdempotencyKey,
@@ -381,7 +385,7 @@ class CorsOriginError extends Error {
     this.name = 'CorsOriginError';
   }
 }
-app.use(cors((req, done) => done(null, isOpenApiPath(req.path) ? { origin: '*' } : {
+app.use(cors((req, done) => done(null, isOpenApiPath(req.path) ? { origin: '*', exposedHeaders: ['Retry-After'] } : {
   origin: (origin, callback) => {
     // Allow requests with no origin (mobile apps, curl, server-to-server)
     if (!origin) return callback(null, true);
@@ -2063,6 +2067,7 @@ app.post('/v1/relay/connect/email-command', authenticate, async (req: Request, r
     const expiresAt = now + EMAIL_CONNECT_TOKEN_TTL_MS;
     let command: string;
     let windowsCommand: string | undefined;
+    await rememberOwnerEmail(db, user_id, emailHash);
 
     if (kind === 'device') {
       // Device registration token (mirrors POST /v1/setup/generate-token).
@@ -2210,7 +2215,7 @@ app.get('/v1/relay/agent/sessions', authenticate, async (req: Request, res: Resp
       // These enrichments are independent. Running them serially made Atlas's
       // one-agent response take 7–23 seconds in production; the five-second hub
       // poll then stacked overlapping requests until some failed at the edge.
-      const [pe_count, capture, external_address_linked] = await Promise.all([
+      const [pe_count, capture, external_address_linked, owner_halted] = await Promise.all([
         (async (): Promise<number> => {
           if (!w.agent_id) return 0;
           try { return await countVisibleAgentPEs(db, w.agent_id); }
@@ -2235,11 +2240,14 @@ app.get('/v1/relay/agent/sessions', authenticate, async (req: Request, res: Resp
           try { return await hasProvenExternalAddress(db, w.agent_id); }
           catch { return false; }
         })(),
+        // Null when it can't be read, so the app never shows "running" for an agent that may be stopped.
+        isHalted(db, doc.id).catch(() => null),
       ]);
       return {
         ...identity,
         pe_count,
         external_address_linked,
+        owner_halted,
         // capture-health of the earning device — the card's truthful
         // "is it receiving now / last real activity" source.
         ...capture,
@@ -3921,6 +3929,7 @@ app.use('/v1/validations', createPublicValidationsRouter({ db, cache }));
 // list/revoke) owns /installs*.
 app.use('/v1/witnesses', createWitnessesGitHubRouter(agentBankDeps));
 app.use('/v1/gates/github', createGitHubPrGateRouter(db, cache));
+app.use('/v1/gates/github-setup', createGitHubPrGateSetupRouter(db, cache));
 app.use('/v1/witnesses', createWitnessesGitLabRouter(agentBankDeps));
 app.use('/v1/witnesses', createWitnessesBitbucketRouter(agentBankDeps));
 app.use('/v1/witnesses', createWitnessesInstallsRouter(agentBankDeps));
@@ -5311,9 +5320,9 @@ app.post('/v1/internal/scheduler/github-pr-gates', async (req, res) => {
   if (process.env.GITHUB_PR_GATE_ENABLED !== 'true') { res.status(503).json({ error: 'pr_gate_unavailable' }); return; }
   try {
     const { sweepPrGates } = await import('./core/witnesses/github-pr-gate');
-    const { GitHubPrApi } = await import('./core/witnesses/github-pr-api');
+    const { prGateApiFor } = await import('./core/witnesses/github-pr-gate-config');
     const redispatched = await redispatchGitHubWebhookInbox(agentBankDeps);
-    res.json({ ...await sweepPrGates({ db, api: new GitHubPrApi() }), redispatched });
+    res.json({ ...await sweepPrGates({ db, api: prGateApiFor(db) }), redispatched });
   } catch { res.status(503).json({ error: 'pr_gate_sync_pending' }); }
 });
 
@@ -5536,6 +5545,7 @@ app.post('/v1/internal/scheduler/daily-pe-anchor', async (req, res) => {
       console.error('[Scheduler] receipt anchor completion failed:', error);
       return null;
     });
+    await deleteExpiredDrafts(db, Date.now()).catch((error: unknown) => console.error('[Scheduler] receipt draft cleanup failed:', error));
     res.status(meter.complete ? 200 : 503).json({ legacy_pe_anchor: LEGACY_DAILY_PE_ANCHOR_RETIRED, meter, receipts });
   } catch (error) {
     console.error('[Scheduler] daily-pe-anchor error:', error);

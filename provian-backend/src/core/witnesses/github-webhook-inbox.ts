@@ -12,6 +12,10 @@ import { enqueueGitHubTask, type GitHubTask } from './github-task-queue';
 export const GITHUB_INBOX = 'github_webhook_inbox_v1';
 const LEASE_MS = 30 * 60_000; // longer than Cloud Run's maximum request duration
 const RETENTION_MS = 90 * 86_400_000;
+/** Anyone may install the App without linking a wallet. Its deliveries wait this long for one, looked at once a day. */
+const UNLINKED_WAIT_MS = 3 * 86_400_000;
+/** The longest a receipt that is being worked on sits before it is due again. */
+const ACTIVE_WINDOW_MS = LEASE_MS + 60_000;
 const digest = (value: string) => crypto.createHash('sha256').update(value).digest('hex');
 const PREPARED_KEY_RE = /^(?:event|[0-9a-f]{40}|[0-9a-f]{64})$/;
 
@@ -122,8 +126,14 @@ export async function processGitHubReceipt(deps: AgentBankDeps, id: string,
         },
       },
     });
-    // A missing/revoked installation is not silently thrown away; repair and retry remain possible.
-    if (result.status !== 200) throw new Error(`github_processing_${result.status}`);
+    // A missing/revoked installation is not silently thrown away; linking it within three days still
+    // counts. After that the delivery is closed, so installs nobody links never pile up.
+    const unlinked = result.body.error === 'install_not_found' || result.body.error === 'install_revoked';
+    if (unlinked && Date.now() - row.received_at < UNLINKED_WAIT_MS) {
+      await ownedWrite({ status: 'awaiting_install', available_at: Date.now() + 86_400_000 });
+      return false;
+    }
+    if (result.status !== 200 && !unlinked) throw new Error(`github_processing_${result.status}`);
     // Keep the old receipt namespace for compatibility with deliveries processed before this change.
     // Deterministic PE identity protects the seal if this completion write is interrupted.
     const installation = JSON.parse(row.raw_body).installation;
@@ -156,16 +166,18 @@ export async function drainGitHubWebhookInbox(deps: AgentBankDeps): Promise<{ pr
 
 /** Event-driven health plus the daily recovery snapshot; no empty-queue timer. */
 export async function publishGitHubWebhookInboxHealth(deps: Pick<AgentBankDeps, 'db'>): Promise<{ pending_sample: number; alarm: boolean }> {
-  const pending = await deps.db.collection(GITHUB_INBOX).where('available_at', '<', Number.MAX_SAFE_INTEGER).limit(100).get();
-  const oldest = pending.docs.reduce((min, row) => Math.min(min, Number(row.data().received_at)), Date.now());
-  const alarm = pending.docs.length > 0 && Date.now() - oldest > 10 * 60_000;
+  const pending = await deps.db.collection(GITHUB_INBOX).where('available_at', '<', Date.now() + ACTIVE_WINDOW_MS).limit(100).get();
+  // A delivery waiting for its owner to link a wallet is not a fault of ours, so it never raises the alarm.
+  const late = pending.docs.filter((row) => row.data().status !== 'awaiting_install');
+  const oldest = late.reduce((min, row) => Math.min(min, Number(row.data().received_at)), Date.now());
+  const alarm = late.length > 0 && Date.now() - oldest > 10 * 60_000;
   await deps.db.collection('system_status').doc('github_webhook_inbox').set({
-    checked_at: Date.now(), timestamp: Date.now(), pending_sample: pending.docs.length,
-    oldest_pending_at: pending.docs.length ? oldest : null, alarm,
+    checked_at: Date.now(), timestamp: Date.now(), pending_sample: late.length,
+    oldest_pending_at: late.length ? oldest : null, alarm,
     verdict: alarm ? 'GitHub deliveries are durably retained but processing is delayed' : 'GitHub durable worker healthy',
   });
   await flushOpsCounters(deps.db);
-  return { pending_sample: pending.docs.length, alarm };
+  return { pending_sample: late.length, alarm };
 }
 
 /** Daily lost-event net. Requeue due rows without making the scheduler the processing path. */

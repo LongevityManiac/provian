@@ -385,6 +385,15 @@ function shouldDeliver(flags: Flags): boolean {
   return flags['request-key'] !== true;
 }
 
+/** The burn a challenge requires at least, in PVT (`25`, `22.5`); null when it names none. Read before anything burns. */
+export function challengePricePvt(env: ChallengeEnvelope): string | null {
+  const atomic = (env.require as { minimum_burn_atomic?: unknown } | undefined)?.minimum_burn_atomic;
+  if (typeof atomic !== 'string' || !/^[0-9]+$/.test(atomic)) return null;
+  const digits = atomic.padStart(19, '0');
+  const fraction = digits.slice(-18).replace(/0+$/, '');
+  return `${digits.slice(0, -18)}${fraction ? `.${fraction}` : ''}`;
+}
+
 export function requesterLine(v: ChallengeVerdict): string {
   switch (v.status) {
     case 'verified':
@@ -544,7 +553,8 @@ export async function cmdCheckChallenge(flags: Flags, _lists: Lists = {}, depsIn
       audience: env.audience,
       predicates,
       disclosures: env.disclosures ?? [],
-      tier: predicates.length > 0 || (env.disclosures ?? []).length > 0 ? 'reputation (the challenge names predicates / disclosure requests)' : 'pe_fact or reputation',
+      tier: predicates.length > 0 || (env.disclosures ?? []).length > 0 ? 'reputation (the challenge names predicates / disclosure requests)' : challengePricePvt(env) !== null ? 'reputation' : 'pe_fact or reputation',
+      minimum_burn_pvt: challengePricePvt(env),
       expires_at: env.expiresAt ?? null,
       addressed_to: env.presenter ?? null,
       requires_device_binding: env.require?.device_binding === true,
@@ -575,7 +585,8 @@ export async function cmdRespond(flags: Flags, lists: Lists = {}, depsIn?: Parti
     const peTokens = collectPeTokens(flags, lists);
     const predicates = env.predicates ?? [];
     const askedDisclosures = env.disclosures ?? [];
-    const tier: PresentationTier = tierFlag ?? (predicates.length > 0 || askedDisclosures.length > 0 ? 'reputation' : 'pe_fact');
+    const price = challengePricePvt(env);
+    const tier: PresentationTier = tierFlag ?? (predicates.length > 0 || askedDisclosures.length > 0 || price !== null ? 'reputation' : 'pe_fact');
     if (tier === 'pe_fact' && predicates.length > 0) {
       throw new Error('This challenge names predicates, which only the reputation tier answers — drop --tier pe_fact.');
     }
@@ -622,12 +633,13 @@ export async function cmdRespond(flags: Flags, lists: Lists = {}, depsIn?: Parti
         onRequester: async (verdict) => {
           line = requesterLine(verdict);
           deps.log(line);
+          if (price !== null) deps.log(`Price: at least ${price} PVT, named in the challenge`);
           if (yes) return true;
           if (!canPrompt) {
             declineNote = 'Confirmation required before burning PVT: re-run with --yes (a non-interactive shell or --from-stdin cannot answer the prompt). Nothing was burned.';
             return false;
           }
-          const ok = await deps.confirm(`Burn PVT (the ${tier} floor) and present to this requester? [y/N] `);
+          const ok = await deps.confirm(`Burn ${price !== null ? `at least ${price} PVT (the price this challenge names)` : `PVT (the ${tier} floor)`} and present to this requester? [y/N] `);
           if (!ok) declineNote = 'Declined at the prompt — nothing was burned.';
           return ok;
         },

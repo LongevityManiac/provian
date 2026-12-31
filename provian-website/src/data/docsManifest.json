@@ -74,7 +74,7 @@
       "group": "build",
       "description": "How receipts, wallets, agents, settlement and Recourse work. What a service can require before it acts.",
       "sourcePath": "docs/PROVIAN_MANUAL.md",
-      "sizeKB": 322
+      "sizeKB": 323
     },
     {
       "slug": "pe-protocol-spec",
@@ -90,7 +90,7 @@
       "group": "build",
       "description": "How a service checks a signed presentation, chooses what to require for each request and verifies a grant during a session.",
       "sourcePath": "docs/BURN_TO_PRESENT.md",
-      "sizeKB": 84
+      "sizeKB": 86
     },
     {
       "slug": "work-receipts",
@@ -98,7 +98,7 @@
       "group": "build",
       "description": "The receipt format, its evidence file, the checks anyone can run without an account and the API for publishing a receipt and answering one.",
       "sourcePath": "docs/WORK_RECEIPTS.md",
-      "sizeKB": 14
+      "sizeKB": 17
     },
     {
       "slug": "contributing",
@@ -106,7 +106,7 @@
       "group": "build",
       "description": "How a contributor burns to submit a pull request: an unpaid pull request closes on open, its author burns 50 PVT from their own wallet against it, once per pull request, and it reopens for the owner’s review when the burn clears. Wallet setup, GitHub linking, and the exact human and agent steps.",
       "sourcePath": "CONTRIBUTING.md",
-      "sizeKB": 12
+      "sizeKB": 16
     }
   ]
 }

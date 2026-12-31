@@ -82,6 +82,11 @@ import { miss, ongoing, recorded, TOOL_WITNESS_IDLE_MS, type Recognition } from 
  * ids (or, with neither, a digest of its own records, so a copy or a rename is the same response)
  * before it is emitted, so a response another lane already witnessed is never emitted again; its relay
  * turn id is the cross-lane call-id anchor.
+ *
+ * The recorder: given an `activity` sink, the lane also hands it each live record and each complete
+ * response, tool-calling or not, for the person's own activity ledger. That never changes what mints.
+ * With `recordOnly` (no wallet, no registered device) that is all the lane does: it claims nothing,
+ * decides nothing and makes no PE.
  */
 import { SeenBlobs } from './agent-host-seen';
 import fs from 'fs';
@@ -106,6 +111,7 @@ import { AGENT_LANE_UNREADABLE_GRACE_MS } from '../../agent-lane-claim';
 import { defaultProcessLister, fileBirthMs, processListReadAt, ProgramSightings, sightingsVerdict, LIVE_CLOCK_SKEW_MS, LIVE_WRITE_LAG_MS, type LivenessRefusal, type ProcessLister, type SightingsState } from '../../running-programs';
 import { KNOWN_AI_TOOLS, aiToolsForStore, runningAiTools, type AiToolIdentity } from '../../ai-tools';
 import { sqliteAvailability, withReadOnlyDb } from './record-store';
+import type { SessionActivity } from '../../../recorder/session-activity';
 
 export const PROVIDER_SESSION_LANE_TOOL = 'provian:transcript';
 export const PROVIDER_SESSION_POLL_MS = 5_000;
@@ -485,10 +491,16 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   /** Per tool's witness count: the call ids its recognized responses carried (in memory; a restart starts afresh). */
   private readonly knownCalls = new WeakMap<ToolWitnessState, Set<string>>();
   private readonly standDown: () => boolean;
+  private readonly activity: SessionActivity | null;
+  private readonly recordOnly: boolean;
+  private readonly warn: (msg: string, extra?: Record<string, unknown>) => void;
   /** A tool-calling response was recognized while the process lane held the machine: move it at the end of this pass. */
   private moveDue = false;
 
-  constructor(options: { home?: string; roots?: () => string[]; statePath?: string; now?: () => number; registry?: ProgramWitnessRegistry; ledger?: () => TurnLedger; agentLane?: SessionLaneClaim; processes?: ProcessLister; birthMs?: (st: fs.Stats) => number; sightings?: SightingsState; aiTools?: readonly AiToolIdentity[]; tableStores?: () => string[]; agentHostDir?: string | null; sessionContent?: SessionContentLedger } = {}) {
+  constructor(options: { home?: string; roots?: () => string[]; statePath?: string; now?: () => number; registry?: ProgramWitnessRegistry; ledger?: () => TurnLedger; agentLane?: SessionLaneClaim; processes?: ProcessLister; birthMs?: (st: fs.Stats) => number; sightings?: SightingsState; aiTools?: readonly AiToolIdentity[]; tableStores?: () => string[]; agentHostDir?: string | null; sessionContent?: SessionContentLedger; activity?: SessionActivity; recordOnly?: boolean; log?: (level: 'warn', msg: string, extra?: Record<string, unknown>) => void } = {}) {
+    this.warn = (msg, extra) => (options.log ?? ((l, m, e) => this.observer?.log(l, m, e)))('warn', msg, extra);
+    this.activity = options.activity ?? null;
+    this.recordOnly = options.recordOnly ?? false;
     const home = options.home ?? os.homedir();
     this.statePath = options.statePath ?? path.join(home, '.provian', 'provider-session-state.json');
     this.sessionContent = options.sessionContent ?? sessionContentLedgerFor(path.join(path.dirname(this.statePath), 'session-content'), home);
@@ -515,7 +527,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
 
   async init(observer: ProvianObserver): Promise<void> { this.observer = observer; }
   async start(): Promise<void> { this.queue = Object.values(this.state.pending); await this.rescan(); }
-  async stop(): Promise<void> { await this.polling; this.save(); this.saveHostSeen(); }
+  async stop(): Promise<void> { await this.polling; this.recording(() => this.activity?.flush(true)); this.save(); this.saveHostSeen(); }
   async finalize(): Promise<void> { this.save(); }
   setDeviceRegisteredAtMs(ms: number | null): void { this.deviceRegisteredAtMs = ms; }
   tick(_session: SessionState | null): PluginContribution | null {
@@ -538,7 +550,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   }
   rescan(): Promise<void> {
     return this.polling ??= this.poll().catch(err => {
-      this.observer?.log('warn', 'capture.provider_sessions_pass_failed', { error: err instanceof Error ? err.message : String(err) });
+      this.warn('capture.provider_sessions_pass_failed', { error: err instanceof Error ? err.message : String(err) });
     }).finally(() => { this.polling = null; });
   }
   /** The listed AI tool a source's store belongs to (by its label), or null. */
@@ -570,7 +582,16 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     return out;
   }
 
-  private save(): void { writeLocal(this.statePath, this.state); }
+  /** A fault in the recorder never stops this lane. */
+  private recording(fn: () => void): void {
+    try { fn(); } catch (err) { this.warn('recorder.activity_not_kept', { error: err instanceof Error ? err.message : String(err) }); }
+  }
+
+  private save(): void {
+    // Its rows first: the state says how far was read.
+    this.recording(() => this.activity?.flush());
+    writeLocal(this.statePath, this.state);
+  }
 
   /** Session roots a described program owns are read by the transcript lane, never here. */
   private describedRoots(): string[] {
@@ -640,6 +661,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
 
   /** One read of the process table this pass: which AI tools are running, and since when the OS says. */
   private observePrograms(): void {
+    if (this.recordOnly) return; // only a mint asks whether the tool was running
     let procs: ReturnType<ProcessLister> = null;
     try { procs = this.listProcesses(); } catch { procs = null; }
     if (procs === null) this.tableUnreadable++;
@@ -859,7 +881,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
         // Records may predate the file's birth back to when the store's tool process started (a
         // headless run writes its file after its first response), never more than LIVE_WRITE_LAG_MS.
         const from = this.sightings.coveringFrom(aiToolsForStore(storeNames(file, roots), this.aiTools), birth);
-        const floor = from === null ? birth - LIVE_CLOCK_SKEW_MS : Math.min(birth - LIVE_CLOCK_SKEW_MS, Math.max(birth - LIVE_WRITE_LAG_MS, from));
+        const floor = this.recordOnly ? birth - LIVE_WRITE_LAG_MS : from === null ? birth - LIVE_CLOCK_SKEW_MS : Math.min(birth - LIVE_CLOCK_SKEW_MS, Math.max(birth - LIVE_WRITE_LAG_MS, from));
         firstSight = { floor, belowFloor: 'before_file_birth' };
       } else {
         firstSight = { floor: Math.max(this.state.watermark, this.firstSightFloor ?? this.state.watermark) - LIVE_CLOCK_SKEW_MS, belowFloor: 'before_first_sight' };
@@ -1283,6 +1305,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     this.recordsRead++;
     const ctx = this.context.get(source) ?? { model: null, cwd: null, host: null };
     const reading = readProviderRecord(record);
+    if (this.activity) this.recordActivity(this.activity, source, record, reading, lineStart, window);
     const tw = this.toolOf(source);
     if (tw) {
       tw.lastReadAt = this.now();
@@ -1331,7 +1354,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     cur.content.update(text).update('\n');
     // What the session read, for its session-content verdict (whether or not this response mints).
     const file = this.paths.get(source);
-    if (file && r.calls.length) {
+    if (file && r.calls.length && !this.recordOnly) {
       const witness = this.observer?.observerDeviceWitness() ?? null;
       this.sessionContent.record(sessionIdsForFile(file), r.calls.map(c => ({ name: c.name, origins: toolInputOriginDrafts(c.name, c.input).map(d => stampWitness(d, witness)) })));
     }
@@ -1362,8 +1385,27 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   private close(source: string): void {
     const p = this.open.get(source);
     this.open.delete(source);
-    if (p) this.decide(source, p);
+    if (p && this.activity && !p.refusal) {
+      this.recording(() => this.activity?.response(source, {
+        provider: p.provider, responseId: p.responseId, item: p.item, start: p.start, end: p.end, model: p.model,
+        input: p.input, output: p.output, cwd: p.cwd, digest: p.content.copy().digest('hex'),
+      }));
+    }
+    if (p && !this.recordOnly) this.decide(source, p);
     this.advanceCursor(source);
+  }
+
+  /** The recorder keeps a record under the same time checks a mint does. */
+  private recordActivity(activity: SessionActivity, source: string, record: unknown, reading: RecordReading, lineStart: number, window: ReadWindow): void {
+    const own = recordTime(record);
+    const again = lineStart < window.rereadEnd;
+    if (own === null || this.liveness(own, lineStart, window)) return;
+    this.recording(() => activity.record({
+      source, file: this.paths.get(source), label: this.state.files[source]?.label ?? (this.state.tables?.[source] ? GROK_BUILD_DESKTOP_LABEL : ''),
+      record, at: own, again,
+      cwd: reading.kind === 'usage' ? null : reading.cwd, model: reading.kind === 'response' ? reading.response.model : reading.kind === 'other' ? reading.model : null,
+      calls: reading.kind === 'response' ? reading.response.calls : [],
+    }));
   }
 
   private notLive(p: Pending, reason: LivenessRefusal): void {
@@ -1447,6 +1489,8 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     if (!claimKeys.length) claimKeys.push(`f:${hash(key)}`);
     const turnId = computeTurnId(callIds, 'ps:' + hash(key)).slice(0, TURN_ID_MAX_CHARS);
     const markers = turnLineageMarkers(p.calls, p.cwd);
+    let project: string | null = null;
+    this.recording(() => { project = this.activity?.projectOf(source, p.cwd) ?? null; });
     if (!this.ledger().claim(claimKeys, { turn_id: turnId, at: p.end, provider: p.provider, ...markers, ...(p.host ? { host: p.host } : {}) }, p.calls.length, scope)) { this.skippedClaimed++; return; }
     let origins: NonNullable<PluginPE['input_origins']> = [];
     for (const c of p.calls) origins = mergeInputOrigins(origins, toolInputOriginDrafts(c.name, c.input).map(d => stampWitness(d, witness))) ?? [];
@@ -1468,7 +1512,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
         cpu_seconds: null, memory_peak_mb: null, energy_joules: null, gpu_seconds: null, model_parameters: null, framework: p.provider, hardware_class: null,
       },
       windowStart: p.start, windowEnd: Math.max(p.end, p.start + 1), occurredAtMs: p.end,
-      identityDecided: true, idempotencyKey,
+      identityDecided: true, idempotencyKey, ...(project ? { projectRefs: [project] } : {}),
     };
     this.state.pending[idempotencyKey] = pe; this.queue.push(pe); this.save();
     this.ledger().settle(turnId);

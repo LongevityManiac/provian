@@ -3,7 +3,8 @@ import type { AgentBankDeps } from '../agent-bank/types';
 import { createFakeFirestore } from '../pvt/__test-helpers__/fake-firestore';
 import { handleGitHubWebhook } from './github-webhook';
 import { approvePrMerge, mergeApprovedPr, syncPrGate } from './github-pr-gate';
-import { PR_GATE_REPOSITORIES } from './github-pr-api';
+import { GitHubPrApiError, PR_GATE_REPOSITORIES } from './github-pr-api';
+import { PR_GATE_CONFIGS_COLLECTION, savePrGateConfig } from './github-pr-gate-config';
 
 jest.mock('./github-pr-gate', () => ({ syncPrGate: jest.fn(async () => undefined), approvePrMerge: jest.fn(async () => true), mergeApprovedPr: jest.fn(async () => true) }));
 const secret = 'a'.repeat(64);
@@ -59,5 +60,52 @@ describe('PR gate webhook isolation', () => {
   it('merged-commit earning remains on the existing closed-event path', async () => {
     await handleGitHubWebhook(deps(), input({ ...payload(), action: 'closed' }));
     expect(syncPrGate).not.toHaveBeenCalled();
+  });
+});
+
+describe('deliveries for a repository Provian does not own', () => {
+  const prior = process.env.GITHUB_PR_GATE_ENABLED;
+  beforeEach(() => { process.env.GITHUB_PR_GATE_ENABLED = 'true'; jest.clearAllMocks(); });
+  afterAll(() => { if (prior === undefined) delete process.env.GITHUB_PR_GATE_ENABLED; else process.env.GITHUB_PR_GATE_ENABLED = prior; });
+  const outside = (over: Record<string, unknown> = {}) => ({ action: 'opened', installation: { id: 123 }, sender: { id: 5, login: 'dev' },
+    repository: { id: 5550001, name: 'thing', full_name: 'octo/thing', private: false, owner: { id: 9, login: 'octo' } }, pull_request: { number: 3 }, ...over });
+  const by = { id: '41', login: 'm' };
+  const gated = async () => {
+    const fake = createFakeFirestore(); const deps = { db: fake } as unknown as AgentBankDeps;
+    await savePrGateConfig(deps.db, { repoId: 5550001, fullName: 'octo/thing', ownerId: 9, installationId: 123, private: false },
+      { enabled: true, burnAtomic: 25n * 10n ** 18n, exemptBots: [], reviewers: [by] }, by, 1000);
+    return { fake, deps };
+  };
+  it('reaches the gate by id, and ends there when no wallet is linked', async () => {
+    const { deps } = await gated();
+    expect(await handleGitHubWebhook(deps, input(outside()))).toEqual({ status: 200, body: { ok: true, pr_gate_only: true } });
+    expect(syncPrGate).toHaveBeenCalledWith(expect.anything(), '5550001', 3);
+  });
+  it('RED: the App on a repository nobody opted in never reaches the gate', async () => {
+    expect((await handleGitHubWebhook({ db: createFakeFirestore() } as unknown as AgentBankDeps, input(outside()))).body.error).toBe('install_not_found');
+    expect(syncPrGate).not.toHaveBeenCalled();
+  });
+  it('RED: an unsigned uninstall changes nothing; a signed one ends the gate', async () => {
+    const { deps, fake } = await gated(); const row = () => fake.store.get(`${PR_GATE_CONFIGS_COLLECTION}/5550001`);
+    const gone = { action: 'deleted', installation: { id: 123 } };
+    await handleGitHubWebhook(deps, { ...input(gone, 'sha256=' + '0'.repeat(64)), eventType: 'installation' });
+    expect(row()?.enabled).toBe(true);
+    await handleGitHubWebhook(deps, { ...input(gone), eventType: 'installation' });
+    expect(row()).toMatchObject({ enabled: false, installation_id: null });
+    await handleGitHubWebhook(deps, input(outside())); expect(syncPrGate).not.toHaveBeenCalled();
+  });
+  it('an approving review there never merges', async () => {
+    const { deps } = await gated();
+    await handleGitHubWebhook(deps, { ...input(outside({ action: 'submitted', review: { id: 7, state: 'approved' } })), eventType: 'pull_request_review' });
+    expect(approvePrMerge).not.toHaveBeenCalled(); expect(mergeApprovedPr).not.toHaveBeenCalled();
+  });
+  it('retries a passing failure, but not GitHub refusing the App there; ours is always retried', async () => {
+    const { deps } = await gated();
+    jest.mocked(syncPrGate).mockRejectedValueOnce(new Error('network'));
+    expect((await handleGitHubWebhook(deps, input(outside()))).status).toBe(503);
+    jest.mocked(syncPrGate).mockRejectedValueOnce(new GitHubPrApiError(403));
+    expect((await handleGitHubWebhook(deps, input(outside()))).status).toBe(200);
+    jest.mocked(syncPrGate).mockRejectedValueOnce(new GitHubPrApiError(403));
+    expect((await handleGitHubWebhook(deps, input(payload()))).status).toBe(503);
   });
 });

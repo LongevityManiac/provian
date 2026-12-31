@@ -42,7 +42,8 @@ import {
   stampServiceInstallForgeAccount,
 } from './service-installs';
 import type { GitHubAppConfig } from './github-app-config';
-import { GitHubPrApi, isPrGateRepository, objectOf, PR_GATE_REPOSITORIES } from './github-pr-api';
+import { GitHubPrApiError, isOwnPrGateRepository, objectOf, PR_GATE_REPOSITORIES, type PrGateRepository } from './github-pr-api';
+import { applyPrGateInstallationEvent, prGateApiFor, prGateForDelivery, readPrGateConfig } from './github-pr-gate-config';
 import { revokeGitHubIdentity } from './github-identity-link';
 import { approvePrMerge, mergeApprovedPr, syncPrGate } from './github-pr-gate';
 import { commitWitnessedForAnotherActor, findPEsByCommitSha, findCommitOriginsBySha } from './pe-lookup';
@@ -69,7 +70,6 @@ import {
 // -----------------------------------------------------------------------------
 
 const PROVIDER = 'github' as const;
-const prGateApi = new GitHubPrApi();
 const DELIVERIES_COLLECTION = 'witness_webhook_deliveries';
 const DELIVERY_DEDUP_TTL_MS = 90 * 24 * 60 * 60 * 1000; // 90 days - GitHub retries inside a few hours; this is generous.
 
@@ -531,16 +531,25 @@ export async function handleGitHubWebhook(
     return { status: 400, body: { error: 'missing_required_headers' } };
   }
 
-  // The repository's own presentation gate is separate from Git Witness earning.
-  // Only authenticated App deliveries for our two exact repository ids enter it.
+  // The PR gate is separate from Git Witness earning. Only authenticated App deliveries enter it,
+  // and only for a repository gated under its exact GitHub id: ours, or one a maintainer turned it on for.
+  const receivedAt = input.durable?.receivedAt ?? Date.now();
+  if (input.eventType === 'installation' || input.eventType === 'installation_repositories') {
+    // Even while the gate is disabled here: losing the App always ends a repository's gate.
+    await applyPrGateInstallationEvent(deps.db, input.eventType, payload, receivedAt);
+  }
   if (process.env.GITHUB_PR_GATE_ENABLED === 'true' && input.eventType === 'pull_request' &&
       ['opened', 'reopened', 'synchronize', 'edited', 'ready_for_review'].includes(String(payload.action))) {
-    const repository = objectOf(payload.repository);
-    const name = typeof repository.name === 'string' ? repository.name : '';
-    if (isPrGateRepository(name) && repository.id === PR_GATE_REPOSITORIES[name].id &&
-        repository.full_name === PR_GATE_REPOSITORIES[name].name) {
-      try { await syncPrGate({ db: deps.db, api: prGateApi }, name, Number(objectOf(payload.pull_request).number)); }
-      catch { return { status: 503, body: { error: 'pr_gate_sync_pending' } }; }
+    let gated: PrGateRepository | null = null;
+    try {
+      gated = await prGateForDelivery(deps.db, payload, receivedAt);
+      if (gated) await syncPrGate({ db: deps.db, api: prGateApiFor(deps.db) }, gated, Number(objectOf(payload.pull_request).number));
+    } catch (e) {
+      // GitHub refusing the App on someone else's repository is not ours to retry, and nothing on one
+      // is retried for more than an hour: the daily sweep looks again.
+      const settled = gated !== null && !isOwnPrGateRepository(gated) &&
+        ((e instanceof GitHubPrApiError && e.status < 500) || Date.now() - receivedAt > 3_600_000);
+      if (!settled) return { status: 503, body: { error: 'pr_gate_sync_pending' } };
     }
   }
 
@@ -552,16 +561,16 @@ export async function handleGitHubWebhook(
   }
   if (process.env.GITHUB_PR_GATE_ENABLED === 'true' && input.eventType === 'pull_request_review') {
     const repository = objectOf(payload.repository); const name = repository.name;
-    if (payload.action === 'submitted' && isPrGateRepository(name) && repository.id === PR_GATE_REPOSITORIES[name].id &&
+    if (payload.action === 'submitted' && isOwnPrGateRepository(name) && repository.id === PR_GATE_REPOSITORIES[name].id &&
         repository.full_name === PR_GATE_REPOSITORIES[name].name &&
         objectOf(payload.sender).id === Number(PR_GATE_REPOSITORIES[name].ownerId)) {
       try {
         const number = Number(objectOf(payload.pull_request).number);
         const pr = objectOf(payload.pull_request); const base = objectOf(pr.base);
-        const approved = await approvePrMerge({ db: deps.db, api: prGateApi }, name, number, Number(objectOf(payload.review).id), {
+        const approved = await approvePrMerge({ db: deps.db, api: prGateApiFor(deps.db) }, name, number, Number(objectOf(payload.review).id), {
           head_sha: String(objectOf(pr.head).sha ?? ''), base_ref: String(base.ref ?? ''), base_sha: String(base.sha ?? ''),
         });
-        const merged = approved && await mergeApprovedPr({ db: deps.db, api: prGateApi }, name, number);
+        const merged = approved && await mergeApprovedPr({ db: deps.db, api: prGateApiFor(deps.db) }, name, number);
         if (approved && !merged) return { status: 503, body: { error: 'pr_gate_merge_pending' } };
         return { status: 200, body: { ok: true, merged } };
       } catch { return { status: 503, body: { error: 'pr_gate_approval_pending' } }; }
@@ -599,6 +608,10 @@ export async function handleGitHubWebhook(
   // (5) Install lookup
   const install = await getServiceInstallByInstallationId(deps.db, PROVIDER, installationId);
   if (!install) {
+    // A repository that only runs the PR gate has no wallet to earn for: its events end here.
+    const repoId = objectOf(payload.repository).id;
+    const gate = typeof repoId === 'number' ? await readPrGateConfig(deps.db, repoId) : null;
+    if (gate && String(gate.installation_id) === installationId) return { status: 200, body: { ok: true, pr_gate_only: true } };
     return { status: 404, body: { error: 'install_not_found' } };
   }
   if (install.revoked_at !== null) {

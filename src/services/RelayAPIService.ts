@@ -1,3 +1,4 @@
+import type { SignedOwnerHalt } from '../core/agents/ownerHalt';
 import type { MarkerHealthBody } from '../core/capture/markerHealth';
 import { readRelayDelivery, type DeliveryOutcome } from '../core/presentation/challengeLink';
 import { parseContestStatement, RETURN_DELIVERY_DEADLINE_MS } from '../core/presentation/gateWire';
@@ -211,6 +212,8 @@ export interface LinkedAgent {
     capture_receiving?: boolean | null;
     /** When the broken state began (the process lane's own flags); null when unknown. */
     capture_broken_since_ms?: number | null;
+    /** You stopped this agent at every gate. Null when the relay could not read it; absent on an older relay. */
+    owner_halted?: boolean | null;
 }
 
 /**
@@ -4935,6 +4938,20 @@ class RelayAPIService {
             return response.ok;
         } catch {
             return false;
+        }
+    }
+
+    /** Send a signed halt or lift. The signature is the authorization, so no account credential goes with it. */
+    async sendOwnerHalt(signed: SignedOwnerHalt): Promise<{ ok: true; halted: boolean } | { ok: false; error: string }> {
+        try {
+            const response = await apiFetch(`${resolveRelayBaseUrl()}/v1/agent-halts`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(signed),
+            });
+            const body = await response.json().catch(() => ({})) as { error?: unknown; halted?: unknown };
+            if (response.ok && typeof body.halted === 'boolean') return { ok: true, halted: body.halted };
+            return { ok: false, error: typeof body.error === 'string' ? body.error : `http_${response.status}` };
+        } catch {
+            return { ok: false, error: 'network_error' };
         }
     }
 

@@ -41,6 +41,9 @@ import {
 } from '../observer/origin-capture';
 import { resolveRepoDependencies } from '../observer/plugins/GitPlugin';
 import { cliCommand, HOSTED_BUNDLE } from '../cli-command';
+import { noteProjectActs } from '../recorder/acts';
+import { recordCommit } from '../recorder/commits';
+import { recorderConfigured } from '../recorder/home';
 
 /** The message every non-hook invocation prints. */
 export const REPORT_PE_MANUAL_REMOVED_MESSAGE =
@@ -272,8 +275,16 @@ export async function runReportPeCli(): Promise<void> {
   }
   const commit = readHookCommit(verdict.commitSha);
 
+  // The person's own activity record counts the commit whether or not proof is on.
+  const repoRoot = readGit(['rev-parse', '--show-toplevel']);
+  let projectRefs: string[] = [];
+  if (repoRoot) {
+    try { projectRefs = recordCommit(repoRoot, commit.commitSha); } catch (err) { console.error(`recorder: this commit was not counted (${(err as Error).message})`); }
+  }
+
   const credentials = loadCredentials();
 
+  if (!credentials && recorderConfigured()) return;
   if (!credentials) {
     console.error('Error: Device not registered.');
     console.error(`No credentials found in env or ${getCredentialsPath()}`);
@@ -342,6 +353,9 @@ export async function runReportPeCli(): Promise<void> {
       ...(effectiveInputOrigins !== undefined ? { input_origins: effectiveInputOrigins } : {}),
     });
 
+    if (result && 'pe_id' in result) {
+      try { noteProjectActs(result.pe_id, projectRefs, Date.now()); } catch (err) { console.error(`recorder: this commit's project was not noted (${(err as Error).message})`); }
+    }
     if (result && 'recorded_locally' in result) {
       // Truthful: recorded here; it reaches the relay in the observer's next daily batch, and
       // what it earns arrives with that batch's receipt.

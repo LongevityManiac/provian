@@ -9,7 +9,9 @@ import { ethers } from 'ethers';
 import type { Firestore, Transaction } from 'firebase-admin/firestore';
 import { nodeReceiptCrypto } from '../../../provian-agent-sdk/src/receipt';
 import { createFakeFirestore } from '../core/pvt/__test-helpers__/fake-firestore';
-import { deleteReceiptsWhere } from '../core/receipts/store';
+import { rememberOwnerEmail } from '../core/receipts/owner-emails';
+import { deleteExpiredDrafts, deleteReceiptPage, deleteReceiptsWhere } from '../core/receipts/store';
+import { nativeWalletAddressIndexId } from '../core/pvt/native-wallet-registration';
 import { completeReceiptAnchors } from '../core/receipts/publish';
 import { actLeafOf, batchLeafOf, merkleProofOf, merkleRootOf, type ActRecord } from '../core/meter/meter-wire';
 import { anchoredLeafOf } from '../core/meter/pe-export-wire';
@@ -98,6 +100,7 @@ function setup() {
   keep(own, true);
   keep(relayed, true);
   const mail: { to: string; code: string }[] = [];
+  const baseReads: string[] = [];
   let clock = NOW;
   const burn = { ok: true, finality: 'final' as 'final' | 'provisional', reason: '' };
   const app = express();
@@ -105,7 +108,7 @@ function setup() {
   app.use('/v1/receipts', createReceiptsRouter({
     db, env, now: () => clock, publicBaseUrl: 'https://api.test', peBuffer: {} as never, recordPEAccrual: (async () => undefined) as never,
     cache: { checkRateLimit: async () => ({ allowed: true }), checkRateLimitStrict: async () => ({ allowed: true }) },
-    readAnchorRoot: async () => null,
+    readAnchorRoot: async (id) => { baseReads.push(id); return null; },
     sendCode: async (to, code) => { mail.push({ to, code }); return true; },
     recordBurn: (async (_d: unknown, p: { walletId: string; amountAtomic: string }) => {
       if (!burn.ok) return { ok: false, status: 400, error: 'x', reason: burn.reason };
@@ -128,12 +131,57 @@ function setup() {
   const answer = (id: string, over: object = {}) => request(app).post(`/v1/receipts/${id}/answers`)
     .send({ email: CLIENT, email_salt: '7'.repeat(32), answer: 'approved', sealed: box, ...over });
   const confirm = (id: string, answerId: string, code: string) => request(app).post(`/v1/receipts/${id}/answers/${answerId}/confirm`).send({ code });
-  return { fake, db, app, burn, mail, keep, start, publish, evidence, answer, confirm, PART, tick: (ms: number) => { clock += ms; } };
+  return { fake, db, app, burn, mail, baseReads, keep, start, publish, evidence, answer, confirm, PART, tick: (ms: number) => { clock += ms; } };
 }
 const check = (e: ReceiptEvidence) => verifyReceiptEvidence(e, { keys: { k1: JWK.x }, minimumBurnAtomic: FIVE }, nodeReceiptCrypto, null);
 const consumed = (t: ReturnType<typeof setup>) => t.fake.store.get(`burn_consumptions/${BURN_ID}`);
 
 describe('publishing a receipt', () => {
+  it("publishes a person's receipt when their address is stored with capitals, indexed or not", async () => {
+    const receipt = receiptOf({ issuer: { kind: 'person', address: ISSUER } });
+    for (const indexed of [true, false]) {
+      const t = setup();
+      t.fake.store.set('wallets/hw_1', { user_id: ACTOR, type: 'human', address: owner.address });
+      if (indexed) t.fake.store.set(`native_wallet_address_index_v1/${nativeWalletAddressIndexId(ISSUER)}`, { owner_type: 'human', wallet_id: 'hw_1' });
+      expect((await t.publish(receipt)).res.body).toEqual({ receipt_id: receipt.receipt_id, status: 'confirmed' });
+      t.fake.store.set('wallets/hw_1', { user_id: ACTOR, type: 'human', address: owner.address, released_at_ms: 1 });
+      expect((await t.start(receiptOf({ issuer: { kind: 'person', address: ISSUER }, receipt_id: `rcp_${'aa'.repeat(16)}` }))).body).toEqual({ error: 'issuer_not_found' });
+    }
+  });
+
+  it('RED: a batch no act names is never looked up, and the first anchor that is not on Base ends the work', async () => {
+    const t = setup();
+    const invented = Array.from({ length: 60 }, (_, i) => {
+      const b = batchFor([act(100 + i, 'agent_tool_orchestration', sealedPricing)], 'dev_1', (i + 16).toString(16).padStart(2, '0'), ACTOR, i + 2);
+      return { ...b.identity, anchor: { day: b.anchor.day, segment: b.anchor.segment, proof: b.anchor.proof, merkle_root: b.anchor.merkle_root } };
+    });
+    const idle = await t.publish(receiptOf(), { ...t.PART, batches: [...t.PART.batches, ...invented] });
+    expect(idle.res.body).toMatchObject({ status: 'confirmed' });
+    expect(t.baseReads).toHaveLength(0);
+    const u = setup();
+    const named = invented.map((_, i) => ({ ...own.entries(1, 0)[0], batch: i }));
+    expect((await u.publish(receiptOf(), { part: 0, batches: invented, acts: named })).res.body).toEqual({ error: 'batch_not_on_base' });
+    expect(u.baseReads.length).toBeGreaterThan(0);
+    expect(u.baseReads.length).toBeLessThanOrEqual(8);
+  });
+
+  it('a publish that loses its burn leaves no pieces, and an expired draft goes with its parts', async () => {
+    const t = setup();
+    const receipt = receiptOf();
+    const token = (await t.start(receipt)).body.upload_token as string;
+    const auth = { authorization: `Bearer ${token}` };
+    await request(t.app).post(`/v1/receipts/${receipt.receipt_id}/acts`).set(auth).send(t.PART);
+    t.fake.store.set(`burn_consumptions/${BURN_ID}`, { product: 'presentation' });
+    const lost = () => request(t.app).post(`/v1/receipts/${receipt.receipt_id}/publish`).set(auth).send({ parts: 1 });
+    expect((await lost()).body).toEqual({ error: 'burn_already_used' });
+    expect([...t.fake.store.keys()].filter((k) => k.startsWith('work_receipt_chunks'))).toEqual([]);
+    expect(await deleteExpiredDrafts(t.db, NOW)).toBe(0);
+    t.tick(24 * 3_600_000 + 1);
+    expect((await lost()).body).toEqual({ error: 'draft_expired' });
+    expect(await deleteExpiredDrafts(t.db, NOW + 24 * 3_600_000 + 1)).toBe(1);
+    expect([...t.fake.store.keys()].filter((k) => k.startsWith('work_receipt'))).toEqual([]);
+  });
+
   it('serves a file the published verifier accepts, spends the burn once and keeps nothing readable', async () => {
     const t = setup();
     const { id, res, again } = await t.publish();
@@ -258,7 +306,7 @@ describe("a client's answer", () => {
     expect(started.body).toMatchObject({ code_sent: true });
     expect(t.mail).toHaveLength(1);
     // The same request again sends no second email.
-    expect((await t.answer(id)).body.answer_id).toBe(started.body.answer_id);
+    expect((await t.answer(id)).body).toMatchObject({ answer_id: started.body.answer_id, code_sent: false });
     expect(t.mail).toHaveLength(1);
     expect((await request(t.app).get(`/v1/receipts/${id}`)).body.answers).toEqual([]);
     const done = await t.confirm(id, started.body.answer_id as string, t.mail[0].code);
@@ -296,14 +344,16 @@ describe("a client's answer", () => {
   });
 
   it("RED: an address the relay knows as the owner's is recorded and mints nothing; the client's own still does", async () => {
-    const known: [string, (s: ReturnType<typeof setup>['fake']['store']) => void][] = [
+    const known: [string, (s: ReturnType<typeof setup>['fake']['store'], db: Firestore) => unknown][] = [
       ["a code host verified it on the linked person's account", (s) => s.set('github_wallet_links_v1/g', { wallet_id: 'hw_1', verified_email_hashes: [provenEmailHash(CLIENT)] })],
-      ["the agent's setup command went to it", (s) => s.set('setup_tokens/t', { email_hash: crypto.createHash('sha256').update(CLIENT).digest('hex'), agent_wallet_id: WALLET })],
-      ['it accepted a link with the agent', (s) => s.set('agent_invites/i', { email: CLIENT, status: 'accepted', agent_wallet_id: WALLET })],
+      ["the agent's setup command went to it, long ago", (_s, db) => rememberOwnerEmail(db, WALLET, crypto.createHash('sha256').update(CLIENT).digest('hex'))],
+      ["the linked person's setup command went to it", (_s, db) => rememberOwnerEmail(db, 'user_1', crypto.createHash('sha256').update(CLIENT).digest('hex'))],
+      ['it accepted a link with the agent, typed with capitals', (s) => s.set('agent_invites/i', { email: 'Dana@Client.example', status: 'accepted', agent_wallet_id: WALLET })],
+      ['the linked person accepted a link sent to it', (s) => s.set('agent_invites/i', { email: CLIENT, status: 'accepted', agent_wallet_id: 'wallet_aw_other', accepted_by_user_id: 'user_1' })],
     ];
     for (const [, seed] of known) {
       const t = setup();
-      seed(t.fake.store);
+      await seed(t.fake.store, t.db);
       const { id } = await t.publish();
       const mine = (await t.answer(id)).body as { answer_id: string };
       expect((await t.confirm(id, mine.answer_id, t.mail[0].code)).body).toMatchObject({ pe_id: null, statement: expect.any(String) });
@@ -311,7 +361,7 @@ describe("a client's answer", () => {
       const client = (await t.answer(id, { email: 'sam@client.example' })).body as { answer_id: string };
       expect((await t.confirm(id, client.answer_id, t.mail[1].code)).body).toMatchObject({ pe_id: 'pe_1' });
     }
-    expect(known).toHaveLength(3);
+    expect(known).toHaveLength(5);
   });
 
   it('a question names visible lines, mints nothing, and an approval waits for a final burn', async () => {
@@ -331,6 +381,32 @@ describe("a client's answer", () => {
     expect([early.status, early.body]).toEqual([503, { error: 'burn_not_final_yet' }]);
     t.fake.store.set(`pvt_burn_records/${BURN_ID}`, { ...t.fake.store.get(`pvt_burn_records/${BURN_ID}`), finality: 'final' });
     expect((await t.confirm(id, yes.answer_id, t.mail[1].code)).body).toMatchObject({ pe_id: 'pe_1' });
+  });
+
+  it("an approval is never crowded out of the file by other people's answers", async () => {
+    const t = setup();
+    const { id } = await t.publish();
+    const yes = (await t.answer(id)).body as { answer_id: string };
+    await t.confirm(id, yes.answer_id, t.mail[0].code);
+    const mine = t.fake.store.get(`work_receipt_answers_v1/${yes.answer_id}`) as Record<string, unknown>;
+    for (let i = 0; i < 205; i += 1) {
+      t.fake.store.set(`work_receipt_answers_v1/x${i}`, { ...mine, answer_id: `x${i}`, answered_at_ms: NOW + 10 + i, statement: `s${i}` });
+    }
+    const { answers } = await t.evidence(id);
+    expect(answers).toHaveLength(200);
+    expect(answers[0].statement).toBe(mine.statement);
+    expect(answers[199].statement).toBe('s204');
+    expect((await t.answer(id, { sealed: { ...box, ciphertext: 'B'.repeat(8_001) } })).body).toEqual({ error: 'answer_too_long' });
+  });
+
+  it('account deletion takes one receipt at a time, and only while its job is current', async () => {
+    const t = setup();
+    await t.publish();
+    await expect(deleteReceiptPage(t.db, WALLET, async () => { throw new Error('stale_job'); })).rejects.toThrow('stale_job');
+    expect([...t.fake.store.keys()].some((k) => k.startsWith('work_receipts_v1/'))).toBe(true);
+    expect(await deleteReceiptPage(t.db, WALLET, async () => undefined)).toBe(true);
+    expect(await deleteReceiptPage(t.db, WALLET, async () => undefined)).toBe(false);
+    expect([...t.fake.store.keys()].filter((k) => k.startsWith('work_receipt'))).toEqual([]);
   });
 
   it('deleting the owner removes the receipt and everything kept for it', async () => {

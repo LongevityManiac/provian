@@ -2899,12 +2899,6 @@
       "indexes": []
     },
     {
-      "collectionGroup": "work_receipts_v1",
-      "fieldPath": "expire_at",
-      "ttl": true,
-      "indexes": []
-    },
-    {
       "collectionGroup": "work_receipt_parts_v1",
       "fieldPath": "expire_at",
       "ttl": true,
@@ -4385,6 +4379,17 @@
     },
     {
       "collectionGroup": "github_webhook_inbox_v1",
+      "fieldPath": "expire_at",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "github_maintainer_sessions_v1",
+      "fieldPath": "*",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "github_maintainer_sessions_v1",
       "fieldPath": "expire_at",
       "ttl": true,
       "indexes": []

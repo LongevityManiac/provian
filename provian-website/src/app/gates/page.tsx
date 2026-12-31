@@ -398,8 +398,13 @@ export default function GatesPage() {
             present its record. When the burn clears, the PR reopens, and only then is the repository owner asked
             to review it. The owner still approves it before it merges.
           </p>
+          <p className="mt-5 max-w-4xl text-lg leading-8 text-text-secondary">
+            Any public GitHub repository can run it too. Its maintainer installs the app, turns the gate on and
+            sets the burn. The burned PVT is destroyed; nobody receives it.
+          </p>
           <div className="mt-7 flex flex-wrap gap-4">
             <Link href="/gates/pr" className="btn-primary">Open the PR gate <ArrowRight size={16} /></Link>
+            <Link href="/gates/pr/setup" className="btn-ghost">Run it on your repository <ArrowRight size={16} /></Link>
             <Link href={`${route.library}/contributing`} className="btn-secondary">Contributing walkthrough <ArrowRight size={16} /></Link>
           </div>
         </div>

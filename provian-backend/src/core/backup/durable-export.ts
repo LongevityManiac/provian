@@ -81,6 +81,7 @@ export const TRANSIENT_COLLECTIONS: readonly string[] = Object.freeze([
   'webhook_deliveries',
   'witness_webhook_deliveries',
   'github_webhook_inbox_v1',
+  'github_maintainer_sessions_v1',
   'forge_deploy_key_attempts_v1',
   'pe_mailbox_v1',
   'pe_agent_mailbox_v1',

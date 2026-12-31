@@ -53,6 +53,8 @@ export interface HardwareVerifyContext {
   /** sha256(SPKI DER) of every key the ACTOR controls on this lane (device SE key, …). A report signed by one of these is not a witness. */
   readonly actorKeyFingerprints: ReadonlySet<string>;
   readonly nowMs: number;
+  /** The real time now, when `nowMs` is an earlier act's: what the shared signing-key cache is dated by. */
+  readonly clockMs?: number;
   /** Injected fetch for the JWT schemes' key endpoints (defaults to global fetch). */
   readonly fetch?: (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
   /** Apple App Attest: the App ID (`<team id>.<bundle id>`) whose rpIdHash the authenticator data must carry. */
