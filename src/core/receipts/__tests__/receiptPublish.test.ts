@@ -32,6 +32,7 @@ interface RelayDeps {
     readonly recordBurn: (deps: unknown, p: { walletId: string; amountAtomic: string; txHash: string }) => Promise<Row>;
 }
 interface RelayReceipts {
+    preflightReceipt(db: unknown, body: unknown): Promise<Row>;
     startReceipt(deps: RelayDeps, body: unknown): Promise<Row>;
     putActs(deps: RelayDeps, id: string, token: string, body: unknown): Promise<Row>;
     publishReceipt(deps: RelayDeps, id: string, token: string, body: unknown): Promise<Row>;
@@ -116,7 +117,8 @@ async function world(request: Partial<DraftRequest> = {}, options: { verified?: 
     const calls: string[] = [];
     /** The route's own error shape, around the relay's own functions. A reply can be lost after the work is done. */
     let lose: RegExp | null = null;
-    let least = FIVE.toString();
+    /** A higher minimum than the relay's own, when set. */
+    let least: string | null = null;
     /** Replies the relay gives instead of doing the work, by call. */
     const next = new Map<string, Reply[]>();
     const relay: PublishDeps['relay'] = async (method, suffix, sent, token = ''): Promise<Reply> => {
@@ -131,12 +133,8 @@ async function world(request: Partial<DraftRequest> = {}, options: { verified?: 
                     return { status: 200, retryAfterMs: null, body: { status: row.status, digest: row.digest, published_at_ms: row.published_at_ms, receipt: JSON.parse(row.receipt_json), answers } };
                 }
                 if (suffix === '/preflight') {
-                    // The relay's own check of the account, as its route answers it.
-                    const { issuer, actor_id } = body as { issuer: { address: string }; actor_id: string };
-                    const row = [...fake.store].find(([k, v]) => k.startsWith('wallets/') && String(v.address).toLowerCase() === issuer.address)?.[1];
-                    if (row === undefined) return { status: 403, body: { error: 'issuer_not_found' }, retryAfterMs: null };
-                    if (row.user_id !== actor_id) return { status: 403, body: { error: 'act_of_another_account' }, retryAfterMs: null };
-                    return { status: 200, body: { ok: true, minimum_burn_atomic: least }, retryAfterMs: null };
+                    const asked = await relayCode.preflightReceipt(deps.db, body);
+                    return { status: 200, body: { ...asked, ...(least === null ? {} : { minimum_burn_atomic: least }) }, retryAfterMs: null };
                 }
                 const result = suffix === '' ? await relayCode.startReceipt(deps, body)
                     : suffix.endsWith('/acts') ? await relayCode.putActs(deps, id, token, body) : await relayCode.publishReceipt(deps, id, token, body);
