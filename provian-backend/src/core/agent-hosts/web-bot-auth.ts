@@ -33,7 +33,9 @@ const CLOCK_SKEW_SECONDS = 60;
 
 /** Hosts that are Provian's own, now or for mail and other services. No agent publishes on one. */
 const RESERVED = new Set([
-  'api', 'app', 'www', 'ops', 'feed', 'facilitator', 'pay', 'voice', 'security', 'work', 'media', 'mtl', 'mail', 'smtp', 'imap', 'pop',
+  'api', 'app', 'www', 'ops', 'feed', 'facilitator', 'pay', 'voice', 'security', 'work', 'media', 'mtl', 'mail', 'email', 'smtp', 'imap', 'pop',
+  'relay', 'mcp', 'rpc', 'oauth', 'sso', 'id', 'identity', 'payments', 'checkout', 'receipt', 'receipts', 'recorder',
+  'agent', 'agents', 'registry', 'validator', 'standing', 'console', 'dashboard', 'portal', 'download', 'downloads',
   'send', 'admin', 'root', 'auth', 'login', 'signin', 'signup', 'account', 'accounts', 'support', 'help', 'billing',
   'status', 'docs', 'blog', 'dev', 'staging', 'test', 'cdn', 'static', 'assets', 'gate', 'gates', 'verify', 'provian',
   'foundation', 'commons', 'court', 'recourse', 'wallet', 'pvt', 'ns1', 'ns2', 'autodiscover', 'autoconfig',
@@ -175,12 +177,13 @@ export async function removeDirectory(db: Firestore, walletId: string, host: unk
   });
 }
 
-/** The live directory on a host, or null: none, expired, the wallet closed, or its key rotated since. */
+/** The live directory on a host, or null: none, expired, the wallet closed, its key rotated since, or the name no longer its own. */
 async function liveDirectory(db: Firestore, label: string, nowMs: number): Promise<StoredDirectory | null> {
   const row = (await db.collection(AGENT_HOSTS_COLLECTION).doc(label).get()).data() as StoredDirectory | undefined;
   if (row?.schema !== 'agent-web-bot-auth/v1' || row.expires_at * 1000 <= nowMs) return null;
   const wallet = (await db.collection('agent_wallets').doc(row.wallet_id).get()).data() as Partial<AgentWalletDocument> | undefined;
-  return wallet?.status === 'active' && epochOf(wallet) === row.epoch ? row : null;
+  if (wallet?.status !== 'active' || epochOf(wallet) !== row.epoch) return null;
+  return await ownsLabel(db, row.wallet_id, label) ? row : null;
 }
 
 export interface ServedDirectory { readonly body: string; readonly signatureInput: string; readonly signature: string; readonly maxAgeSeconds: number }

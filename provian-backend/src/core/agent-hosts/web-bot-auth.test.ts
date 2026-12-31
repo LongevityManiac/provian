@@ -73,6 +73,18 @@ describe('an agent publishes its request key', () => {
     expect((await t.publish('atlas', {}, key, { created: NOW }, 'atlas.provian.ai')).body.host).toBe('atlas.provian.ai');
   });
 
+  it('stops vouching for a claimed name the moment the claim is gone or belongs to someone else', async () => {
+    const t = setup();
+    await t.publish('atlas.provian.ai');
+    expect((await t.get(DIRECTORY, 'atlas.provian.ai')).status).toBe(200);
+    for (const claim of [undefined, { wallet_id: OTHER }]) {
+      if (claim === undefined) t.fake.store.delete('commons_name_claims/atlas');
+      else t.fake.store.set('commons_name_claims/atlas', claim);
+      expect((await t.get(DIRECTORY, 'atlas.provian.ai')).status).toBe(404);
+      expect((await t.get('provian-agent', 'atlas.provian.ai')).status).toBe(404);
+    }
+  });
+
   it("RED: never on another agent's host, a reserved one, or for a host it was not signed for", async () => {
     const t = setup();
     expect((await t.publish('rival.provian.ai')).body).toEqual({ error: 'host_not_yours' });
@@ -81,7 +93,7 @@ describe('an agent publishes its request key', () => {
     // A claimed name shaped like another agent's host does not open it.
     t.fake.store.set(`commons_name_claims/${defaultHostLabel(OTHER)}`, { wallet_id: ME });
     expect((await t.publish(`${defaultHostLabel(OTHER)}.provian.ai`)).body).toEqual({ error: 'host_not_yours' });
-    for (const h of ['api', 'app.provian.ai', 'a.b.provian.ai', 'provian.ai', 'evil.com', 'under_score', 'xn--abc']) expect(hostLabelOf(h)).toBeNull();
+    for (const h of ['api', 'relay', 'mcp', 'email', 'app.provian.ai', 'a.b.provian.ai', 'provian.ai', 'evil.com', 'under_score', 'xn--abc']) expect(hostLabelOf(h)).toBeNull();
     expect((await t.publish(HOST, {}, key, { created: NOW }, 'atlas.provian.ai')).body).toEqual({ error: 'directory_signature_invalid' });
   });
 

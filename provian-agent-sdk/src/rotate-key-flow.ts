@@ -21,6 +21,7 @@ import { readLocalKeystoreSecret } from './local-keystore-secret';
 import { tryAcquireFileLock } from './meter/file-lock';
 import { readRotationJournal, writeRotationJournal } from './rotation-journal';
 import { fsyncDirectory } from './durable-sync';
+import { forgetRequestDirectory } from './web-bot-auth';
 
 const PVT_DECIMALS = 18;
 export interface RotateKeyFlowInput {
@@ -236,6 +237,10 @@ export function defaultRotateKeyFlowDeps(directory: string = path.join(homedir()
       if (!journal?.result || journal.config.walletId !== params.walletId || journal.newAddress.toLowerCase() !== params.address.toLowerCase()
         || journal.result.apiKey !== params.apiKey || journal.result.apiSecret !== params.apiSecret) throw new Error('Credential install is not bound to the rotation journal.');
       atomicReplacePrivateFile(credsPath, JSON.stringify({ api_key: params.apiKey, api_secret: params.apiSecret, wallet_id: params.walletId, address: params.address }) + '\n');
+      // The relay stops serving the old key's request directory, so requests must stop naming it.
+      if (forgetRequestDirectory(params.walletId, path.dirname(directory))) {
+        process.stderr.write('  Your request-key directory was taken down by the rotation. Run publish-directory to publish it again.\n');
+      }
     },
     async sweepPending(pending, options) {
       const journal = load();

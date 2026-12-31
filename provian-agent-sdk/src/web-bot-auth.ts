@@ -109,6 +109,13 @@ export async function removeRequestDirectory(config: WebBotAuthConfig, host?: st
   return { host: name, removed: reply.removed === true };
 }
 
+/** Stop naming the directory: a wallet key rotation retired it, and it is served again only once republished. */
+export function forgetRequestDirectory(walletId: string, home?: string): boolean {
+  const had = publishedDirectory(walletId, { home }) !== null;
+  fs.rmSync(stateFile(walletId, home), { force: true });
+  return had;
+}
+
 /** The directory this machine last published for the wallet, or null. A damaged file reads as none. */
 export function publishedDirectory(walletId: string, opts: { readonly home?: string } = {}): PublishedRequestDirectory | null {
   try {

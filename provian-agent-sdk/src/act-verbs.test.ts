@@ -1121,4 +1121,39 @@ describe('signed-fetch', () => {
     expect((await h.run('signed-fetch', 'https://gate.test/x', '--yes')).json).toMatchObject({ status: 200, body: 'in' });
     expect((await h.run('signed-fetch', 'http://gate.test/x')).code).toBe(2);
   });
+
+  describe('a burn is never lost or repeated', () => {
+    const answered = { txHash: `0x${'ab'.repeat(32)}`, burnAmountAtomic: '5000000000000000000', token: 'tok' };
+    /** A gate that asks once, takes the presentation, then does what `after` does. */
+    const asking = (after: () => Promise<Response>) => gate({
+      signedFetch: (async (_u: unknown, _i: unknown, opts: { present: (e: unknown) => Promise<unknown> }) => { await opts.present(challenge); return after(); }) as unknown as ActDeps['signedFetch'],
+    });
+    it('answers with the burn it is given', async () => {
+      const respond = vi.spyOn(CommonsInstitutions.prototype, 'respondToChallenge').mockResolvedValue(answered as never);
+      try {
+        const h = asking(async () => new Response('in'));
+        const out = await h.run('signed-fetch', 'https://gate.test/x', '--yes', '--burn-tx', answered.txHash, '--burn-amount-atomic', answered.burnAmountAtomic);
+        expect(out.json).toMatchObject({ status: 200, presented: { burn_tx: answered.txHash } });
+        expect(respond.mock.calls[0][1]).toMatchObject({ burnTx: { txHash: answered.txHash, amountAtomic: answered.burnAmountAtomic } });
+        // RED: half a burn, or a burn without --yes, is refused before anything is signed.
+        expect((await h.run('signed-fetch', 'https://gate.test/x', '--yes', '--burn-tx', answered.txHash)).code).toBe(2);
+        expect((await h.run('signed-fetch', 'https://gate.test/x', '--burn-tx', answered.txHash, '--burn-amount-atomic', '1')).code).toBe(2);
+        expect(respond).toHaveBeenCalledTimes(1);
+      } finally { respond.mockRestore(); }
+    });
+    it('hands over the presentation when the gate does not answer', async () => {
+      const respond = vi.spyOn(CommonsInstitutions.prototype, 'respondToChallenge').mockResolvedValue(answered as never);
+      try {
+        const out = await asking(async () => { throw new Error('ECONNRESET'); }).run('signed-fetch', 'https://gate.test/x', '--yes');
+        expect(out.code).toBe(1);
+        expect(out.json).toMatchObject({ status: 'error', burned: true, presented: { burn_tx: answered.txHash } });
+        expect(Object.keys(out.json.retry_headers as object)).toEqual(['provian-presentation', 'provian-request-key']);
+      } finally { respond.mockRestore(); }
+    });
+  });
+
+  it('publish-directory --remove <name> is refused, never read as publish', async () => {
+    const out = await gate().run('publish-directory', '--remove', 'atlas');
+    expect(out.code).toBe(2);
+  });
 });

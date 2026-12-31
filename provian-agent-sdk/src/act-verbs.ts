@@ -1,5 +1,6 @@
 import { receiptStatusOf, verifyReceiptFile } from './receipt';
-import { challengeFromResponse, signedFetch } from './http-signature';
+import { challengeFromResponse, PRESENTATION_HEADER, REQUEST_KEY_HEADER, signedFetch } from './http-signature';
+import { compactPresentationToken } from './presentation-verify';
 import { loadOrCreateRequestKey } from './request-key';
 import { publishRequestDirectory, removeRequestDirectory, signatureAgentFor, signatureAgentHeader } from './web-bot-auth';
 import { currentProtocolDeployment } from './protocol-runtime';
@@ -129,7 +130,7 @@ export const ACT_VERBS: readonly ActVerbSpec[] = Object.freeze([
   { name: 'present', group: 'Presentations', usage: 'present --burn-id <id> (--challenge-json <json|@file> | --audience <a> --challenge <c>) [--tier pe_fact|reputation] [--pe <pe_id>]… [--disclose]', summary: 'Present to a requester against a burn you already recorded' },
   { name: 'respond', group: 'Presentations', usage: 'respond --challenge-json <json|@file> --yes [--tier pe_fact|reputation] [--pe <pe_id>]… [--disclose]', summary: 'Answer a presentation challenge: burn the tier floor and present, in one call (--disclose answers the requester-named disclosure requests from this machine\'s PE store; without it every one is declined)' },
   { name: 'publish-directory', group: 'Presentations', usage: 'publish-directory [--host <name>] | --remove [--host <name>]', summary: 'Publish your request key on your own provian.ai hostname (Web Bot Auth), so any site can check your signed requests. The key is made and kept on this machine. --host takes a name you claimed; without it you get one made from your wallet id' },
-  { name: 'signed-fetch', group: 'Presentations', usage: 'signed-fetch <https url> [--method GET|POST] [--data "…"] [--header "K: V"]… [--yes]', summary: 'Make a request signed with your request key. If a gate answers with a challenge, --yes burns the tier floor, presents and retries in the same call; without --yes it stops and shows the challenge' },
+  { name: 'signed-fetch', group: 'Presentations', usage: 'signed-fetch <https url> [--method GET|POST] [--data "…"] [--header "K: V"]… [--yes [--burn-tx <hash> --burn-amount-atomic <n>]]', summary: 'Make a request signed with your request key. If a gate answers with a challenge, --yes burns the tier floor, presents and retries in the same call; without --yes it stops and shows the challenge' },
   { name: 'ask-validator', group: 'Presentations', usage: 'ask-validator --agent-id <ERC-8004 ID> --question "<field><op><number>" --yes', summary: 'Ask Provian, as an ERC-8004 validator on Base, one yes-or-no question about your own record: sends the registry request (your gas), burns the reputation floor and waits for the public answer, 100 or 0' },
   { name: 'check-validation', group: 'Presentations', usage: 'check-validation <request hash or answer link>', summary: 'Check any published answer against Provian’s signature and the registry on Base (free; no burn)' },
   // On-chain — the chain carries the act; the relay re-verifies it or a watcher prices it
@@ -1177,6 +1178,8 @@ export async function runActVerb(verb: string, args: readonly string[], deps: Ac
     case 'publish-directory': {
       const config = { ...agent.config, walletId: agent.walletId, apiSecret: agent.apiSecret, home: deps.home };
       const host = str(p, 'host');
+      // `--remove <name>` reads the name as the flag's value. Refuse it: publishing instead would do the opposite.
+      if (p.flags.remove !== undefined && !bool(p, 'remove')) throw new ActUsageError('To take a directory down, run: publish-directory --remove [--host <name>]');
       if (bool(p, 'remove')) return { status: 'removed', ...await removeRequestDirectory(config, host) };
       const out = await publishRequestDirectory(config, host === undefined ? {} : { host });
       return {
@@ -1195,20 +1198,48 @@ export async function runActVerb(verb: string, args: readonly string[], deps: Ac
       const requestKey = loadOrCreateRequestKey(agent.walletId, { home });
       const signatureAgent = signatureAgentFor(agent.walletId, { home });
       const mayBurn = bool(p, 'yes');
+      const burnTx = str(p, 'burn-tx');
+      const burnAmount = str(p, 'burn-amount-atomic');
+      if ((burnTx === undefined) !== (burnAmount === undefined)) throw new ActUsageError('--burn-tx and --burn-amount-atomic go together');
+      if (burnTx !== undefined && !mayBurn) throw new ActUsageError('--burn-tx answers the gate with a burn you already made; add --yes');
+      if (burnAmount !== undefined && !/^[1-9][0-9]*$/.test(burnAmount)) throw new ActUsageError('--burn-amount-atomic must be a positive atomic integer');
       let burned: { burn_tx: string; burn_amount_atomic: string; requester: string } | null = null;
-      const res = await (deps.signedFetch ?? signedFetch)(url, { method, headers: headersOf(p), ...(data !== undefined ? { body: data } : {}) }, {
-        requestKey, signatureAgent, presenterAddress: agent.address, relayUrl: agent.config.relayUrl,
-        ...(mayBurn ? {
-          present: async (envelope) => {
-            await deps.flushMeter();
-            const out = await agent.withKey((key) => institutions.respondToChallenge(envelope, { privateKeyHex: key, rpcUrl, requestKey }));
-            burned = { burn_tx: out.txHash, burn_amount_atomic: out.burnAmountAtomic, requester: envelope.audience };
-            return { token: out.token };
+      let token = '';
+      const request = async (): Promise<{ res: Response; text: string }> => {
+        const res = await (deps.signedFetch ?? signedFetch)(url, { method, headers: headersOf(p), ...(data !== undefined ? { body: data } : {}) }, {
+          requestKey, signatureAgent, presenterAddress: agent.address, relayUrl: agent.config.relayUrl,
+          ...(mayBurn ? {
+            present: async (envelope) => {
+              await deps.flushMeter();
+              const out = await agent.withKey((key) => institutions.respondToChallenge(envelope, {
+                privateKeyHex: key, rpcUrl, requestKey,
+                ...(burnTx !== undefined && burnAmount !== undefined ? { burnTx: { txHash: burnTx, amountAtomic: burnAmount } } : {}),
+              }));
+              burned = { burn_tx: out.txHash, burn_amount_atomic: out.burnAmountAtomic, requester: envelope.audience };
+              token = out.token;
+              return { token: out.token };
+            },
+          } : {}),
+        });
+        return { res, text: await res.text() };
+      };
+      let reply: Awaited<ReturnType<typeof request>>;
+      try {
+        reply = await request();
+      } catch (err) {
+        if (burned === null) throw err;
+        // The burn bought a presentation that is still good: hand it over instead of losing it.
+        return {
+          status: 'error', burned: true, presented: burned, error: (err as Error).message,
+          retry_headers: {
+            [PRESENTATION_HEADER]: compactPresentationToken(token),
+            [REQUEST_KEY_HEADER]: Buffer.from(JSON.stringify(requestKey.publicJwk), 'utf8').toString('base64url'),
           },
-        } : {}),
-      });
+          next: 'The gate did not answer after you presented. Do not burn again: run the same command without --yes, adding each of retry_headers with --header, before the presentation expires.',
+        };
+      }
+      const { res, text } = reply;
       const challenge = challengeFromResponse(res, null);
-      const text = await res.text();
       return {
         url, method, status: res.status, ok: res.ok, content_type: res.headers.get('content-type'),
         signature_agent: signatureAgent, ...(burned ? { presented: burned } : {}),

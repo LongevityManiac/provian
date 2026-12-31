@@ -6,7 +6,7 @@ import { signedFetch, verifySignedRequest } from './http-signature';
 import { startDirectoryRenewal } from './observer/run-daemon';
 import { generateRequestKey, loadOrCreateRequestKey, requestKeyPath } from './request-key';
 import {
-  agentHostOf, defaultAgentHost, directoriesDueForRenewal, publishedDirectory, publishRequestDirectory, removeRequestDirectory,
+  agentHostOf, defaultAgentHost, directoriesDueForRenewal, forgetRequestDirectory, publishedDirectory, publishRequestDirectory, removeRequestDirectory,
   signatureAgentFor, DIRECTORY_LIFETIME_SECONDS,
 } from './web-bot-auth';
 
@@ -46,6 +46,14 @@ describe('publishing the request key', () => {
     expect((await publishRequestDirectory(r.config, { nowSeconds: NOW })).host).toBe('atlas.provian.ai');
     expect(await removeRequestDirectory(r.config)).toEqual({ host: 'atlas.provian.ai', removed: true });
     expect(publishedDirectory(WALLET, { home })).toBeNull();
+  });
+
+  it('a rotated wallet stops naming the directory its old key published', async () => {
+    const r = relay();
+    await publishRequestDirectory(r.config, { nowSeconds: NOW });
+    expect(forgetRequestDirectory(WALLET, home)).toBe(true);
+    expect(signatureAgentFor(WALLET, { home, nowSeconds: NOW })).toBeNull();
+    expect(forgetRequestDirectory(WALLET, home)).toBe(false);
   });
 
   it('a reply for another host or key is not a publication', async () => {
