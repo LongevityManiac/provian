@@ -99,8 +99,9 @@ import { ProvianClient } from '../ProvianClient';
 import { DEFAULT_RELAY_URL } from '../installed-agent';
 import { noteProjectActs } from '../recorder/acts';
 import { recordCommit } from '../recorder/commits';
-import { recorderConfigured, recorderDir } from '../recorder/home';
+import { recorderConfigured } from '../recorder/home';
 import { createRecorder } from '../recorder/reporter';
+import { startSessionReader, type SessionReader } from '../recorder/session-reader';
 
 export interface ParsedArgs {
   pid?: number;
@@ -311,12 +312,7 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   } catch { /* the daemon starts regardless */ }
 
   const creds = loadCredentials();
-  if (!creds && recorderConfigured()) {
-    // No wallet and no registered device: only the person's own activity record runs. No PE is made.
-    await runRecorderOnly(args, releaseClaim);
-    return;
-  }
-  if (!creds) {
+  if (!creds && !recorderConfigured()) {
     console.error('Error: Device not registered.');
     console.error(`No credentials found in env or ${getCredentialsPath()}`);
     console.error(HOSTED_BUNDLE
@@ -331,6 +327,12 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   const healedFromNode = await prepareNodeRuntimeAtStart();
   // The loud-task rewrite again, for a first start that had to fetch the private runtime first.
   if (rewriteLoudWindowsTask(args)) { releaseClaim(); process.exit(0); }
+
+  if (!creds) {
+    // No wallet and no registered device: only the person's own activity record runs. No PE is made.
+    await runRecorderOnly(healedFromNode, releaseClaim);
+    return;
+  }
 
   const ownerType = creds.ownerType ?? 'human';
   const isAgentDevice = ownerType === 'agent';
@@ -506,9 +508,10 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   const processLanePlugin = isAgentDevice && plugins.has('process_lane') ? new ProcessLanePlugin(agentLane ? agentLane.processLane : {}) : null;
   processLaneRef.current = processLanePlugin;
   if (processLanePlugin) registerBuiltInLane(observer, processLanePlugin);
+  let otherSessions: SessionReader | null = null;
   const shutdown = async (signal: string) => {
     console.log(`[observer] received ${signal}, shutting down`);
-    await stopObserverBounded(observer);
+    await stopObserverBounded({ stop: async () => { await Promise.all([observer.stop(), otherSessions?.stop()]); } });
     releaseClaim();
     process.exit(0);
   };
@@ -539,42 +542,14 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
     // a daemon nothing restarts, REMOVES any repoint an earlier run left (a
     // repoint to a dead port breaks Grok), and PROVIAN_GROK_PROXY=0 removes it.
     const supervision = supervisionFacts(process.env);
-    // on a box with no service manager (detached) or an unreliable cron, write/refresh the
-    // shell-startup restart hook — so a self-updated daemon installs it with no user action — or
-    // remove it when opted out. It restarts the daemon only; the Grok repoint decision below is
-    // unchanged and does not read it.
-    const entryForHook = runningObserverEntry();
-    if (entryForHook) {
-      const hook = healRestartHook({ method: supervision.method, entry: entryForHook });
-      const changed = hook ? Object.entries(hook.rc).filter(([, o]) => o === 'written' || o === 'created' || o === 'removed') : [];
-      const scriptChanged = (o: string | undefined): boolean => o === 'installed' || o === 'updated' || o === 'removed';
-      if (hook && (scriptChanged(hook.script) || scriptChanged(hook.notice) || changed.length > 0)) {
-        const what = hook.script === 'absent' ? 'notice hook' : 'restart hook';
-        console.log(`[observer] ${what} ${hook.script === 'removed' ? 'removed' : 'in place'} (script ${hook.script}; notice ${hook.notice ?? 'n/a'}; ${changed.map(([f, o]) => `${f} ${o}`).join(', ') || 'rc files current'})`);
-      }
-    }
     removeModelProxyFromExistingProfiles();
     try { unrepointGrok(); } catch { /* remove the old automatic harness repoint */ }
     console.log(`[observer] started (pid ${process.pid})`);
     recorder.start();
-    // (D): a global commit hook baked before the absolute-node fix ran a
-    // bare `node` that a private-runtime box does not have. Rewrite a stale one
-    // (between its markers) so the self-update repairs boxes already installed.
-    try {
-      const healed = healGlobalHook();
-      if (healed === 'healed') console.log('[observer] git commit hook refreshed (node path)');
-    } catch (err) {
-      console.warn(`[observer] git commit hook refresh skipped: ${(err as Error).message}`);
-    }
-    // the `provian` shell command for the act verbs, (re)written by the running
-    // bundle so a self-updated install gets it. Never throws; a package install is skipped.
-    const shim = ensureProvianShim(process.argv[1]);
-    if (shim === 'installed' || shim === 'updated') console.log(`[observer] provian command ${shim} (${provianShimPath()})`);
-    // a daemon healed onto ~/.provian/node re-points the service units
-    // still baked with the node it came from, so the next restart starts there.
-    repointUnitsAfterHeal(healedFromNode, process.execPath);
-    // Windows: an install that never got a login start registers one now (once a day at most).
-    healWindowsStartupOnce();
+    // The sessions of programs on another lane, for the person's record alone.
+    void startSessionReader({ activity: recorder.activity, otherLanes: true, log: (level, msg, extra) => { if (level === 'warn') observer.log('warn', msg, extra); } })
+      .then((r) => { otherSessions = r; }).catch((err) => { console.warn(`[observer] recorder: other lanes' sessions are not read (${(err as Error).message})`); });
+    startHeals(healedFromNode);
     startCaptureHealthHeartbeat(observer, transcriptPlugin, otelPlugin, modelProxyPlugin, processLanePlugin, undefined, { providerSessions: providerSessionPlugin });
     // daemon self-update — DEFAULT ON, opt-out (PROVIAN_SELF_UPDATE=0;
     // the operator , close). The fix lands on every machine with no user
@@ -598,8 +573,44 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   }
 }
 
-/** How often the recorder-only observer looks for new session records (the lane paces itself). */
-const RECORDER_TICK_MS = 5_000;
+/**
+ * What every start puts right on this machine, whichever mode it starts in: the restart hook, the git
+ * hook, the `provian` command, and the units and login start that bring the observer back.
+ */
+function startHeals(healedFromNode: string | null): void {
+  // on a box with no service manager (detached) or an unreliable cron, write/refresh the
+  // shell-startup restart hook — so a self-updated daemon installs it with no user action — or
+  // remove it when opted out. It restarts the daemon only; the Grok repoint decision below is
+  // unchanged and does not read it.
+  const entryForHook = runningObserverEntry();
+  if (entryForHook) {
+    const hook = healRestartHook({ method: supervisionFacts(process.env).method, entry: entryForHook });
+    const changed = hook ? Object.entries(hook.rc).filter(([, o]) => o === 'written' || o === 'created' || o === 'removed') : [];
+    const scriptChanged = (o: string | undefined): boolean => o === 'installed' || o === 'updated' || o === 'removed';
+    if (hook && (scriptChanged(hook.script) || scriptChanged(hook.notice) || changed.length > 0)) {
+      const what = hook.script === 'absent' ? 'notice hook' : 'restart hook';
+      console.log(`[observer] ${what} ${hook.script === 'removed' ? 'removed' : 'in place'} (script ${hook.script}; notice ${hook.notice ?? 'n/a'}; ${changed.map(([f, o]) => `${f} ${o}`).join(', ') || 'rc files current'})`);
+    }
+  }
+  // (D): a global commit hook baked before the absolute-node fix ran a
+  // bare `node` that a private-runtime box does not have. Rewrite a stale one
+  // (between its markers) so the self-update repairs boxes already installed.
+  try {
+    const healed = healGlobalHook();
+    if (healed === 'healed') console.log('[observer] git commit hook refreshed (node path)');
+  } catch (err) {
+    console.warn(`[observer] git commit hook refresh skipped: ${(err as Error).message}`);
+  }
+  // the `provian` shell command for the act verbs, (re)written by the running
+  // bundle so a self-updated install gets it. Never throws; a package install is skipped.
+  const shim = ensureProvianShim(process.argv[1]);
+  if (shim === 'installed' || shim === 'updated') console.log(`[observer] provian command ${shim} (${provianShimPath()})`);
+  // a daemon healed onto ~/.provian/node re-points the service units
+  // still baked with the node it came from, so the next restart starts there.
+  repointUnitsAfterHeal(healedFromNode, process.execPath);
+  // Windows: an install that never got a login start registers one now (once a day at most).
+  healWindowsStartupOnce();
+}
 
 /**
  * The observer on a computer with no Provian credentials, for a person who connected an app by its
@@ -611,20 +622,15 @@ const RECORDER_TICK_MS = 5_000;
  * It keeps its own reading state. When the person later turns proof on, the full observer starts with
  * none, so nothing read here can ever mint.
  */
-export async function runRecorderOnly(args: ParsedArgs, releaseClaim: () => void): Promise<void> {
-  const healedFromNode = await prepareNodeRuntimeAtStart();
-  if (rewriteLoudWindowsTask(args)) { releaseClaim(); process.exit(0); }
+async function runRecorderOnly(healedFromNode: string | null, releaseClaim: () => void): Promise<void> {
   const recorder = createRecorder({ proof: false });
   const log = (level: string, msg: string, extra?: Record<string, unknown>): void => {
     if (level !== 'debug') console.log(`[observer ${level}] ${msg}${extra ? ` ${JSON.stringify(extra)}` : ''}`);
   };
-  const sessions = new ProviderSessionPlugin({
-    recordOnly: true, activity: recorder.activity, statePath: path.join(recorderDir(), 'session-state.json'), log,
-  });
-  let ticks: NodeJS.Timeout | null = null;
+  let sessions: SessionReader | null = null;
   const running = {
     log,
-    stop: async (): Promise<void> => { if (ticks) clearInterval(ticks); recorder.stop(); await sessions.stop(); },
+    stop: async (): Promise<void> => { recorder.stop(); await sessions?.stop(); },
   };
   const shutdown = async (signal: string): Promise<void> => {
     console.log(`[observer] received ${signal}, shutting down`);
@@ -640,15 +646,9 @@ export async function runRecorderOnly(args: ParsedArgs, releaseClaim: () => void
   installFatalHandlers(process, {
     onFatal: (err) => { console.error(`[observer] fatal: ${err instanceof Error ? err.message : String(err)}`); releaseClaim(); },
   });
-  await sessions.start();
-  ticks = setInterval(() => { sessions.tick(null); }, RECORDER_TICK_MS);
+  sessions = await startSessionReader({ activity: recorder.activity, otherLanes: false, log });
   recorder.start();
-  const entry = runningObserverEntry();
-  if (entry) healRestartHook({ method: supervisionFacts(process.env).method, entry });
-  try { healGlobalHook(); } catch (err) { console.warn(`[observer] git commit hook refresh skipped: ${(err as Error).message}`); }
-  ensureProvianShim(process.argv[1]);
-  repointUnitsAfterHeal(healedFromNode, process.execPath);
-  healWindowsStartupOnce();
+  startHeals(healedFromNode);
   console.log(`[observer] started (pid ${process.pid}), recorder only: no wallet on this computer, so no Provenance Envelopes`);
   const selfUpdate = resolveSelfUpdateConfig(process.env, selfUpdateEntryFor(HOSTED_BUNDLE, process.argv[1]));
   if (selfUpdate) {

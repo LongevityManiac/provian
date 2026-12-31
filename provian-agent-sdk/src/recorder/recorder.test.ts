@@ -15,7 +15,7 @@ import { recordCommit, parseNumstat } from './commits';
 import { RecorderConnections, appHostOf } from './connections';
 import { runRecorderCommand } from './cli';
 import { addRecorderProject, connectRecorder, moveRecorderProject, recorderMeasures, recorderStatus } from './index';
-import { ActivityLedger, dailyActivity, rowId, type NewRow } from './activity-ledger';
+import { ActivityLedger, dailyActivity, rowId, type NewRow, type SessionRow } from './activity-ledger';
 import { ProjectStore } from './projects';
 import { noteProof, proofSince } from './proof';
 import { createRecorder } from './reporter';
@@ -51,6 +51,32 @@ describe('projects', () => {
     expect(store.match(null)).toBeNull();
   });
 
+  it('a worktree given to another project keeps its own work, and the rest of the repository keeps its', () => {
+    const repo = folder('code', 'shop'); git(repo, 'init', '-q'); fs.mkdirSync(path.join(repo, 'src')); fs.writeFileSync(path.join(repo, 'src', 'a'), '1'); git(repo, 'add', '.'); git(repo, 'commit', '-qm', 'a');
+    const [two, three] = ['two', 'three'].map((n) => { const t = path.join(repo, '.trees', n); git(repo, 'worktree', 'add', '-q', '-b', n, t); return t; });
+    const store = new ProjectStore(dir, now);
+    const a = store.add(repo, 'A'), b = store.add(two, 'B');
+    const owners = () => [repo, path.join(repo, 'src'), two, path.join(two, 'src'), path.join(three, 'src')].map((f) => new ProjectStore(dir, now).match(f));
+    expect(owners()).toEqual([a.ref, a.ref, b.ref, b.ref, a.ref]);
+    // A folder the repository's project names more closely does not reach into it either.
+    const src = store.add(path.join(repo, 'src'), 'Src');
+    expect(owners()).toEqual([a.ref, src.ref, b.ref, b.ref, src.ref]);
+    const c = store.move(two, 'C');
+    expect(owners()).toEqual([a.ref, src.ref, c.ref, c.ref, src.ref]);
+  });
+
+  it('a worktree between others that belong to different projects is given to neither', () => {
+    const repo = folder('r'); git(repo, 'init', '-q'); fs.writeFileSync(path.join(repo, 'a'), '1'); git(repo, 'add', '.'); git(repo, 'commit', '-qm', 'a');
+    const [one, two, three] = ['1', '2', '3'].map((n) => { const t = path.join(home, `t${n}`); git(repo, 'worktree', 'add', '-q', '-b', `b${n}`, t); return t; });
+    const store = new ProjectStore(dir, now);
+    const a = store.add(one, 'A');
+    expect(store.match(three)).toBe(a.ref);
+    store.add(two, 'B');
+    expect(store.match(three)).toBeNull();
+    const main = store.add(repo, 'Main');
+    expect(store.match(three)).toBe(main.ref);
+  });
+
   it('the closest folder wins, in a worktree too', () => {
     const repo = folder('mono'); git(repo, 'init', '-q'); folder('mono', 'web'); fs.writeFileSync(path.join(repo, 'web', 'a'), '1'); git(repo, 'add', '.'); git(repo, 'commit', '-qm', 'a');
     const tree = path.join(home, 'work', 'wt'); fs.mkdirSync(path.dirname(tree)); git(repo, 'worktree', 'add', '-q', tree);
@@ -67,7 +93,10 @@ describe('projects', () => {
     const p = store.add(folder('first'), 'First');
     fs.appendFileSync(path.join(dir, 'projects.jsonl'), '{"op":"folder","at":1,"re');
     clock += 400 * 86_400_000;
-    for (let i = 0; i < 300; i++) store.add(folder('many', String(i)), 'Many');
+    // Thousands of links made since, written as `add` writes them.
+    const many = store.add(folder('many'), 'Many');
+    fs.appendFileSync(path.join(dir, 'projects.jsonl'), Array.from({ length: 5_000 }, (_, i) => `${JSON.stringify({ op: 'folder', at: clock, ref: many.ref, path: path.join(home, 'many', String(i)) })}\n`).join(''));
+    expect(new ProjectStore(dir, now).list().find((x) => x.ref === many.ref)!.folders).toHaveLength(5_001);
     expect(new ProjectStore(dir, now).match(path.join(home, 'first'))).toBe(p.ref);
   });
 
@@ -92,7 +121,7 @@ describe('projects', () => {
 });
 
 describe('the ledger', () => {
-  const row = (id: string, at: number, over: Partial<Extract<NewRow, { k: 'r' | 'h' | 'e' }>> = {}): NewRow => ({ k: 'r', id, at, s: 's1', t: 'codex', p: 'prj_a', ...over });
+  const row = (id: string, at: number, over: Partial<Omit<SessionRow, 'w' | 'k'>> = {}): NewRow => ({ k: 'r', id, at, s: 's1', t: 'codex', p: 'prj_a', ...over });
   const T = Date.parse('2026-12-10T12:00:00Z');
   const active = (from = T - 60 * MIN, to = T + 24 * 60 * MIN) => recorderMeasures({ fromMs: from, toMs: to }, { dir, now }).measures.active_ms;
 
@@ -134,8 +163,39 @@ describe('the ledger', () => {
     }
     const from = Date.parse('2026-12-20T00:00:00Z');
     expect(l.positionFor('2026-12', from)).toBeGreaterThan(l.size('2026-12') / 2);
+    expect(new ActivityLedger(dir, now).positionFor('2026-12', 0)).toBe(0);
     expect(recorderMeasures({ fromMs: from, toMs: from + 86_400_000 }, { dir, now }).measures.model_responses).toBe(1000);
     expect(recorderMeasures({ fromMs: 0, toMs: from + 86_400_000 }, { dir, now }).measures.model_responses).toBe(20_000);
+  });
+
+  it('a clock that was set back hides no day, in a file written before or after', () => {
+    const day = (d: number) => Date.parse(`2026-12-${String(d).padStart(2, '0')}T10:00:00Z`);
+    const l = new ActivityLedger(dir, now);
+    clock = day(20);
+    l.append(Array.from({ length: 1000 }, (_, i) => row(rowId('late', i), day(20) + i)));
+    // The clock is corrected, and ten days' worth more is written.
+    for (let d = 5; d <= 14; d++) { clock = day(d); l.append(Array.from({ length: 1000 }, (_, i) => row(rowId(d, i), day(d) + i))); }
+    const figures = () => [5, 14, 20].map((d) => recorderMeasures({ fromMs: day(d) - 60 * MIN, toMs: day(d) + 60 * MIN }, { dir, now }).measures.model_responses);
+    expect(figures()).toEqual([1000, 1000, 1000]);
+    const written = fs.readFileSync(l.file('2026-12'), 'utf8').trim().split('\n').map((t) => JSON.parse(t) as { w: number });
+    expect(written.every((r, i) => i === 0 || r.w >= written[i - 1].w)).toBe(true);
+    // As a file an earlier build left it: `w` goes back with the clock.
+    fs.writeFileSync(l.file('2026-12'), written.map((r) => JSON.stringify({ ...r, w: (r as unknown as { at: number }).at })).join('\n') + '\n');
+    expect(figures()).toEqual([1000, 1000, 1000]);
+  });
+
+  it('a response that grew adds only what it gained, to its own day and project, also after a restart', () => {
+    const at = Date.parse('2026-12-31T23:59:50Z'), all = { fromMs: at - MIN, toMs: at + 60 * MIN };
+    const total = () => recorderMeasures({ projectRef: 'prj_a', ...all }, { dir, now }).measures;
+    new ActivityLedger(dir, now).append([row('a', at, { i: 100, o: 5, m: 'x' })]);
+    // Read again half a minute later: in another month, with more tokens, its folder moved meanwhile.
+    const later = new ActivityLedger(dir, now);
+    expect(later.append([row('a', at + 30_000, { i: 100, o: 40, p: 'prj_b' })])).toBe(1);
+    expect(later.append([row('a', at + 40_000, { i: 100, o: 40 }), row('a', at + 40_000, { i: 100, o: 7 })])).toBe(0);
+    expect(new ActivityLedger(dir, now).append([row('a', at + 50_000, { i: 100, o: 41 })])).toBe(1);
+    expect(total()).toMatchObject({ model_responses: 1, sessions: 1, input_tokens: 100, output_tokens: 41 });
+    expect(fs.readdirSync(path.join(dir, 'activity')).filter((f) => f.endsWith('.jsonl'))).toEqual(['2026-12.jsonl']);
+    expect(dailyActivity(new ActivityLedger(dir, now), new Set(['2026-12-31']), new Map([['prj_a', 0]]))[0].measures).toMatchObject({ model_responses: 1, output_tokens: 41 });
   });
 
   it('every figure is one a receipt takes', () => {
@@ -163,6 +223,57 @@ describe('commits', () => {
     const range = { fromMs: clock - MIN, toMs: clock + MIN };
     expect(recorderMeasures({ projectRef: web.ref, ...range }, { dir, now }).measures).toMatchObject({ commits: 1, files_changed: 1, lines_added: 1, lines_removed: 2, active_ms: 0 });
     expect(everyFile(path.join(dir, 'activity'))).not.toContain(SECRET);
+  });
+
+  const commitsNow = () => { const m = recorderMeasures({ fromMs: 0, toMs: clock + MIN }, { dir, now }).measures; return [m.commits, m.files_changed, m.lines_added, m.lines_removed]; };
+  /** A repository, with git's clock at this test's. */
+  function repoAt() {
+    const repo = folder('r'); git(repo, 'init', '-q'); fs.mkdirSync(dir, { recursive: true });
+    const commit = (text: string, ...args: string[]) => {
+      fs.writeFileSync(path.join(repo, 'a'), text); git(repo, 'add', '.');
+      process.env.GIT_COMMITTER_DATE = `${Math.floor(clock / 1000)} +0000`;
+      try { git(repo, 'commit', '-qm', 'x', ...args); } finally { delete process.env.GIT_COMMITTER_DATE; }
+      return git(repo, 'rev-parse', 'HEAD');
+    };
+    return { repo, commit, count: (sha: string) => recordCommit(repo, sha, { dir, now }) };
+  }
+
+  it('an amended commit takes the place of the one it replaced', () => {
+    const { commit, count } = repoAt();
+    count(commit('1\n2\n3\n'));
+    expect(commitsNow()).toEqual([1, 1, 3, 0]);
+    clock += 86_400_000; // the next day, so two days change
+    const two = commit('1\n2\n3\n4\n', '--amend');
+    count(two); count(two);
+    expect(commitsNow()).toEqual([1, 1, 4, 0]);
+    clock += 60 * MIN;
+    count(commit('1\n', '--amend'));
+    expect(commitsNow()).toEqual([1, 1, 1, 0]);
+    clock += 60 * MIN;
+    count(commit('1\n2\n'));
+    expect(commitsNow()).toEqual([2, 2, 2, 0]);
+  });
+
+  it('amended before its own hook got here, a commit still counts once; from before the recorder, only what changed does', () => {
+    const { commit, count } = repoAt();
+    const first = commit('1\n2\n3\n'), second = commit('1\n2\n', '--amend');
+    count(second); count(first);
+    expect(commitsNow()).toEqual([1, 1, 2, 0]);
+    commit(`${'x\n'.repeat(500)}`); // never counted
+    clock += 60 * MIN;
+    count(commit(`${'x\n'.repeat(500)}y\n`, '--amend'));
+    expect(commitsNow()).toEqual([2, 2, 3, 0]);
+  });
+
+  it('a merge counts none of the lines it brings in', () => {
+    const { repo, commit, count } = repoAt();
+    commit('1\n'); git(repo, 'branch', '-M', 'main'); git(repo, 'checkout', '-qb', 'theirs');
+    fs.writeFileSync(path.join(repo, 'big'), 'l\n'.repeat(900)); commit('theirs\n');
+    git(repo, 'checkout', '-q', 'main'); commit('ours\n');
+    expect(() => git(repo, 'merge', 'theirs')).toThrow();
+    count(commit('both\n'));
+    expect(git(repo, 'rev-list', '--parents', '-n', '1', 'HEAD').split(' ')).toHaveLength(3);
+    expect(commitsNow()).toEqual([1, 0, 0, 0]);
   });
 
   it('reads renames and binary files', () => {
@@ -314,7 +425,7 @@ describe('sessions, end to end', () => {
 
   it('nothing is read into a ledger until the person sets the recorder up', async () => {
     const recorder = createRecorder({ proof: true, dir, now });
-    recorder.activity.record({ source: 's', file: undefined, label: 'claude', record: claude(clock, home)[0], at: clock, cwd: home, model: null, calls: [], again: false });
+    recorder.activity.record({ source: 's', file: undefined, position: 0, label: 'claude', record: claude(clock, home)[0], at: clock, cwd: home, model: null, calls: [], again: false });
     recorder.activity.flush();
     expect(fs.existsSync(dir)).toBe(false);
   });

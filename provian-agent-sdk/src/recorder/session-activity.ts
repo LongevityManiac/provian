@@ -16,6 +16,9 @@ import path from 'path';
 import { aiToolsForStore } from '../observer/ai-tools';
 import { modelIdOrNull } from '../observer/model-usage';
 import { DIRECTED_WINDOW_MS, rowId, type ActivityLedger, type NewRow } from './activity-ledger';
+import { SeenCalls } from './calls';
+import { codexOwnFrom, codexUsageBefore, runningTotal } from './codex-file';
+import { modelLabel, toolLabel } from './labels';
 import type { ProjectStore } from './projects';
 
 /** One act of an agent, as a company console may see it. */
@@ -44,12 +47,16 @@ export interface SessionResponse {
   readonly cwd: string | null;
   /** A digest of its records. */
   readonly digest: string;
+  /** Where in the file it starts. */
+  readonly position: number;
 }
 
 /** A session record, with where it was read. */
 export interface SessionRecord {
   readonly source: string;
   readonly file: string | undefined;
+  /** Where in the file it starts. */
+  readonly position: number;
   /** The store's name (`claude`, `codex`, …). */
   readonly label: string;
   readonly record: unknown;
@@ -69,7 +76,6 @@ const count = (v: unknown): number => (typeof v === 'number' && Number.isSafeInt
 
 /** The names tools go by here, where the store's name is not the tool's. */
 const TOOL_NAMES: Readonly<Record<string, string>> = { claude: 'claude-code', grok: 'grok-build' };
-const TOOL_CALL_NAME = /^[A-Za-z0-9_.:/-]{1,80}$/;
 /** Where a person types to Claude Code. A session with another `entrypoint` was started by a program. */
 const CLAUDE_PERSON_ENTRYPOINTS: ReadonlySet<string> = new Set(['cli', 'claude-desktop', 'claude-vscode']);
 const CODEX_PERSON_SOURCES: ReadonlySet<string> = new Set(['cli', 'vscode']);
@@ -88,15 +94,21 @@ interface Source {
   model: string | null;
   /** Whether this session's records say what a person wrote. */
   person: boolean;
-  /** Codex: whether it names each response's usage by id. */
-  usageById: boolean;
+  /** Codex: how it writes a response's usage, once known: by the response's id, or as a running total (and the last one). */
+  usage: { byId: boolean; total: string | null } | null;
+  /** Codex: a forked session's id, until where its own records start is known. */
+  fork: string | null;
+  /** Where the session's own records start: before it is a copy of another's. */
+  ownFrom: number;
+  /** How far the file was looked at for that. */
+  looked: number;
   /** Claude: input tokens the provider wrote to or read from its cache, per response. */
   cached: Map<string, number>;
   /** Claude: the last message Claude Code wrote in place of a response (an error), which no model made. */
   placeholder: string | null;
 }
 /** A tool call waiting for its result. */
-interface PendingCall { readonly at: number; readonly tool: string; readonly agent: string }
+interface PendingCall { readonly at: number; readonly type: ActionRow['type']; readonly tool: string; readonly agent: string }
 
 /** What a person's message is told by, for Claude Code (null: the record is not a message). */
 function claudeMessage(r: Obj): 'person' | 'program' | null {
@@ -116,7 +128,7 @@ function codexMessage(r: Obj): boolean {
 }
 
 const ACTION_TYPES: ReadonlyArray<readonly [RegExp, ActionRow['type']]> = [
-  [/^mcp__/, 'mcp'],
+  [/__|^mcp_/i, 'mcp'],
   [/^(bash|bashoutput|killshell|shell|powershell|exec|exec_command|local_shell|write_stdin|terminal|execute_command|run_(terminal_cmd|terminal_command|terminal_command_v2|shell_command|command))$/i, 'command'],
   [/^(read|glob|grep|ls|read_file|read_many_files|list_dir|list_directory|grep_search|search_files|view_image)$/i, 'read'],
   [/^(edit|multiedit|write|notebookedit|apply_patch|write_file|edit_file|search_replace|replace)$/i, 'edit'],
@@ -147,6 +159,14 @@ export function toolResultsOf(record: unknown): Array<{ id: string; result: Acti
   return [];
 }
 
+/** The tool a call names. Where Grok Build's record gives only a title made of the call's content, there is no name. */
+function calledTool(record: Obj, name: string): string {
+  const u = isObj(record.params) && isObj(record.params.update) ? record.params.update : null;
+  if (u?.sessionUpdate !== 'tool_call') return name;
+  const tool = isObj(u._meta) && isObj(u._meta['x.ai/tool']) ? u._meta['x.ai/tool'].name : null;
+  return str(tool) ?? '';
+}
+
 export class SessionActivity {
   private readonly sources = new Map<string, Source | null>();
   /** When a person last wrote in each session (by its hash), latest last. */
@@ -154,6 +174,7 @@ export class SessionActivity {
   private readonly pending = new Map<string, PendingCall>();
   private rows: NewRow[] = [];
   private actions: ActionRow[] = [];
+  private seenCalls: SeenCalls | null = null;
 
   constructor(private readonly deps: {
     readonly ledger: ActivityLedger;
@@ -174,13 +195,14 @@ export class SessionActivity {
     const id = aiToolsForStore([r.label])[0];
     let made: Source | null = null;
     if (id) {
-      made = { tool: TOOL_NAMES[id] ?? id, session: r.source, cwd: null, model: null, person: false, usageById: false, cached: new Map(), placeholder: null };
+      made = { tool: TOOL_NAMES[id] ?? id, session: r.source, cwd: null, model: null, person: false, usage: null, fork: null, ownFrom: 0, looked: 0, cached: new Map(), placeholder: null };
       if (id === 'codex') {
         const meta = r.file ? firstRecord(r.file) : null;
         const p = isObj(meta) && meta.type === 'session_meta' && isObj(meta.payload) ? meta.payload : {};
         made.session = str(p.session_id) ?? str(p.id) ?? r.source;
         made.cwd = str(p.cwd);
         made.person = typeof p.source === 'string' && CODEX_PERSON_SOURCES.has(p.source);
+        if (r.file && str(p.id) && (str(p.forked_from_id) || typeof p.subagent_history_start_ordinal === 'number')) { made.fork = p.id as string; made.ownFrom = Infinity; }
       }
       // Grok Build's terminal tool keeps a session under its folder's encoded path.
       if (id === 'grok' && r.file) {
@@ -192,6 +214,16 @@ export class SessionActivity {
     return made;
   }
 
+  /** Whether this part of a forked session's file is the copy of the session it came from, counted there already. */
+  private copied(src: Source, file: string | undefined, position: number): boolean {
+    if (src.fork && file && position >= src.looked) {
+      try { src.looked = fs.statSync(file).size; } catch { return true; }
+      const from = codexOwnFrom(file, src.fork);
+      if (from !== null) { src.ownFrom = from; src.fork = null; }
+    }
+    return position < src.ownFrom;
+  }
+
   /** One record, live and read for the first time. */
   record(r: SessionRecord): void {
     if (!this.deps.enabled() || !isObj(r.record)) return;
@@ -199,6 +231,7 @@ export class SessionActivity {
     if (!src) return;
     if (r.cwd) src.cwd = r.cwd;
     if (r.model) src.model = r.model;
+    if (this.copied(src, r.file, r.position)) return;
     const rec = r.record;
     let wrote = false;
     if (src.tool === 'claude-code') {
@@ -213,17 +246,20 @@ export class SessionActivity {
       }
     } else if (src.tool === 'codex') {
       wrote = src.person && codexMessage(rec);
-      if (!r.again) this.codexUsage(src, rec, r.at);
+      if (!r.again) this.codexUsage(src, rec, r);
     }
     if (r.again) return;
     if (wrote) {
-      const row: NewRow = { k: 'h', id: rowId('h', src.session, r.at), at: r.at, ...this.where(src) };
+      const row: NewRow = { k: 'h', id: str(rec.uuid) ? rowId('h', rec.uuid as string) : rowId('h', src.session, r.at), at: r.at, ...this.where(src) };
       this.rows.push(row);
       this.noteMessage(row.s, r.at);
     }
     if (this.pending.size) for (const { id, result } of toolResultsOf(rec)) this.settle(id, result);
     if (r.calls.length && this.deps.wantsActions?.()) for (const c of r.calls) {
-      const call: PendingCall = { at: r.at, tool: TOOL_CALL_NAME.test(c.name) ? c.name : 'other', agent: src.tool };
+      // A session that was forked holds its parent's calls again.
+      if (c.id && !(this.seenCalls ??= new SeenCalls(path.dirname(this.deps.ledger.dir))).add(c.id)) continue;
+      const name = calledTool(rec, c.name);
+      const call: PendingCall = { at: r.at, type: actionTypeOf(name), tool: toolLabel(name), agent: src.tool };
       if (c.id) this.pending.set(c.id, call); else this.act(call, 'unknown');
     }
   }
@@ -243,37 +279,43 @@ export class SessionActivity {
   }
 
   /** Codex writes each response's usage after it: one such record is one model response. */
-  private codexUsage(src: Source, rec: Obj, at: number): void {
+  private codexUsage(src: Source, rec: Obj, { at, file, position }: SessionRecord): void {
     const p = isObj(rec.payload) ? rec.payload : null;
-    if (!p) return;
+    const byId = rec.type === 'token_usage_record' && p !== null && str(p.response_id) !== null;
+    if (!p || !(byId || (rec.type === 'event_msg' && p.type === 'token_count' && isObj(p.info)))) return;
+    const how = src.usage ??= file ? codexUsageBefore(file, position) : { byId: false, total: null };
     let usage: unknown, name: string;
-    if (rec.type === 'token_usage_record' && str(p.response_id)) {
-      src.usageById = true; usage = p.usage; name = p.response_id as string;
-    } else if (rec.type === 'event_msg' && p.type === 'token_count' && isObj(p.info) && !src.usageById) {
+    if (byId) {
+      how.byId = true; usage = p.usage; name = p.response_id as string;
+    } else {
+      const total = runningTotal(rec), again = total !== null && total === how.total;
+      how.total = total ?? how.total;
       // Written again, unchanged, whenever a rate limit moves: the running total names the response.
-      usage = p.info.last_token_usage; name = JSON.stringify(p.info.total_token_usage ?? [at, usage]);
-    } else return;
+      if (how.byId || again) return;
+      usage = (p.info as Obj).last_token_usage; name = total ?? JSON.stringify([at, usage]);
+    }
     if (!isObj(usage)) return;
+    const model = modelIdOrNull(p.model) ?? src.model;
     this.rows.push({
       k: 'r', id: rowId('r', src.session, name), at, ...this.where(src), ...this.directed(src, at),
-      ...(src.model ? { m: src.model } : {}), i: count(usage.input_tokens), o: count(usage.output_tokens),
+      ...(model ? { m: modelLabel(model) } : {}), i: count(usage.input_tokens), o: count(usage.output_tokens),
     });
   }
 
   /** A complete response. */
   response(source: string, p: SessionResponse): void {
     const src = this.sources.get(source);
-    if (!src || !this.deps.enabled() || (p.responseId !== null && p.responseId === src.placeholder)) return;
+    if (!src || !this.deps.enabled() || (p.responseId !== null && p.responseId === src.placeholder) || p.position < src.ownFrom) return;
     if (p.cwd) src.cwd = p.cwd;
     // Codex's responses are counted by their usage records: this is only a moment of its session.
     const step = src.tool === 'codex';
-    const model = modelIdOrNull(p.model)?.slice(0, 80);
+    const model = modelIdOrNull(p.model);
     const input = p.input === null ? null : p.input + (p.responseId ? src.cached.get(p.responseId) ?? 0 : 0);
     this.rows.push({
       k: step ? 'e' : 'r',
       id: p.responseId ? rowId('r', p.provider, p.responseId) : rowId('d', p.digest),
       at: p.start, ...(p.end > p.start ? { e: p.end } : {}), ...this.where(src), ...this.directed(src, p.start),
-      ...(model ? { m: model } : {}), ...(!step && input !== null ? { i: input } : {}), ...(!step && p.output !== null ? { o: p.output } : {}),
+      ...(model ? { m: modelLabel(model) } : {}), ...(!step && input !== null ? { i: input } : {}), ...(!step && p.output !== null ? { o: p.output } : {}),
     });
   }
 
@@ -283,7 +325,7 @@ export class SessionActivity {
   }
 
   private act(call: PendingCall, result: ActionRow['result']): void {
-    this.actions.push({ at_ms: call.at, type: actionTypeOf(call.tool), tool: call.tool, result, agent: call.agent });
+    this.actions.push({ at_ms: call.at, type: call.type, tool: call.tool, result, agent: call.agent });
   }
 
   /** The project a session's work belongs to now. */
@@ -309,6 +351,7 @@ export class SessionActivity {
     if (this.rows.length) { this.deps.ledger.append(this.rows); this.rows = []; }
     const oldest = this.now() - RESULT_WAIT_MS;
     for (const [id, call] of this.pending) if (all || call.at < oldest || this.pending.size > PENDING_CALLS_MAX) this.settle(id, 'unknown');
+    this.seenCalls?.save();
     if (this.actions.length) { const actions = this.actions; this.actions = []; this.deps.onActions?.(actions); }
   }
 }
