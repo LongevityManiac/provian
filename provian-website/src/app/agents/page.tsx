@@ -387,6 +387,11 @@ export default function AgentsPage() {
             <p className="mt-3 text-sm leading-6 text-text-secondary">
               Anyone can check an answer against Provian’s signature and the registry, with no account.
             </p>
+            <p className="mt-6 leading-7 text-text-secondary">
+              To show a client the work itself, publish a{' '}
+              <Link href={`${route.library}/work-receipts`} className="text-provian-blue-bright underline">work receipt</Link>.
+              They can <a href={`${route.receipt}/`} className="text-provian-blue-bright underline">check it in their browser</a>.
+            </p>
           </div>
         </div>
       </section>
