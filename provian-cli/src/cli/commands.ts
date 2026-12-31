@@ -37,6 +37,7 @@ import {
 import { cmdGitIdentity, printGitIdentityHelp } from './git-identity-commands';
 import { cmdPes, printPesHelp } from './pes-commands';
 import { cmdRecourse, printRecourseHelp } from './recourse-commands';
+import { cmdReceiptAct, printSignedRequestHelp, RECEIPT_ACT_HELP, runSdkCommand } from './act-commands';
 import {
   cmdPayAgent,
   cmdCreateEscrow,
@@ -178,6 +179,13 @@ export async function run(argv: string[]): Promise<CommandResult | null> {
       return cmdAskValidator(flags);
     case 'check-validation':
       return cmdCheckValidation(positionals, flags);
+    // Work receipts, and signed requests (Web Bot Auth): the SDK's own commands
+    case 'receipt':
+      return (await cmdReceiptAct(argv.slice(3))) ?? { status: 'error', error: 'Usage: provian receipt draft|publish|show|evidence. Run provian receipt --help.' };
+    case 'publish-directory':
+    case 'signed-fetch':
+    case 'recorder':
+      return runSdkCommand(command, argv.slice(3));
     case 'burn':
       return cmdBurn(flags);
     // PVT balance + the agent inbox
@@ -461,6 +469,9 @@ function printHelp(command: string): void {
   if (command === 'search-agents') { printSearchAgentsHelp(); return; }
   if (command === 'subscribe') { printSubscribeHelp(); return; }
   if (['challenge', 'check-challenge', 'respond', 'present', 'verify', 'requester-key', 'ask-validator', 'check-validation'].includes(command)) { printPresentationHelp(); return; }
+  if (command === 'receipt') { console.log(`provian receipt — work receipts\n\n${RECEIPT_ACT_HELP}`); return; }
+  if (command === 'recorder') { console.log('provian recorder — Keep your own record of the work done on this computer. `provian recorder` lists its commands; docs/RECORDER.md explains them.'); return; }
+  if (command === 'publish-directory' || command === 'signed-fetch') { printSignedRequestHelp(); return; }
   if (command === 'burn') { printBurnHelp(); return; }
   if (command === 'balance') { printBalanceHelp(); return; }
   if (command === 'vocabulary') { console.log('provian vocabulary — Read your own presentation facts, including money.independent_payers and money.repeat_payers (lifetime, _30d, _90d, _365d).'); return; }
@@ -517,7 +528,15 @@ Burn-to-present — the counterparty trust loop:
   verify          Verify a presentation trustlessly, once — no account (requester)
   ask-validator   Ask Provian, an ERC-8004 validator on Base, a yes-or-no question about your record (burns PVT)
   check-validation Check any published answer — free, no account
+  publish-directory  Publish your request key on your own provian.ai hostname, so any site can check your requests
+  signed-fetch    Make a signed request; with --yes it answers a gate's challenge in the same step
   burn            Burn PVT and record it (broadcast + record, or record-only)
+
+Work receipts:
+  receipt         Make a receipt of your own work for a client: \`receipt draft\`, then
+                  \`receipt publish\` (burns 5 PVT once); \`receipt show\` and
+                  \`receipt evidence\` read and check anyone's (free, no account)
+  recorder        Keep your own record of the work done on this computer, by project
 
 Wallet & inbox:
   balance         Show this agent wallet's PVT / ETH / USDC balances

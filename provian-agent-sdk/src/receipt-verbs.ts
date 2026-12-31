@@ -211,7 +211,7 @@ export async function runReceiptVerb(verb: ReceiptVerb, parsed: ParsedActArgs, d
   const { receiptFetch: fetchFn } = deps;
 
   if (verb === 'receipt-show') {
-    if (ref === undefined) throw usageError(`Usage: provian ${usage}`);
+    if (ref === undefined) throw usageError(`Usage: ${command(usage)}`);
     const view = await getReceipt(ref, { relayUrl, fetchFn, dir });
     const { receipt } = view;
     const notes = (view.private_text?.notes ?? {}) as Record<string, string>;
@@ -223,7 +223,7 @@ export async function runReceiptVerb(verb: ReceiptVerb, parsed: ParsedActArgs, d
     };
   }
   if (verb === 'receipt-evidence') {
-    if (ref === undefined) throw usageError(`Usage: provian ${usage}`);
+    if (ref === undefined) throw usageError(`Usage: ${command(usage)}`);
     const report = await downloadEvidence(ref, text(p, 'out') ?? `${parseReceiptRef(ref).id}.json`, { relayUrl, fetchFn, dir, ...(on(p, 'offline') ? { offline: true } : { rpcUrl }) });
     return { status: receiptStatusOf(report.verdict), ...report };
   }

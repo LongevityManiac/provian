@@ -588,7 +588,7 @@ export async function draftReceipt(options: DraftReceiptOptions): Promise<Receip
 
 function projectOf(wanted: string, recorder: ReceiptRecorder): { project_ref: string; name: string } {
   const all = recorder.recorderProjects();
-  if (all.length === 0) throw new ReceiptBuildError('no folder on this machine belongs to a project yet. Give one to a project with `provian recorder project`, or use dates instead', 'RECORDER_NOT_SET_UP');
+  if (all.length === 0) throw new ReceiptBuildError('no folder on this machine belongs to a project yet. Add one with `provian recorder project add <folder> --name "<project>"`, or use dates instead', 'RECORDER_NOT_SET_UP');
   const hits = all.filter((p) => p.project_ref === wanted || p.name === wanted || p.paths.includes(path.resolve(wanted)));
   if (hits.length === 1) return hits[0];
   throw new ReceiptBuildError(hits.length === 0
