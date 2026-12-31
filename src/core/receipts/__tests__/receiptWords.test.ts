@@ -40,4 +40,17 @@ describe('a line in plain words', () => {
         const earlier = words.filter((w) => w.title === 'Earlier work, before proof was on');
         expect(earlier.map((w) => w.witness)).toEqual(['Recorded on your device, not proven']);
     });
+
+    it('RED: every token figure the receipt publishes is shown, also when only one is known', async () => {
+        const state = draftReceipt({ collected: await (await person()).collect(), request: WINDOW, address: `0x${'ab'.repeat(20)}`, actorId: USER, open: null, now: NOW });
+        const extra = (known: object): [unknown, string | null] => {
+            const acts = state.acts.map((a) => ({ ...a, usage: { models: [], input_tokens: null, output_tokens: null, ...known } }));
+            const line = lineOf(state.lines[0], 1, acts);
+            return [line.kind === 'work' ? line.detail?.measures : undefined, lineWords(line, t).extra];
+        };
+        expect(extra({ input_tokens: 1 })).toEqual([{ input_tokens: 5 }, '5 tokens in']);
+        expect(extra({ output_tokens: 2 })).toEqual([{ output_tokens: 10 }, '10 tokens out']);
+        expect(extra({ input_tokens: 1, output_tokens: 2 })).toEqual([{ input_tokens: 5, output_tokens: 10 }, '5 tokens in · 10 tokens out']);
+        expect(extra({})).toEqual([undefined, null]);
+    });
 });

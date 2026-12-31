@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 vi.mock('@react-native-async-storage/async-storage', () => ({ default: { getItem: vi.fn(), setItem: vi.fn() } }));
 
 import { obtainRecordedBurn, obtainBroadcastBurn, rememberRecordedBurn, markBurnConsumed, findPendingBurn, BurnStillFinalizingError, isBurnConsumedError, isRevertedBurnError,
-    isRevokedBurnError, isUnusableBurnError, isTransientRecordError, listPendingBurns, listPurposedBurns, obtainPurposedBurn, movePurposedBurn, PHANTOM_BURN_AFTER_MS, forgetProducedBurn } from './pendingBurns';
+    isRevokedBurnError, isUnusableBurnError, isTransientRecordError, listPendingBurns, listPurposedBurns, obtainPurposedBurn, movePurposedBurn, PHANTOM_BURN_AFTER_MS, forgetProducedBurn, forgetPurposedBurn } from './pendingBurns';
 
 const ADDR = '0xAbC0000000000000000000000000000000000001';
 const AMT = '15000000000000000000';
@@ -309,6 +309,17 @@ describe('a burn kept for one purpose', () => {
         expect(burn).not.toHaveBeenCalled();
     });
 
+    it('RED: forgetting a burn that is not there writes nothing, so a wiped wallet\'s address stays gone', async () => {
+        const storage = memStorage();
+        await obtainPurposedBurn(ask(FIVE), { burn: async () => ({ txHash: '0xone', amountAtomic: FIVE }), outcome, storage });
+        const setItem = vi.spyOn(storage, 'setItem');
+        await forgetPurposedBurn(ADDR, 'receipt:other', storage);
+        expect(setItem).not.toHaveBeenCalled();
+        // Control: one that is there goes.
+        await forgetPurposedBurn(ADDR, 'receipt:a', storage);
+        expect(await listPurposedBurns(ADDR, storage)).toEqual([]);
+    });
+
     it('moves only to a purpose that holds none, and is never offered to another product', async () => {
         const storage = memStorage();
         const burn = async () => ({ txHash: '0xone', amountAtomic: FIVE });
@@ -319,5 +330,11 @@ describe('a burn kept for one purpose', () => {
         expect((await listPurposedBurns(ADDR, storage)).map((b) => b.purpose).sort()).toEqual(['receipt:b', 'receipt:c']);
         expect(await findPendingBurn(ADDR, FIVE, storage)).toBeNull();
         expect(await listPendingBurns(ADDR, storage)).toEqual([]);
+        // One asked for and never signed gives way, but only when the caller says none is under way.
+        await expect(obtainPurposedBurn({ ...ask(FIVE), purpose: 'receipt:d' }, { burn: async () => { throw new Error('offline'); }, outcome, storage })).rejects.toThrow('offline');
+        expect(await movePurposedBurn(ADDR, 'receipt:c', 'receipt:d', storage)).toBeNull();
+        expect(await movePurposedBurn(ADDR, 'receipt:c', 'receipt:d', storage, true)).toMatchObject({ purpose: 'receipt:d', txHash: '0xone' });
+        expect(await movePurposedBurn(ADDR, 'receipt:b', 'receipt:d', storage, true)).toBeNull();
+        expect((await listPurposedBurns(ADDR, storage)).map((b) => b.purpose).sort()).toEqual(['receipt:b', 'receipt:d']);
     });
 });

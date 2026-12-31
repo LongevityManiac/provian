@@ -452,6 +452,35 @@ describe('buildPhonePeExport — one file with everything the person holds', () 
         expect(await pulls(day + 86_400_000, day + 2 * 86_400_000)).toBe(0);
     });
 
+    it('RED: with a window, an act whose batch was sent weeks later is still found, by when it was recorded here', async () => {
+        const p = await person();
+        const store = new PhonePeStore(new MemoryMeterFiles());
+        await store.open(DEVICE);
+        const pes: StoredPeV2[] = [];
+        for (const env of [envelope({ timestamp: OLD_MS }), envelope({ timestamp: OLD_MS + 1_000 })]) {
+            const pe = await buildPhonePeV2({
+                envelope: env, detailHash: recordHashOf(env as unknown as Record<string, unknown>), deviceId: DEVICE, prevHash: (await store.own().head()).last_pe_hash,
+            });
+            expect((await store.own().append(pe, { detail: env, recordedAtMs: env.timestamp })).ok).toBe(true);
+            pes.push(pe);
+        }
+        const late: BatchSpec = { device: DEVICE, actor: ACTOR, seq: 1, batchHash: h(9), pes, firstIndex: 0, day: RECENT_DAY };
+        const anchor = anchorsFor([late]).get(late.batchHash);
+        if (anchor === undefined) throw new Error('no anchor');
+        expect(Date.parse(`${RECENT_DAY}T00:00:00Z`) - OLD_MS).toBeGreaterThan(ARCHIVE_LAG_MS);
+        await fileBatch(store.own(), late, anchor);
+        p.archive.days.clear();
+        p.archive.days.set(`${WALLET}/${RECENT_DAY}`, [payloadOf(WALLET, RECENT_DAY, DEVICE, late, anchor)]);
+        await store.own().dropArchivedDay({ day: RECENT_DAY, wallet: WALLET, pes: pes.map((x, i) => ({ index: i, pe_id: x.pe_id, pe_hash: x.pe_hash })) });
+        const got = await collectPhonePes(deps({ ...p, store, hot: [] }), { fromMs: OLD_MS, toMs: OLD_MS + 500 });
+        expect(got.pes.map((l) => [l.pe.pe_id, l.status])).toEqual([[pes[0].pe_id, 'anchored']]);
+        expect(got.incomplete).toEqual([]);
+        // Control: a window the acts can't be in does not pull the day.
+        p.archive.pulls = [];
+        await collectPhonePes(deps({ ...p, store, hot: [] }), { fromMs: OLD_MS - 30 * 86_400_000, toMs: OLD_MS - 29 * 86_400_000 });
+        expect(p.archive.pulls).toEqual([]);
+    });
+
     it('RED: a pointer whose archived entry is a different PE is never emitted; it is named in `incomplete` and the chain shows the gap', async () => {
         const p = await person();
         const [payload] = p.archive.days.get(`${WALLET}/${OLD_DAY}`) ?? [];

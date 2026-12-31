@@ -3,7 +3,7 @@
  * and notes only the link opens, and the one burn. The draft is saved as it changes, so leaving to
  * add ETH, or closing the app during the burn, comes back to the same receipt and the same burn.
  */
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Text, TextInput, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useFocusEffect, useNavigation, type NavigationProp } from '@react-navigation/native';
@@ -14,8 +14,10 @@ import {
     actsNotAnchored, addNote, hiddenCount, lineOf, ReceiptBuildError, RECEIPT_NAME_MAX, RECEIPT_NOTE_MAX, removeNote, setHidden, setNames,
     type ReceiptNames, type ReceiptState,
 } from '../../core/receipts/receiptBuild';
-import { fundsProblem, pvtText, ReceiptPublishError, type BurnFunds, type PublishStage } from '../../core/receipts/receiptPublish';
-import { buyEthOnBase, publishDraft, receiptFloor, receiptFunds } from '../../core/receipts/receiptRuntime';
+import {
+    burnPlan, publishStageOf, pvtText, ReceiptPublishError, watchPublish, type BurnFunds, type PublishedReceipt, type PublishStage,
+} from '../../core/receipts/receiptPublish';
+import { buyEthOnBase, openDraft, publishDraft, receiptFloor, receiptFunds } from '../../core/receipts/receiptRuntime';
 import { receiptStore } from '../../core/receipts/receiptStore';
 import { lineWords, spanText } from '../../core/receipts/receiptWords';
 import { errorDisplayCopy } from '../../i18n/displayCopy';
@@ -25,6 +27,8 @@ import LeftOutList from './LeftOutList';
 import { ReceiptFrame, receiptStyles as styles } from './receiptStyles';
 
 const NAMES = ['title', 'client', 'project', 'milestone'] as const;
+/** The saved burn never reached Base and one is about to be made again, so the person is shown the burn once more. */
+const BURN_AGAIN: readonly string[] = ['FLOOR_CHANGED', 'NEEDS_ETH', 'NOT_ENOUGH_PVT'];
 
 export default function ReceiptDraft({ initial, onBack, onPublished }: {
     initial: ReceiptState; onBack: () => void; onPublished: (state: ReceiptState) => void;
@@ -36,23 +40,46 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
     const [note, setNote] = useState('');
     const [floor, setFloor] = useState<bigint | null | 'loading'>('loading');
     const [funds, setFunds] = useState<BurnFunds | null>(null);
-    const [stage, setStage] = useState<PublishStage | null>(null);
+    // A publish started before this screen was reopened still runs, and holds it.
+    const [stage, setStage] = useState(() => publishStageOf(initial.receipt_id));
+    const [lost, setLost] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
     const [copied, setCopied] = useState(false);
     const current = useRef(initial);
     const typed = useRef(initial.names);
     const saving = useRef<Promise<void>>(Promise.resolve());
-    const publishing = useRef(false);
+    const publishing = useRef(stage !== null);
+    // This wallet's store: after a wipe it is closed, and nothing typed here is written back.
+    const [store] = useState(receiptStore);
+
+    /** Show the draft as it is kept now. Typed names stay unless it `changed` or can't take them any more. */
+    const reload = useCallback(async (changed = false): Promise<ReceiptState | null> => {
+        const kept = await openDraft(initial.receipt_id).catch(() => null);
+        if (kept?.published !== undefined) onPublished(kept);
+        else if (kept !== null) {
+            current.current = kept;
+            setState(kept);
+            if (changed || kept.fixed === true) {
+                typed.current = kept.names;
+                setNamesText(kept.names);
+            }
+        }
+        return kept;
+    }, [initial.receipt_id, onPublished]);
 
     /** Show a change now and save it after the changes before it. */
     const apply = useCallback((next: ReceiptState): Promise<void> => {
         if (next === current.current) return saving.current;
         current.current = next;
         setState(next);
-        saving.current = saving.current.catch(() => undefined).then(() => receiptStore().save(next));
-        saving.current.catch(() => setProblem(t('workReceipts.saveFailed')));
+        saving.current = saving.current.catch(() => undefined).then(() => store.save(next));
+        saving.current.catch((error: unknown) => {
+            const changed = error instanceof ReceiptBuildError;
+            if (changed) void reload(true);
+            setProblem(t(changed ? `workReceipts.problem.${error.code}` : 'workReceipts.saveFailed'));
+        });
         return saving.current;
-    }, [t]);
+    }, [t, store, reload]);
     const saveNames = useCallback((): Promise<void> => {
         const kept = current.current.names;
         return NAMES.every((k) => (typed.current[k] ?? '') === (kept[k] ?? '')) ? saving.current : apply(setNames(current.current, typed.current));
@@ -71,6 +98,7 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
     };
     // Every return to this screen, from Receive or from buying ETH, looks at the wallet again.
     useFocusEffect(useCallback(() => {
+        setLost(false); // the next try finds out again whether the saved burn is there
         void readWallet();
         return () => { if (!publishing.current) void saveNames().catch(() => undefined); };
     }, [readWallet, saveNames]));
@@ -85,37 +113,22 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
         }
     };
 
-    const publish = async (): Promise<void> => {
-        // A burn already made keeps its own amount, so finishing needs no floor.
-        const shown = current.current.burn !== undefined ? BigInt(current.current.burn.amount_atomic) : floor;
-        if (publishing.current || typeof shown !== 'bigint') return;
-        publishing.current = true;
-        setProblem(null);
-        setStage('checking');
+    /** Wait for a publish and show how it ended, whether it was started here or before this screen was reopened. */
+    const follow = async (run: () => Promise<PublishedReceipt | null>): Promise<void> => {
         try {
-            await saveNames();
-            if (note.trim() !== '') {
-                // Nothing is signed that the person has not seen as a line.
-                await apply(addNote(current.current, note));
-                setNote('');
-                setProblem(t('workReceipts.noteAdded'));
-                return;
-            }
-            const done = await publishDraft(state.receipt_id, shown, setStage);
-            onPublished(done.state);
+            const done = await run();
+            if (done !== null) onPublished(done.state);
         } catch (error) {
             // Whatever happened, the saved draft knows about the burn; show that one.
-            const kept = await receiptStore().load(state.receipt_id).catch(() => null);
-            if (kept !== null) {
-                current.current = kept;
-                setState(kept);
-            }
+            const kept = await reload(error instanceof ReceiptBuildError && error.code === 'DRAFT_CHANGED');
             const funded = await readWallet();
-            if (error instanceof ReceiptPublishError) {
+            const code = error instanceof ReceiptPublishError ? error.code : null;
+            setLost(code !== null && BURN_AGAIN.includes(code));
+            if (code !== null) {
                 // The card for a short wallet says it, with the balance.
-                const onCard = funded !== null && (error.code === 'NEEDS_ETH' || error.code === 'NOT_ENOUGH_PVT');
+                const onCard = funded !== null && (code === 'NEEDS_ETH' || code === 'NOT_ENOUGH_PVT');
                 // A receipt that is closed says so where the button was.
-                if (!onCard && !(error.code === 'REFUSED' && kept?.burn_free === true)) setProblem(t(`workReceipts.error.${error.code}`));
+                if (!onCard && !(code === 'REFUSED' && kept?.burn_free === true)) setProblem(t(`workReceipts.error.${code}`));
             }
             else if (error instanceof ReceiptBuildError) setProblem(t(`workReceipts.problem.${error.code}`));
             else if (!(error instanceof BiometricAuthError)) setProblem(errorDisplayCopy(error instanceof Error ? error.message : t('common.error')));
@@ -124,11 +137,43 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
             setStage(null);
         }
     };
+    useEffect(() => {
+        if (publishing.current) void follow(async () => await watchPublish(initial.receipt_id, setStage) ?? (await reload(), null));
+        // Only a publish that was running when this screen opened: one started here is followed below.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
+    const plan = burnPlan(state, typeof floor === 'bigint' ? floor : null, funds, lost);
+    const publish = async (): Promise<void> => {
+        const shown = plan.amount;
+        if (publishing.current || shown === null) return;
+        publishing.current = true;
+        setProblem(null);
+        setStage('checking');
+        await follow(async () => {
+            await saveNames();
+            if (note.trim() !== '') {
+                // Nothing is signed that the person has not seen as a line.
+                await apply(addNote(current.current, note));
+                setNote('');
+                setProblem(t('workReceipts.noteAdded'));
+                return null;
+            }
+            return publishDraft(state.receipt_id, shown, setStage);
+        });
+    };
+
+    const discard = async (): Promise<void> => {
+        const kept = await store.load(state.receipt_id);
+        // Another tab may have published it since. Its link is only kept here.
+        if (kept?.published !== undefined) return onPublished(kept);
+        await store.remove(state.receipt_id);
+        onBack();
+    };
     const remove = (): void => {
         Alert.alert(t('workReceipts.deleteDraft'), t(state.burn === undefined ? 'workReceipts.deleteAsk' : 'workReceipts.deleteBurned'), [
             { text: t('common.cancel'), style: 'cancel' },
-            { text: t('common.delete'), style: 'destructive', onPress: () => { void receiptStore().remove(state.receipt_id).then(onBack, () => setProblem(t('workReceipts.saveFailed'))); } },
+            { text: t('common.delete'), style: 'destructive', onPress: () => { void discard().catch(() => setProblem(t('workReceipts.saveFailed'))); } },
         ]);
     };
     const copyAddress = async (): Promise<void> => {
@@ -147,9 +192,10 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
     const closed = state.burn_free === true;
     const hidden = hiddenCount(state);
     const waiting = actsNotAnchored(state);
-    const burned = state.burn !== undefined;
-    const amount = typeof floor === 'bigint' ? pvtText(floor) : '';
-    const short = burned || closed || typeof floor !== 'bigint' || funds === null ? null : fundsProblem(funds, floor);
+    const { burned } = plan;
+    const amount = plan.amount === null ? '' : pvtText(plan.amount);
+    // While it publishes the burn may already be gone from the balance.
+    const short = busy ? null : plan.short;
 
     return (
         <ReceiptFrame title={t('workReceipts.draftTitle')} onBack={onBack}>
@@ -235,7 +281,7 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
                     <Text style={[styles.text, styles.grow]}>{`${t(`workReceipts.stage.${stage}`)} ${t('workReceipts.keepOpen')}`}</Text>
                 </View>
             ) : closed ? <PrimaryAction label={t('workReceipts.make')} stockIcon="add" onPress={() => navigation.navigate('MakeReceipt')} testID="make-another" />
-                : (burned || typeof floor === 'bigint') && short === null && (
+                : plan.amount !== null && short === null && (
                 <PrimaryAction label={burned ? t('workReceipts.finishButton') : t('workReceipts.burnButton', { amount })} onPress={() => void publish()}
                     testID="publish-receipt" />
             )}

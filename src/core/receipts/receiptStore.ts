@@ -10,7 +10,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { createExpoMeterFiles } from '../meter/meterFiles';
 import { indexedDbTextKv, withBrowserLock } from '../../platform/web/webMeterFiles';
-import { fromBase64Url, hiddenCount, randomBytes, toBase64Url, type ReceiptNames, type ReceiptState } from './receiptBuild';
+import { fromBase64Url, hiddenCount, randomBytes, ReceiptBuildError, toBase64Url, type ReceiptNames, type ReceiptState } from './receiptBuild';
 import type { Receipt } from '../meter/receipt-wire';
 
 const KEY_ITEM = 'provian_receipt_store_key';
@@ -49,17 +49,29 @@ export function summaryOf(state: ReceiptState): ReceiptSummary {
     };
 }
 
+/** Runs alone in this app and across a browser's tabs. It can't be asked for again from inside. */
+const alone = <T>(run: () => Promise<T>): Promise<T> => withBrowserLock('provian-receipt-store', run);
+/** What a screen that opened the draft earlier may not know of, and so may not write away. */
+const KEPT = ['burn', 'signed', 'fixed', 'published'] as const;
+
 export class ReceiptStore {
     private key: Promise<Uint8Array> | null = null;
+    private wiped = false;
 
-    constructor(
-        private readonly files: ReceiptFiles,
-        /** Runs alone across the browser's tabs, so two tabs never make two keys. */
-        private readonly alone: <T>(run: () => Promise<T>) => Promise<T> = (run) => run(),
-    ) {}
+    constructor(private readonly files: ReceiptFiles) {}
 
-    private storeKey(): Promise<Uint8Array> {
-        this.key ??= this.alone(async () => {
+    /** True once this wallet's receipts were wiped. Nothing is read or written here again. */
+    get closed(): boolean {
+        return this.wiped;
+    }
+    private assertOpen(): void {
+        if (this.wiped) throw new Error('receipt_store_closed');
+    }
+
+    private async storeKey(): Promise<Uint8Array> {
+        this.assertOpen();
+        this.key ??= alone(async () => {
+            this.assertOpen();
             const held = await SecureStore.getItemAsync(KEY_ITEM, KEY_OPTIONS);
             if (held !== null) return fromBase64Url(held);
             const made = randomBytes(32);
@@ -92,9 +104,18 @@ export class ReceiptStore {
         return state;
     }
 
-    async save(state: ReceiptState): Promise<void> {
-        await this.put(`${state.receipt_id}.draft`, state);
-        await this.put(`${state.receipt_id}.summary`, summaryOf(state));
+    /**
+     * Keep a draft. A write that would lose its burn, signature or publication is refused with
+     * `DRAFT_CHANGED`, unless the caller is `releasing` them.
+     */
+    async save(state: ReceiptState, releasing = false): Promise<void> {
+        await this.storeKey(); // before the lock, which it may need itself
+        await alone(async () => {
+            const held = await this.load(state.receipt_id);
+            if (!releasing && held !== null && KEPT.some((k) => held[k] !== undefined && state[k] === undefined)) throw new ReceiptBuildError('DRAFT_CHANGED');
+            await this.put(`${state.receipt_id}.draft`, state);
+            await this.put(`${state.receipt_id}.summary`, summaryOf(state));
+        });
     }
 
     /** Every readable receipt this wallet made here, newest first. */
@@ -111,11 +132,18 @@ export class ReceiptStore {
         await this.files.remove(`${receiptId}.draft`);
     }
 
-    /** The local wipe: the key first, so nothing left behind can be opened, then every file. */
+    /**
+     * The local wipe. The store closes first, so a publish still running stops and can't write the
+     * names back; then the key goes, so nothing left behind can be opened, then every file.
+     */
     async clear(): Promise<void> {
-        this.key = null;
-        await SecureStore.deleteItemAsync(KEY_ITEM);
-        for (const name of await this.files.list()) await this.files.remove(name);
+        this.wiped = true;
+        if (instance === this) instance = null;
+        await alone(async () => {
+            this.key = null;
+            await SecureStore.deleteItemAsync(KEY_ITEM);
+            for (const name of await this.files.list()) await this.files.remove(name);
+        });
     }
 }
 
@@ -142,8 +170,6 @@ function phoneFiles(): ReceiptFiles {
 
 let instance: ReceiptStore | null = null;
 export function receiptStore(): ReceiptStore {
-    instance ??= Platform.OS === 'web'
-        ? new ReceiptStore(browserFiles, (run) => withBrowserLock('provian-receipt-store', run))
-        : new ReceiptStore(phoneFiles());
+    instance ??= new ReceiptStore(Platform.OS === 'web' ? browserFiles : phoneFiles());
     return instance;
 }

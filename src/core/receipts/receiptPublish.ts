@@ -8,9 +8,11 @@
  * the draft, and the relay is asked what it published before any refusal is believed. One approval
  * covers the burn and the owner's signature.
  */
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ed25519 } from '@noble/curves/ed25519';
 import { verifyMessage } from 'ethers';
 import { utf8ToBytes } from '@noble/hashes/utils';
+import { withBrowserLock } from '../../platform/web/webMeterFiles';
 import {
     forgetPurposedBurn, listPurposedBurns, movePurposedBurn, obtainPurposedBurn, restartPurposedBurn, type BurnDeps,
 } from '../presentation/pendingBurns';
@@ -21,7 +23,7 @@ import {
 } from '../meter/receipt-wire';
 import { batchLeafOf } from '../meter/meter-wire';
 import {
-    byteLength, fromBase64Url, groupWork, openReceiptText, receiptAnchorOf, receiptLink, RECEIPT_PART_MAX_BYTES, replaceWork, sealDraft, toBase64Url,
+    byteLength, fromBase64Url, groupWork, openReceiptText, receiptAnchorOf, ReceiptBuildError, receiptLink, RECEIPT_PART_MAX_BYTES, replaceWork, sealDraft, toBase64Url,
     type OpenBatches, type ReceiptState,
 } from './receiptBuild';
 
@@ -61,7 +63,10 @@ export interface ApprovedWallet {
 
 export interface ReceiptStoreLike {
     load(receiptId: string): Promise<ReceiptState | null>;
-    save(state: ReceiptState): Promise<void>;
+    /** Refuses to lose a burn, a signature or a publication unless `releasing`. */
+    save(state: ReceiptState, releasing?: boolean): Promise<void>;
+    /** True after a local wipe. Nothing is kept, burned or sent from then on. */
+    readonly closed?: boolean;
 }
 
 export interface PublishDeps {
@@ -261,167 +266,315 @@ const wholePvt = (atomic: bigint): string => {
     return `${atomic / 10n ** 18n}${rest ? `.${rest}` : ''}`;
 };
 
-// ─── a burn left by another receipt ─────────────────────────────────────────────
+// ─── the burn a draft starts with ───────────────────────────────────────────────
+
+type BurnHome = Pick<PublishDeps, 'store' | 'address' | 'burnStorage'>;
+const burnOf = (kept: { readonly txHash: string; readonly amountAtomic: string }): NonNullable<ReceiptState['burn']> =>
+    ({ tx_hash: kept.txHash.toLowerCase(), amount_atomic: kept.amountAtomic });
 
 /**
- * Give this draft the burn of a receipt that can never use it: one whose draft is gone from this
- * device, or one with nothing left to show. So a burn already made is spent before another is asked for.
+ * The draft with the burn last signed for it. Its hash is saved before it is sent, so after a crash or
+ * a lost reply that hash can be the only trace of it.
  */
-export async function adoptFreeBurn(state: ReceiptState, deps: Pick<PublishDeps, 'store' | 'address' | 'burnStorage'>): Promise<ReceiptState> {
-    if (state.burn !== undefined) return state;
+async function withOwnBurn(state: ReceiptState, deps: BurnHome): Promise<ReceiptState> {
+    if (state.burn_free === true || state.published !== undefined) return state;
+    const kept = (await listPurposedBurns(deps.address, deps.burnStorage)).find((b) => b.purpose === receiptPurpose(state.receipt_id) && b.txHash);
+    if (kept === undefined || kept.txHash.toLowerCase() === state.burn?.tx_hash) return state;
+    const { signed: _signed, ...rest } = state;
+    return { ...rest, burn: burnOf(kept) };
+}
+
+/**
+ * Give this draft its own saved burn, or the burn of a receipt that can never use it: one whose draft
+ * is gone from this device, or one with nothing left to show. So a burn already made is spent before
+ * another is asked for. `publishing` is true inside the one publish that may burn for this draft.
+ */
+export async function adoptFreeBurn(state: ReceiptState, deps: BurnHome, publishing = false): Promise<ReceiptState> {
+    const own = await withOwnBurn(state, deps);
+    if (own !== state) await deps.store.save(own, state.burn !== undefined);
+    if (own.burn !== undefined || own.burn_free === true || own.published !== undefined || deps.address.toLowerCase() !== own.issuer.address) return own;
     for (const entry of await listPurposedBurns(deps.address, deps.burnStorage)) {
         const id = /^receipt:(rcp_[0-9a-f]{32})$/.exec(entry.purpose ?? '')?.[1];
         if (id === undefined || id === state.receipt_id || !entry.txHash) continue;
-        const owner = await deps.store.load(id);
-        if (owner !== null && owner.burn_free !== true) continue;
-        const moved = await movePurposedBurn(deps.address, receiptPurpose(id), receiptPurpose(state.receipt_id), deps.burnStorage);
+        // A draft that can't be read may still need its burn, and must not stand in this one's way.
+        const owner = await deps.store.load(id).catch(() => undefined);
+        if (owner === undefined || (owner !== null && owner.burn_free !== true)) continue;
+        const moved = await movePurposedBurn(deps.address, receiptPurpose(id), receiptPurpose(state.receipt_id), deps.burnStorage, publishing);
         if (moved === null) continue;
-        const next: ReceiptState = { ...state, burn: { tx_hash: moved.txHash.toLowerCase(), amount_atomic: moved.amountAtomic } };
+        const next: ReceiptState = { ...state, burn: burnOf(moved) };
         await deps.store.save(next);
         if (owner !== null) {
             const { burn: _moved, ...left } = owner;
-            await deps.store.save(left);
+            await deps.store.save(left, true);
         }
         return next;
     }
     return state;
 }
 
+/** A draft as the person should see it when it opens: with its burn, when there is one. */
+export async function openDraft(receiptId: string, deps: BurnHome): Promise<ReceiptState | null> {
+    const state = await deps.store.load(receiptId);
+    if (state === null) return null;
+    // A publish running here is the only one that writes this draft.
+    return running.has(receiptId) ? withOwnBurn(state, deps) : adoptFreeBurn(state, deps);
+}
+
+/** What publishing this draft will burn, for the screen to show and `shownFloorAtomic` to carry. */
+export interface BurnPlan {
+    /** A burn is saved, so finishing makes no other. */
+    readonly burned: boolean;
+    /** The burn to show. Null while the relay's minimum is not known. */
+    readonly amount: bigint | null;
+    readonly short: ReturnType<typeof fundsProblem>;
+}
+/** `lost`: the last try found that the saved burn never reached Base, so a burn is asked for again. */
+export function burnPlan(state: ReceiptState, floor: bigint | null, funds: BurnFunds | null, lost: boolean): BurnPlan {
+    const saved = state.burn === undefined ? null : BigInt(state.burn.amount_atomic);
+    if (state.burn_free === true || (saved !== null && !lost)) return { burned: saved !== null, amount: saved, short: null };
+    // The saved burn is sent again as it was signed, so it can be more than the minimum.
+    const amount = floor !== null && saved !== null && saved > floor ? saved : floor;
+    return { burned: false, amount, short: amount === null || funds === null ? null : fundsProblem(funds, amount) };
+}
+
 // ─── publishing ─────────────────────────────────────────────────────────────────
 
 export interface PublishedReceipt { readonly state: ReceiptState; readonly link: string }
 
-const running = new Map<string, Promise<PublishedReceipt>>();
+interface Running { stage: PublishStage; readonly watchers: Set<(stage: PublishStage) => void>; readonly result: Promise<PublishedReceipt> }
+const running = new Map<string, Running>();
+
+/** Where a publish of this receipt started here is, or null when none is running. */
+export const publishStageOf = (receiptId: string): PublishStage | null => running.get(receiptId)?.stage ?? null;
+
+/** Follow a publish already running here: its stages from now on, and its result. Null when none is. */
+export function watchPublish(receiptId: string, onStage?: (stage: PublishStage) => void): Promise<PublishedReceipt> | null {
+    const held = running.get(receiptId);
+    if (held === undefined) return null;
+    if (onStage !== undefined) {
+        held.watchers.add(onStage);
+        onStage(held.stage);
+    }
+    return held.result;
+}
 
 /**
  * Publish this draft: check it, burn once, sign, upload and publish. Safe to call again after any
  * failure. When the relay can't confirm who saw an act, the draft is corrected and `RECEIPT_CHANGED`
- * is thrown, so the person sees what they are about to sign; the burn is kept for it.
+ * is thrown, so the person sees what they are about to sign; the burn is kept for it. One try runs at
+ * a time, in every tab of a browser.
  */
 export function publishReceipt(receiptId: string, deps: PublishDeps): Promise<PublishedReceipt> {
-    const held = running.get(receiptId);
-    if (held !== undefined) return held;
-    const run = publishNow(receiptId, deps).finally(() => running.delete(receiptId));
+    const held = watchPublish(receiptId, deps.onStage);
+    if (held !== null) return held;
+    const watchers = new Set(deps.onStage === undefined ? [] : [deps.onStage]);
+    const onStage = (stage: PublishStage): void => {
+        run.stage = stage;
+        watchers.forEach((tell) => tell(stage));
+    };
+    const run: Running = {
+        stage: 'checking', watchers,
+        result: Promise.resolve().then(() => {
+            onStage('checking');
+            return withBrowserLock(`provian-receipt:${receiptId}`, () => publishNow(receiptId, untilWiped({ ...deps, onStage })));
+        }).finally(() => running.delete(receiptId)),
+    };
     running.set(receiptId, run);
-    return run;
+    return run.result;
 }
 
-async function publishNow(receiptId: string, deps: PublishDeps): Promise<PublishedReceipt> {
-    const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => { setTimeout(r, ms); }));
+/** The same dependencies, which stop working the moment this wallet is wiped from the device. */
+function untilWiped(deps: PublishDeps): PublishDeps & { readonly sleep: NonNullable<PublishDeps['sleep']>; readonly burnStorage: NonNullable<BurnDeps['storage']> } {
+    const { sleep = (ms: number) => new Promise<void>((r) => { setTimeout(r, ms); }), burnStorage = AsyncStorage } = deps;
+    const open = (): void => {
+        if (deps.store.closed === true) throw new ReceiptPublishError('DRAFT_NOT_FOUND', false);
+    };
+    return {
+        ...deps,
+        relay: async (...request) => {
+            open();
+            return deps.relay(...request);
+        },
+        sleep: async (ms) => {
+            open();
+            await sleep(ms);
+            open();
+        },
+        burnStorage: {
+            getItem: (key) => burnStorage.getItem(key),
+            setItem: async (key, value) => {
+                open();
+                await burnStorage.setItem(key, value);
+            },
+        },
+    };
+}
+
+async function publishNow(receiptId: string, deps: ReturnType<typeof untilWiped>): Promise<PublishedReceipt> {
+    const { sleep } = deps;
     const purpose = receiptPurpose(receiptId);
     const loaded = await deps.store.load(receiptId);
     if (loaded === null) throw new ReceiptPublishError('DRAFT_NOT_FOUND', false);
-    let state = loaded;
-    const keep = async (next: ReceiptState): Promise<void> => {
-        await deps.store.save(next);
+    let state = await withOwnBurn(loaded, deps);
+    const keep = async (next: ReceiptState, releasing = false): Promise<void> => {
+        await deps.store.save(next, releasing);
         state = next;
     };
     const stop = (code: PublishProblem, detail = ''): ReceiptPublishError => new ReceiptPublishError(code, state.burn !== undefined, detail);
-    const finish = async (status: unknown, receipt: Receipt): Promise<PublishedReceipt> => {
+    /** What was checked is what is burned for and signed, whatever another screen or tab saved meanwhile. */
+    const unchanged = async (): Promise<void> => {
+        if (JSON.stringify(await deps.store.load(receiptId)) !== JSON.stringify(state)) throw new ReceiptBuildError('DRAFT_CHANGED');
+    };
+    /** `spent` is false when another burn published it, so this draft's burn is kept for the next receipt. */
+    const finish = async (status: unknown, receipt: Receipt, spent = true): Promise<PublishedReceipt> => {
+        const { burn_free: _free, ...rest } = state;
+        // The same lines may have gone out with others of them hidden. The draft then shows what was published.
+        const same = receipt.lines.every((l) => state.lines[l.n - 1]?.salt === l.salt);
+        const hidden = new Set(receipt.hidden.map((h) => h.n));
         await keep({
-            ...state, published: {
+            ...rest, ...(spent ? {} : { burn_free: true }), lines: same ? state.lines.map((l, i) => ({ ...l, hidden: hidden.has(i + 1) })) : state.lines,
+            published: {
                 at_ms: state.published?.at_ms ?? (deps.now ?? Date.now)(), status: status === 'confirmed' ? 'confirmed' : 'confirming', digest: receiptDigestOf(receipt),
             },
         });
-        await forgetPurposedBurn(deps.address, purpose, deps.burnStorage).catch(() => undefined);
+        if (spent) await forgetPurposedBurn(deps.address, purpose, deps.burnStorage).catch(() => undefined);
         return { state, link: receiptLink(state) };
+    };
+    /** Whether the receipt Provian published under this id was published with this draft's burn. */
+    const spentHere = async (attempts: number): Promise<boolean> => {
+        const file = await settled(() => deps.relay('GET', `/${receiptId}/evidence`), sleep, attempts);
+        const { burn } = file.body;
+        if (file.status !== 200 || !isRec(burn) || typeof burn.tx_hash !== 'string') throw new Error(reasonOf(file));
+        return burn.tx_hash.toLowerCase() === state.burn?.tx_hash;
     };
     /** The relay's word on this receipt, when it already published it. */
     const published = async (attempts: number): Promise<PublishedReceipt | null> => {
-        let there: Reply;
-        try {
-            there = await settled(() => deps.relay('GET', `/${receiptId}`), sleep, attempts);
-        } catch (error) {
-            throw stop('RELAY_UNREACHABLE', error instanceof Error ? error.message : '');
+        const away = (error: unknown): never => {
+            throw error instanceof ReceiptPublishError ? error : stop('RELAY_UNREACHABLE', error instanceof Error ? error.message : '');
+        };
+        const there = await settled(() => deps.relay('GET', `/${receiptId}`), sleep, attempts).catch(away);
+        if (there.status !== 200) {
+            if (there.body.error !== 'receipt_not_found') throw stop('RELAY_UNREACHABLE', reasonOf(there));
+            return null;
         }
-        if (there.status === 200) {
-            const signed = state.signed?.receipt;
-            if (signed === undefined || there.body.digest !== receiptDigestOf(signed)) throw state.burn === undefined ? stop('ID_TAKEN') : await giveUp('ID_TAKEN');
-            return finish(there.body.status, signed);
+        const { status, digest } = there.body;
+        const signed = state.signed?.receipt;
+        if (signed !== undefined && digest === receiptDigestOf(signed)) return finish(status, signed);
+        // The id is random and only this wallet can sign as the issuer, so its own receipt here is this draft as another tab sent it.
+        const theirs = there.body.receipt as Receipt;
+        if (receiptShapeError(theirs) !== null || receiptDigestOf(theirs) !== digest || theirs.issuer.address !== state.issuer.address) {
+            throw state.fixed === true ? await giveUp('ID_TAKEN') : stop('ID_TAKEN');
         }
-        if (there.body.error !== 'receipt_not_found') throw stop('RELAY_UNREACHABLE', reasonOf(there));
-        return null;
+        return finish(status, theirs, state.burn === undefined || await spentHere(attempts).catch(away));
+    };
+    const releaseBurn = async (): Promise<void> => {
+        const { burn: _burn, signed: _signed, fixed: _fixed, ...rest } = state;
+        await keep(rest, true);
     };
     /** This burn can never publish anything. The next try makes a new one, and says so first. */
     const dropBurn = async (code: PublishProblem): Promise<ReceiptPublishError> => {
         await restartPurposedBurn(deps.address, purpose, deps.burnStorage);
-        const { burn: _burn, signed: _signed, fixed: _fixed, ...rest } = state;
-        await keep(rest);
+        await releaseBurn();
         return stop(code);
     };
-
     /** This receipt can never be published. Its burn is kept for the next one. */
     const giveUp = async (code: PublishProblem, detail = ''): Promise<ReceiptPublishError> => {
-        const kept = (await listPurposedBurns(deps.address, deps.burnStorage)).find((b) => b.purpose === purpose && b.txHash);
-        const burn = state.burn ?? (kept === undefined ? undefined : { tx_hash: kept.txHash.toLowerCase(), amount_atomic: kept.amountAtomic });
-        await keep({ ...state, ...(burn === undefined ? {} : { burn }), fixed: true, burn_free: true });
-        return new ReceiptPublishError(code, true, detail);
+        await keep({ ...state, burn_free: true });
+        return stop(code, detail);
     };
 
-    deps.onStage?.('checking');
-    if (deps.address.toLowerCase() !== state.issuer.address) throw stop('WRONG_WALLET');
-    // An earlier try may have finished without hearing so. This also shows the relay is there before any burn.
-    const done = await published(state.burn === undefined ? 2 : 6);
-    if (done !== null) return done;
-    if (state.burn_free === true) throw new ReceiptPublishError('REFUSED', true);
-
-    if (state.signed === undefined || state.burn === undefined || state.signed.burn_tx !== state.burn.tx_hash) {
-        const kept = (await listPurposedBurns(deps.address, deps.burnStorage)).find((b) => b.purpose === purpose && b.txHash);
-        const first = state.burn === undefined && kept === undefined;
-        let amount = BigInt(state.burn?.amount_atomic ?? kept?.amountAtomic ?? 0);
-        if (first) {
+    /**
+     * Sign the draft for its burn, burning first when there is none on Base or on its way there.
+     * Returns whether anything was left to do.
+     */
+    const burnAndSign = async (): Promise<boolean> => {
+        const { burn: held } = state;
+        const outcome = held === undefined ? 'unknown' : await deps.burnOutcome(held.tx_hash).catch(() => 'pending' as const);
+        if (outcome === 'reverted') throw await dropBurn('BURN_REVERTED');
+        if (outcome !== 'unknown' && held !== undefined && state.signed?.burn_tx === held.tx_hash) return false;
+        // A burn Base does not know is sent again as it was signed, or replaced when it can never land.
+        // Either way PVT is about to be burned, so everything is checked as for a first burn.
+        let least = 0n;
+        if (outcome === 'unknown') {
             const account = await deps.accountId().catch(() => null);
             if (account === null || account !== state.actor_id) throw stop('ACCOUNT_NOT_READY');
-            amount = await preflight(deps, state, sleep).catch((error: unknown) => { throw stop(error instanceof Refusal ? error.code : 'RELAY_UNREACHABLE'); });
+            least = await preflight(deps, state, sleep).catch((error: unknown) => { throw stop(error instanceof Refusal ? error.code : 'RELAY_UNREACHABLE'); });
         }
         const proofs = await refreshProofs(state, deps.openBatches);
         if (proofs !== null && proofs.state.batches.some((b, i) => b !== state.batches[i])) await keep(proofs.state);
         // With a burn already made the relay itself decides at publish.
-        if (first && proofs === null) throw stop('RELAY_UNREACHABLE');
-        if (first && proofs?.unknown === true) throw stop('BATCH_UNKNOWN');
+        if (outcome === 'unknown' && proofs === null) throw stop('RELAY_UNREACHABLE');
+        if (outcome === 'unknown' && proofs?.unknown === true) throw stop('BATCH_UNKNOWN');
         const receipt = sealDraft(state);
         const wrong = await rehearse(state, receipt);
-        if (wrong !== null) throw first ? stop(wrong.code, wrong.detail) : await giveUp('REFUSED', wrong.detail);
-        if (first) {
+        if (wrong !== null) throw state.fixed === true ? await giveUp('REFUSED', wrong.detail) : stop(wrong.code, wrong.detail);
+        let burning: bigint | null = null;
+        if (outcome === 'unknown') {
+            const saved = BigInt(held?.amount_atomic ?? 0);
+            const amount = saved > least ? saved : least;
             if (amount !== deps.shownFloorAtomic) throw stop('FLOOR_CHANGED');
             const funds = await deps.funds(amount).catch(() => null);
             if (funds === null) throw stop('BALANCE_UNKNOWN');
             const problem = fundsProblem(funds, amount);
             if (problem !== null) throw stop(problem);
+            burning = amount;
         }
-        // A burn that is on Base or on its way there is not made again, so the approval must not say it is.
-        const outcome = kept === undefined ? null : await deps.burnOutcome(kept.txHash).catch(() => 'pending' as const);
-        const burning = (kept === undefined ? state.burn === undefined : outcome === 'reverted' || outcome === 'unknown') ? amount : null;
+        await unchanged();
         await deps.approve(async (wallet) => {
-            let burn = state.burn;
-            if (burn === undefined || kept !== undefined) {
+            await unchanged();
+            let burn = held;
+            if (burning !== null) {
                 deps.onStage?.('burning');
-                try {
-                    const sent = await obtainPurposedBurn(
-                        { address: deps.address, purpose, operationBase: `receipt-burn-${receiptId}`, amountPvt: wholePvt(amount), amountAtomic: amount.toString() },
-                        {
-                            burn: (pvt, operationId, onSigned) => {
-                                if (burning === null) throw new Error('burn_not_approved');
-                                return wallet.burn(pvt, operationId, onSigned);
-                            },
-                            outcome: deps.burnOutcome, storage: deps.burnStorage, now: deps.now,
-                        },
-                    );
-                    burn = { tx_hash: sent.txHash.toLowerCase(), amount_atomic: sent.amountAtomic };
-                } catch (error) {
-                    // Its hash is saved once it is signed, so the next try finds it.
-                    throw stop('BURN_NOT_FINISHED', error instanceof Error ? error.message : '');
+                burn = await burnOnce(wallet, burning, least);
+                if (burn.tx_hash !== held?.tx_hash) {
+                    const { signed: _signed, ...rest } = state;
+                    await keep({ ...rest, burn, fixed: true }, true);
                 }
-                await keep({ ...state, burn, fixed: true });
             }
+            if (burn === undefined || state.signed?.burn_tx === burn.tx_hash) return;
+            await unchanged();
             const signature = await wallet.sign(receiptSigningText(receipt, burn.tx_hash));
-            await keep({ ...state, fixed: true, signed: { receipt, burn_tx: burn.tx_hash, signature } });
+            await keep({ ...state, burn, fixed: true, signed: { receipt, burn_tx: burn.tx_hash, signature } });
         }, burning);
-    }
+        return true;
+    };
+    /** The burn saved for this receipt sent again, or a new one of `least`. Nothing but the approved amount is sent. */
+    const burnOnce = async (wallet: ApprovedWallet, approved: bigint, least: bigint): Promise<NonNullable<ReceiptState['burn']>> => {
+        const isSaved = async (): Promise<boolean> =>
+            (await listPurposedBurns(deps.address, deps.burnStorage)).some((b) => b.purpose === purpose && b.txHash !== '');
+        const wasSaved = await isSaved();
+        try {
+            return burnOf(await obtainPurposedBurn(
+                { address: deps.address, purpose, operationBase: `receipt-burn-${receiptId}`, amountPvt: wholePvt(least), amountAtomic: least.toString() },
+                {
+                    // `onSigned` runs before anything is sent, and after a burn that can never land was told apart.
+                    burn: (pvt, operationId, onSigned) => wallet.burn(pvt, operationId, async (txHash) => {
+                        if (pvt !== wholePvt(approved)) throw new Error('burn_not_approved');
+                        await onSigned(txHash);
+                    }),
+                    outcome: deps.burnOutcome, storage: deps.burnStorage, now: deps.now,
+                },
+            ));
+        } catch (error) {
+            // A new burn's hash is saved once it is signed, so the next try finds it. A saved one that turned out never to land is let go.
+            if (wasSaved && !(await isSaved())) await releaseBurn();
+            throw stop('BURN_NOT_FINISHED', error instanceof Error ? error.message : '');
+        }
+    };
 
-    const { signed, burn } = state;
-    if (signed === undefined || burn === undefined) throw stop('BURN_NOT_FINISHED');
+    if (deps.address.toLowerCase() !== state.issuer.address) throw stop('WRONG_WALLET');
+    // An earlier try may have finished without hearing so. This also shows the relay is there before any burn.
+    const done = await published(state.burn === undefined ? 2 : 6);
+    if (done !== null) return done;
+    if (state.burn_free === true) throw new ReceiptPublishError('REFUSED', true);
+    // Keeps the burn found above, or takes one that became free since the draft was opened.
+    state = await adoptFreeBurn(loaded, deps, true);
+
+    let resent = false;
     for (let restarts = 0; ; restarts += 1) {
+        if (state.burn === undefined || state.signed?.burn_tx !== state.burn.tx_hash) await burnAndSign();
+        const { signed, burn } = state;
+        if (signed === undefined || burn === undefined) throw stop('BURN_NOT_FINISHED');
         const reply = await attempt(deps, state, signed, burn, sleep).catch((error: unknown) => {
             throw stop('RELAY_UNREACHABLE', error instanceof Error ? error.message : '');
         });
@@ -429,6 +582,11 @@ async function publishNow(receiptId: string, deps: PublishDeps): Promise<Publish
         const reason = reasonOf(reply);
         // Another tab took over the upload, or the relay's day-long draft ran out: start the upload again.
         if (['upload_token_invalid', 'part_missing', 'receipt_changed', 'draft_expired'].includes(reason) && restarts < 2) continue;
+        // Base may have dropped the burn since it was sent. Then waiting never ends, so it is sent again, once.
+        if (reason === 'burn_not_mined_yet' && !resent) {
+            resent = true;
+            if (await burnAndSign()) continue;
+        }
         if (reply.status >= 500 || reply.status === 429 || typeof reply.body.error !== 'string') {
             throw stop(reason === 'burn_not_mined_yet' ? 'BURN_WAITING' : 'RELAY_UNREACHABLE', reason);
         }
@@ -441,7 +599,7 @@ async function publishNow(receiptId: string, deps: PublishDeps): Promise<Publish
             const next = correct(state, reason, new Set(refused));
             if (next === null) throw await giveUp('REFUSED', reason);
             if (next.lines.every((l) => l.hidden)) throw await giveUp('NOTHING_LEFT');
-            await keep(next);
+            await keep(next, true);
             throw stop('RECEIPT_CHANGED');
         }
         if (reason === 'burn_already_used') throw await dropBurn('BURN_USED');

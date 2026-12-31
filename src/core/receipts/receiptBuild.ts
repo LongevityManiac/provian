@@ -26,7 +26,7 @@ export const RECEIPT_NOTE_MAX = 2_000;
 
 export type ReceiptProblem =
     | 'NOTHING_VISIBLE' | 'TOO_MANY_ACTS' | 'TOO_MANY_LINES' | 'TEXT_TOO_LONG' | 'RECEIPT_INVALID' | 'LINE_NOT_FOUND'
-    | 'ACCOUNT_UNKNOWN';
+    | 'ACCOUNT_UNKNOWN' | 'DRAFT_CHANGED';
 
 export class ReceiptBuildError extends Error {
     constructor(readonly code: ReceiptProblem, detail: string = code) {
@@ -423,7 +423,7 @@ export function draftReceipt(input: {
         entries.push({ at: acts.push({ batch: at, act, act_proof: [...inclusion.act_proof], usage: usageOf(pe) }) - 1, witness });
     }
     if (acts.length > RECEIPT_MAX_ACTS) throw new ReceiptBuildError('TOO_MANY_ACTS', String(acts.length));
-    const unreadable = collected.incomplete.filter((x) => /^(pe|received|archive day|mailbox)/.test(x.what)).length;
+    const unreadable = collected.incomplete.filter((x) => /^(pe|received|archive|mailbox)/.test(x.what)).length;
     if (unreadable > 0) leave('unreadable', unreadable);
 
     const lines: SavedLine[] = [...groupWork(acts, entries), ...earlierWork(collected, { ...request, toMs })];

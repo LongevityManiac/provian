@@ -27,8 +27,8 @@ export function lineWords(line: ReceiptLine, t: TFunction, note?: string): LineW
         ...(measures.active_ms !== undefined
             ? [t('workReceipts.activeTime', { hours: Math.floor(measures.active_ms / 3_600_000), minutes: Math.floor(measures.active_ms / 60_000) % 60 })] : []),
         ...(models.length > 0 ? [t('workReceipts.models', { names: models.join(', ') })] : []),
-        ...(measures.input_tokens !== undefined && measures.output_tokens !== undefined
-            ? [t('workReceipts.tokens', { input: measures.input_tokens.toLocaleString(), output: measures.output_tokens.toLocaleString() })] : []),
+        ...(measures.input_tokens !== undefined ? [t('workReceipts.tokensIn', { tokens: measures.input_tokens.toLocaleString() })] : []),
+        ...(measures.output_tokens !== undefined ? [t('workReceipts.tokensOut', { tokens: measures.output_tokens.toLocaleString() })] : []),
     ];
     const extra = facts.length > 0 ? facts.join(' · ') : null;
     if (line.kind === 'measure') {

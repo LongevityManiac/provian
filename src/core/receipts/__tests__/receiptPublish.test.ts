@@ -6,7 +6,7 @@
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { resolve } from 'node:path';
 import { Wallet } from 'ethers';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The relay's packages are not installed for the app's tests. Its receipt code runs over the relay's
 // own in-memory Firestore; only the store's encryption and the packages it opens are left out.
@@ -18,13 +18,15 @@ vi.mock('../../../../provian-backend/src/core/meter/meter-store', () => ({ METER
 
 import { ChainNonceError } from '../../security/chainNonce';
 import { receiptAnswerAad, receiptEmailCommitmentOf, verifyReceiptEvidence, type ReceiptCrypto, type ReceiptEvidence } from '../../meter/receipt-wire';
-import { findPendingBurn, listPendingBurns, listPurposedBurns, obtainBroadcastBurn } from '../../presentation/pendingBurns';
-import { draftReceipt, lineOf, sealReceiptText, setHidden, setNames, type DraftRequest, type ReceiptState } from '../receiptBuild';
+import { findPendingBurn, listPendingBurns, listPurposedBurns, obtainBroadcastBurn, obtainPurposedBurn } from '../../presentation/pendingBurns';
+import { draftReceipt, hiddenCount, lineOf, ReceiptBuildError, sealDraft, sealReceiptText, setHidden, setNames, type DraftRequest, type ReceiptState } from '../receiptBuild';
 import {
-    adoptFreeBurn, publishReceipt, readReceipt, receiptParts, receiptPurpose, ReceiptPublishError, RECEIPT_MIN_BURN_ATOMIC,
+    adoptFreeBurn, burnPlan, openDraft, publishReceipt, publishStageOf, readReceipt, receiptParts, receiptPurpose, ReceiptPublishError, RECEIPT_MIN_BURN_ATOMIC, watchPublish,
     type PublishDeps, type Reply,
 } from '../receiptPublish';
-import { NOW, person, relayRow, REPO, START, USER, WINDOW, type Person } from './receiptTestkit';
+import { ReceiptStore } from '../receiptStore';
+import { receiptDigestOf, receiptSigningText } from '../../meter/receipt-wire';
+import { memoryFiles, NOW, person, relayRow, REPO, START, USER, WINDOW, type Person } from './receiptTestkit';
 
 type Row = Record<string, unknown>;
 interface RelayDeps {
@@ -55,7 +57,7 @@ const PINS = { keys: { k1: (pair.publicKey.export({ format: 'jwk' }) as { x: str
 
 function memory() {
     const held = new Map<string, string>();
-    return { getItem: async (k: string) => held.get(k) ?? null, setItem: async (k: string, v: string) => { held.set(k, v); } };
+    return { held, getItem: async (k: string) => held.get(k) ?? null, setItem: async (k: string, v: string) => { held.set(k, v); } };
 }
 
 /** Base, as far as a burn goes: the journal signs one transaction per operation, and a mined one is a burn. */
@@ -114,6 +116,11 @@ async function world(request: Partial<DraftRequest> = {}, options: { verified?: 
             return { ok: true, burnId, verified: true };
         },
     };
+    const evidence = async (id: string): Promise<ReceiptEvidence> => {
+        let text = '';
+        for await (const piece of relayCode.evidenceText(deps.db, await readPublished(deps.db, id))) text += piece;
+        return JSON.parse(text) as ReceiptEvidence;
+    };
     const calls: string[] = [];
     /** The route's own error shape, around the relay's own functions. A reply can be lost after the work is done. */
     let lose: RegExp | null = null;
@@ -124,10 +131,11 @@ async function world(request: Partial<DraftRequest> = {}, options: { verified?: 
     const relay: PublishDeps['relay'] = async (method, suffix, sent, token = ''): Promise<Reply> => {
         const body = sent === undefined ? undefined : JSON.parse(JSON.stringify(sent)) as unknown;
         const id = /^\/(rcp_[0-9a-f]{32})/.exec(suffix)?.[1] ?? '';
-        const what = `${method} ${suffix === '' ? 'start' : suffix.replace(id, 'id')}`;
+        const what = `${method} ${suffix === '' ? 'start' : id === '' ? suffix : suffix.replace(id, 'id')}`;
         calls.push(what);
         const answer = async (): Promise<Reply> => {
             try {
+                if (suffix.endsWith('/evidence')) return { status: 200, retryAfterMs: null, body: { ...await evidence(id) } };
                 if (method === 'GET') {
                     const row = await readPublished(deps.db, id);
                     return { status: 200, retryAfterMs: null, body: { status: row.status, digest: row.digest, published_at_ms: row.published_at_ms, receipt: JSON.parse(row.receipt_json), answers } };
@@ -151,11 +159,8 @@ async function world(request: Partial<DraftRequest> = {}, options: { verified?: 
         return reply;
     };
     const answers: unknown[] = [];
-    const drafts = new Map<string, string>();
-    const store = {
-        load: async (id: string) => (drafts.has(id) ? JSON.parse(drafts.get(id) as string) as ReceiptState : null),
-        save: async (s: ReceiptState) => { drafts.set(s.receipt_id, JSON.stringify(s)); },
-    };
+    const files = memoryFiles();
+    const store = new ReceiptStore(files);
     const storage = memory();
     const app: PublishDeps = {
         store, address: ADDRESS, accountId: async () => USER, approve: chain.approve, burnOutcome: chain.outcome, burnStorage: storage,
@@ -176,14 +181,9 @@ async function world(request: Partial<DraftRequest> = {}, options: { verified?: 
         return made;
     };
     const publish = (id: string, over: Partial<PublishDeps> = {}) => publishReceipt(id, { ...app, ...over });
-    const evidence = async (id: string): Promise<ReceiptEvidence> => {
-        let text = '';
-        for await (const piece of relayCode.evidenceText(deps.db, await readPublished(deps.db, id))) text += piece;
-        return JSON.parse(text) as ReceiptEvidence;
-    };
-    return { who, fake, chain, app, make, publish, evidence, storage, store, calls, answers, next, setLose: (v: RegExp | null) => { lose = v; }, setLeast: (v: bigint) => { least = v.toString(); } };
+    return { who, fake, chain, app, make, publish, evidence, storage, store, files, calls, answers, next, setLose: (v: RegExp | null) => { lose = v; }, setLeast: (v: bigint) => { least = v.toString(); } };
 }
-const code = (run: Promise<unknown>): Promise<string> => run.then(() => 'published', (e: unknown) => (e instanceof ReceiptPublishError ? `${e.code}${e.burned ? ' burned' : ''}` : String(e)));
+const code = (run: Promise<unknown>): Promise<string> => run.then(() => 'published', (e: unknown) => (e instanceof ReceiptPublishError ? `${e.code}${e.burned ? ' burned' : ''}` : e instanceof ReceiptBuildError ? e.code : String(e)));
 
 let w: Awaited<ReturnType<typeof world>>;
 beforeEach(async () => { w = await world(); });
@@ -404,10 +404,16 @@ describe('one receipt, one burn', () => {
         expect(held.fixed).toBe(true);
         expect(() => setNames(held, { title: 'New title' })).toThrow('receipt_fixed');
         expect(() => setHidden(held, 1, true)).toThrow('receipt_fixed');
-        // Control: changed anyway, the relay's published receipt is no longer this one.
+        // Changed anyway, it is still the receipt this wallet published with this burn.
         const { signed: _signed, ...changed } = held;
         w.setLose(null);
-        await w.store.save({ ...changed, names: { title: 'New title' } });
+        await w.store.save({ ...changed, names: { title: 'New title' } }, true);
+        expect(await code(w.publish(receipt_id))).toBe('published');
+        // Control: one published under this number by another wallet is not.
+        const row = w.fake.store.get(`work_receipts_v1/${receipt_id}`) as { receipt_json: string };
+        const theirs = { ...JSON.parse(row.receipt_json) as { issuer: object }, issuer: { kind: 'person', address: `0x${'9'.repeat(40)}` } };
+        w.fake.store.set(`work_receipts_v1/${receipt_id}`, { ...row, receipt_json: JSON.stringify(theirs), digest: receiptDigestOf(theirs as never) });
+        await w.store.save(changed, true);
         expect(await code(w.publish(receipt_id))).toBe('ID_TAKEN burned');
     });
 
@@ -498,5 +504,308 @@ describe('a burn belongs to its receipt', () => {
         expect((await w.store.load(second.receipt_id))?.burn).toBeUndefined();
         expect(await code(w.publish(second.receipt_id))).toBe('published');
         expect(w.chain.burns).toBe(2);
+    });
+});
+
+/** Everything here loses the reply to a burn: its hash is saved, and the draft was never told. */
+async function burnedUnheard(u = w): Promise<string> {
+    const { receipt_id } = await u.make();
+    u.chain.onSend = () => { throw new Error('network request failed'); };
+    expect(await code(u.publish(receipt_id))).toBe('BURN_NOT_FINISHED');
+    u.chain.onSend = () => undefined;
+    expect((await u.store.load(receipt_id))?.burn).toBeUndefined();
+    return receipt_id;
+}
+/** Signed and never heard of by the relay. */
+async function signedUnsent(): Promise<string> {
+    const { receipt_id } = await w.make();
+    const { relay } = w.app;
+    expect(await code(w.publish(receipt_id, { relay: async (m, s, b, t) => { if (m === 'POST' && s === '') throw new Error('offline'); return relay(m, s, b, t); } })))
+        .toBe('RELAY_UNREACHABLE burned');
+    return receipt_id;
+}
+const EMPTY = { pvt: 0n, eth: 10n ** 15n, gas: 1n };
+const SIX = 6n * 10n ** 18n;
+
+describe('a burn whose reply was lost', () => {
+    it('is on the draft when it opens: no funds are asked for, and finishing makes no second burn', async () => {
+        const id = await burnedUnheard();
+        const opened = await openDraft(id, w.app);
+        if (opened === null) throw new Error('gone');
+        expect(opened.burn).toEqual({ tx_hash: [...w.chain.mined.keys()][0], amount_atomic: FIVE.toString() });
+        expect(burnPlan(opened, FIVE, EMPTY, false)).toEqual({ burned: true, amount: FIVE, short: null });
+        expect((await w.store.load(id))?.burn).toEqual(opened.burn);
+        expect(await code(w.publish(id, { funds: async () => EMPTY }))).toBe('published');
+        expect(w.chain.burns).toBe(1);
+        expect(w.chain.said).toEqual([FIVE, null]);
+        // Control: a draft with no burn asks for the PVT.
+        expect(burnPlan(await w.make(), FIVE, EMPTY, false)).toEqual({ burned: false, amount: FIVE, short: 'NOT_ENOUGH_PVT' });
+    });
+
+    it('a burn that took another\'s place is the one that counts, also when the draft names the old one', async () => {
+        const id = await burnedUnheard();
+        const held = await w.store.load(id);
+        if (held === null) throw new Error('gone');
+        await w.store.save({ ...held, burn: { tx_hash: `0x${'d'.repeat(64)}`, amount_atomic: FIVE.toString() }, fixed: true });
+        expect(await code(w.publish(id, { funds: async () => EMPTY }))).toBe('published');
+        expect(w.chain.burns).toBe(1);
+    });
+});
+
+describe('a draft that is publishing', () => {
+    it('is followed by a screen that opens it again', async () => {
+        const { receipt_id } = await w.make();
+        expect([publishStageOf(receipt_id), watchPublish(receipt_id)]).toEqual([null, null]);
+        let let_go: () => void = () => undefined;
+        const approve: PublishDeps['approve'] = async (run, burning) => {
+            await new Promise<void>((r) => { let_go = r; });
+            return w.app.approve(run, burning);
+        };
+        const first = w.publish(receipt_id, { approve });
+        await vi.waitFor(() => { let_go(); expect(publishStageOf(receipt_id)).not.toBeNull(); });
+        const seen: string[] = [];
+        const again = watchPublish(receipt_id, (s) => { seen.push(s); });
+        expect(again).toBe(first);
+        await vi.waitFor(() => { let_go(); expect(seen).toContain('burning'); });
+        expect((await again)?.state.published).toBeDefined();
+        expect(seen).toEqual(['checking', 'burning', 'waiting', 'publishing']);
+        expect(publishStageOf(receipt_id)).toBeNull();
+        expect(w.chain.burns).toBe(1);
+    });
+
+    it.each(['before', 'during'] as const)('RED: a line hidden %s the approval stops it, and the receipt that follows hides it', async (when) => {
+        const { receipt_id } = await w.make();
+        const hide = async (): Promise<void> => {
+            const held = await w.store.load(receipt_id);
+            if (held !== null) await w.store.save(setHidden(held, 3, true));
+        };
+        const over: Partial<PublishDeps> = when === 'before' ? { funds: async (n) => { await hide(); return w.app.funds(n); } }
+            : { approve: async (run, burning) => { await hide(); return w.app.approve(run, burning); } };
+        expect(await code(w.publish(receipt_id, over))).toBe('DRAFT_CHANGED');
+        expect([w.chain.prompts, w.chain.burns]).toEqual([when === 'before' ? 0 : 1, 0]);
+        expect(await code(w.publish(receipt_id))).toBe('published');
+        expect((await w.evidence(receipt_id)).receipt.hidden.map((h) => h.n)).toEqual([3]);
+        expect(w.chain.burns).toBe(1);
+    });
+});
+
+describe('two browser tabs', () => {
+    afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
+    /** Another tab: the same storage and the same browser locks, and none of this page's memory. */
+    async function otherTab(): Promise<typeof import('../receiptPublish')> {
+        vi.resetModules();
+        return import('../receiptPublish');
+    }
+
+    it('publish once, with one approval, and both end with the link', async () => {
+        const queues = new Map<string, Promise<unknown>>();
+        const asked: string[] = [];
+        vi.stubGlobal('navigator', { locks: { request: (name: string, _o: unknown, run: () => Promise<unknown>) => {
+            asked.push(name);
+            const turn = (queues.get(name) ?? Promise.resolve()).then(run, run);
+            queues.set(name, turn.catch(() => undefined));
+            return turn;
+        } } });
+        const { receipt_id, link_key } = await w.make();
+        const tab = await otherTab();
+        const both = await Promise.all([w.publish(receipt_id), tab.publishReceipt(receipt_id, w.app)]);
+        expect(both.map((r) => r.link)).toEqual(Array(2).fill(`https://provian.ai/receipt?id=${receipt_id}#k=${link_key}`));
+        expect([w.chain.prompts, w.chain.burns]).toEqual([1, 1]);
+        expect(asked.filter((n) => n === `provian-receipt:${receipt_id}`)).toHaveLength(2);
+        expect((await w.store.load(receipt_id))?.burn_free).toBeUndefined();
+    });
+
+    it('RED: a copy this tab signed itself never costs the link of the one another tab published', async () => {
+        const { receipt_id } = await w.make();
+        const { state } = await w.publish(receipt_id);
+        const { published: _published, ...rest } = state;
+        const mine = sealDraft(setHidden({ ...rest, fixed: undefined }, 3, true));
+        const burn_tx = state.burn?.tx_hash ?? '';
+        const signed = { receipt: mine, burn_tx, signature: await owner.signMessage(receiptSigningText(mine, burn_tx)) };
+        await w.store.save({ ...rest, lines: setHidden({ ...rest, fixed: undefined }, 3, true).lines, signed }, true);
+        const again = await w.publish(receipt_id);
+        expect(again.state.published?.digest).toBe(state.published?.digest);
+        expect(again.state.burn_free).toBeUndefined();
+        // The draft shows what the client sees.
+        expect(hiddenCount(again.state)).toBe(0);
+        expect([w.chain.prompts, w.chain.burns]).toEqual([1, 1]);
+    });
+
+    it('a burn the published receipt did not use is kept for the next one', async () => {
+        const { receipt_id } = await w.make();
+        const { state } = await w.publish(receipt_id);
+        const { published: _published, signed: _signed, ...rest } = state;
+        // A second burn made for the same receipt, and the first one spent on it.
+        const hash = `0x${'c'.repeat(64)}`;
+        w.chain.mined.set(hash, 'mined');
+        await obtainPurposedBurn(
+            { address: ADDRESS, purpose: receiptPurpose(receipt_id), operationBase: 'x', amountPvt: '5', amountAtomic: FIVE.toString() },
+            { burn: async () => ({ txHash: hash, amountAtomic: FIVE.toString() }), outcome: w.chain.outcome, storage: w.storage },
+        );
+        await w.store.save({ ...rest, burn: { tx_hash: hash, amount_atomic: FIVE.toString() } }, true);
+        expect(await code(w.publish(receipt_id))).toBe('published');
+        expect((await openDraft((await w.make()).receipt_id, w.app))?.burn?.tx_hash).toBe(hash);
+    });
+});
+
+describe('a burn Base dropped', () => {
+    it('after signing is sent again as it was, with an approval that says so', async () => {
+        const id = await signedUnsent();
+        const before = (await w.store.load(id))?.signed;
+        w.chain.mined.clear();
+        expect(await code(w.publish(id))).toBe('published');
+        expect([w.chain.burns, w.chain.byOperation.size]).toEqual([1, 1]);
+        expect(w.chain.said).toEqual([FIVE, FIVE]);
+        expect((await w.store.load(id))?.signed).toEqual(before);
+    });
+
+    it('and that can never land is replaced, and the receipt is signed for the new one', async () => {
+        const id = await signedUnsent();
+        const old = (await w.store.load(id))?.burn?.tx_hash;
+        w.chain.mined.clear();
+        w.chain.conflictOnce = true;
+        expect(await code(w.publish(id))).toBe('published');
+        const { burn } = await w.evidence(id);
+        expect(burn.tx_hash).not.toBe(old);
+        expect([...w.chain.mined.keys()]).toEqual([burn.tx_hash]);
+        expect((await w.store.load(id))?.signed?.burn_tx).toBe(burn.tx_hash);
+    });
+
+    it.each([
+        ['an account the relay does not have', { accountId: async () => null }, 'ACCOUNT_NOT_READY burned'],
+        ['too little PVT', { funds: async () => EMPTY }, 'NOT_ENOUGH_PVT burned'],
+        ['no ETH', { funds: async () => ({ pvt: FIVE, eth: 0n, gas: 1n }) }, 'NEEDS_ETH burned'],
+    ] as [string, Partial<PublishDeps>, string][])('RED: is not made again with %s', async (_name, over, expected) => {
+        const id = await signedUnsent();
+        w.chain.mined.clear();
+        expect(await code(w.publish(id, over))).toBe(expected);
+        expect([w.chain.prompts, w.chain.burns]).toEqual([1, 0]);
+    });
+
+    it('RED: is never sent again below the minimum of today; its replacement burns what the person was shown', async () => {
+        const id = await signedUnsent();
+        w.chain.mined.clear();
+        w.setLeast(SIX);
+        expect(await code(w.publish(id))).toBe('FLOOR_CHANGED burned');
+        const held = await w.store.load(id);
+        if (held === null) throw new Error('gone');
+        expect(burnPlan(held, SIX, { ...EMPTY, pvt: FIVE }, true)).toEqual({ burned: false, amount: SIX, short: 'NOT_ENOUGH_PVT' });
+        // The old one could still land, so neither it nor a new one is sent.
+        expect(await code(w.publish(id, { shownFloorAtomic: SIX }))).toBe('BURN_NOT_FINISHED burned');
+        expect(w.chain.mined.size).toBe(0);
+        w.chain.conflictOnce = true;
+        expect(await code(w.publish(id, { shownFloorAtomic: SIX }))).toBe('published');
+        expect((await w.evidence(id)).burn.amount_atomic).toBe(SIX.toString());
+        expect([w.chain.burns, w.chain.said.at(-1)]).toEqual([1, SIX]);
+    });
+});
+
+describe('the burn after one that reverted', () => {
+    it('RED: passes every first check at the minimum of today, under a new operation', async () => {
+        w.chain.lands = 'reverted';
+        const id = await burnedUnheard();
+        w.chain.lands = 'mined';
+        w.setLeast(SIX);
+        // The person is told before anything is burned again.
+        expect(await code(w.publish(id))).toBe('BURN_REVERTED');
+        expect(await openDraft(id, w.app)).not.toHaveProperty('burn');
+        expect(await code(w.publish(id))).toBe('FLOOR_CHANGED');
+        expect(await code(w.publish(id, { shownFloorAtomic: SIX, funds: async () => EMPTY }))).toBe('NOT_ENOUGH_PVT');
+        expect(await code(w.publish(id, { shownFloorAtomic: SIX, accountId: async () => null }))).toBe('ACCOUNT_NOT_READY');
+        expect([w.chain.prompts, w.chain.burns]).toEqual([1, 0]);
+        expect(await code(w.publish(id, { shownFloorAtomic: SIX }))).toBe('published');
+        expect((await w.evidence(id)).burn.amount_atomic).toBe(SIX.toString());
+        expect(new Set(w.chain.byOperation.keys()).size).toBe(2);
+    });
+});
+
+describe('a wipe while a receipt publishes', () => {
+    const traces = (): string => JSON.stringify([[...w.files.held], [...w.storage.held]]);
+    it.each([['before the burn', 'POST /preflight', 0], ['after the burn', 'POST start', 1], ['as it is published', 'POST /id/publish', 1]] as const)(
+        'RED: %s, it stops and writes nothing back', async (_name, at_, burns) => {
+            const { receipt_id } = await w.make();
+            const { relay } = w.app;
+            const run = w.publish(receipt_id, { relay: async (m, s, b, t) => {
+                const reply = await relay(m, s, b, t);
+                if (w.calls.at(-1) === at_ && !w.store.closed) {
+                    await w.store.clear();
+                    w.storage.held.clear();
+                }
+                return reply;
+            } });
+            expect(await code(run)).not.toBe('published');
+            expect(traces()).toBe('[[],[]]');
+            expect(w.calls.at(-1)).toBe(at_);
+            expect(w.chain.burns).toBe(burns);
+        });
+});
+
+describe('a burn saved for the next receipt', () => {
+    /** A receipt refused for good, so its burn is free. */
+    async function freeBurn(): Promise<string> {
+        const { receipt_id } = await w.make();
+        w.next.set('POST /id/publish', [{ status: 409, body: { error: 'batch_unknown' }, retryAfterMs: null }]);
+        expect(await code(w.publish(receipt_id))).toBe('REFUSED burned');
+        return (await w.store.load(receipt_id))?.burn?.tx_hash ?? '';
+    }
+
+    it('goes to a draft that was already there, when it opens', async () => {
+        const waiting = await w.make();
+        const burn = await freeBurn();
+        expect((await openDraft(waiting.receipt_id, w.app))?.burn?.tx_hash).toBe(burn);
+        // Control: a receipt that is closed, or another wallet's, takes none.
+        const next = await w.make();
+        const other = { ...next, issuer: { kind: 'person' as const, address: `0x${'9'.repeat(40)}` } };
+        expect(await adoptFreeBurn(other, w.app)).toBe(other);
+    });
+
+    it('and is looked for again before a first burn', async () => {
+        const waiting = await w.make();
+        await openDraft(waiting.receipt_id, w.app);
+        await freeBurn();
+        expect(await code(w.publish(waiting.receipt_id, { funds: async () => EMPTY }))).toBe('published');
+        expect([w.chain.burns, w.chain.said.at(-1)]).toEqual([1, null]);
+    });
+
+    it('RED: also after a burn of this draft\'s own that reverted', async () => {
+        w.chain.lands = 'reverted';
+        const { receipt_id } = await w.make();
+        expect(await code(w.publish(receipt_id))).toBe('BURN_REVERTED');
+        w.chain.lands = 'mined';
+        const burn = await freeBurn();
+        expect(await code(w.publish(receipt_id, { funds: async () => EMPTY }))).toBe('published');
+        expect((await w.evidence(receipt_id)).burn.tx_hash).toBe(burn);
+        expect(w.chain.burns).toBe(1);
+    });
+
+    it('is found past an old draft that can\'t be read, whose own burn stays with it', async () => {
+        const old = `rcp_${'0'.repeat(32)}`;
+        await obtainPurposedBurn(
+            { address: ADDRESS, purpose: receiptPurpose(old), operationBase: 'x', amountPvt: '5', amountAtomic: FIVE.toString() },
+            { burn: async () => ({ txHash: `0x${'7'.repeat(64)}`, amountAtomic: FIVE.toString() }), outcome: w.chain.outcome, storage: w.storage },
+        );
+        w.files.held.set(`${old}.draft`, 'AAAA.AAAA');
+        const { receipt_id } = await w.make();
+        expect((await openDraft(receipt_id, w.app))?.burn).toBeUndefined();
+        const burn = await freeBurn();
+        expect((await openDraft(receipt_id, w.app))?.burn?.tx_hash).toBe(burn);
+        expect(await code(w.publish((await w.make()).receipt_id))).toBe('published');
+    });
+
+    it('RED: a draft that fails its own check with it can still be changed, and says why', async () => {
+        const waiting = await w.make();
+        await freeBurn();
+        const held = await openDraft(waiting.receipt_id, w.app);
+        if (held === null) throw new Error('gone');
+        const act = held.lines[2].kind === 'measure' ? held.lines[1] : held.lines[2];
+        if (act.kind !== 'work') throw new Error('not a work line');
+        await w.store.save({ ...held, acts: held.acts.map((a, i) => (i === act.acts[0] ? { ...a, act: { ...a.act, timestamp: a.act.timestamp + 1 } } : a)) });
+        expect(await code(w.publish(waiting.receipt_id))).toBe('WOULD_NOT_VERIFY burned');
+        const after = await w.store.load(waiting.receipt_id);
+        expect([after?.burn_free, after?.fixed, after?.burn]).toEqual([undefined, undefined, held.burn]);
+        if (after === null) throw new Error('gone');
+        await w.store.save(setHidden(after, after.lines.indexOf(after.lines.find((l) => l.kind === 'work' && l.salt === act.salt) ?? after.lines[0]) + 1, true));
+        expect(await code(w.publish(waiting.receipt_id))).toBe('published');
+        expect(w.chain.burns).toBe(1);
     });
 });
