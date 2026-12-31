@@ -238,7 +238,7 @@ provian ask-validator --agent-id <your ERC-8004 ID> --question 'work.witnessed>=
 provian check-validation <request hash or answer link>                                                      # anyone: free, no account
 ```
 
-It burns the reputation floor (15 PVT) and costs you gas for the request. The ID must belong to your Provian wallet or a wallet you linked. The question, the answer, the date, the burn and your Standing become public for good; nothing else in your record does. If a run stops partway, run the same command again: it resumes the same request and uses the same burn. On another machine, add the `--burn-tx` and `--burn-amount-atomic` the first run printed.
+It burns the reputation floor (15 PVT) and costs you gas for the request. The ID must belong to your Provian wallet or a wallet you linked. The question, the answer, the date, the burn and your Standing become public for good; nothing else in your record does. If a run stops partway, run the same command again: it resumes the same request and uses the same burn. On another machine, or with another tool, add the `--burn-tx` and `--burn-amount-atomic` the first run printed.
 
 **Read your own facts** with `provian vocabulary`. `money.repeat_payers` counts distinct independent payers who paid at least twice. It uses the same chain-witnessed receives and ownership checks as `money.independent_payers`. Both payments must fall within the selected period (lifetime, `_30d`, `_90d` or `_365d`). A third payment from the same payer adds no new payer. The count pays nothing.
 

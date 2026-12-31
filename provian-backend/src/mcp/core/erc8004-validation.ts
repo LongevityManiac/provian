@@ -26,6 +26,7 @@ const TOKEN = new Interface(['function burn(uint256 amount)']);
 /** The only two calls this server ever signs, by function selector. */
 export const VALIDATION_REQUEST_SELECTOR = REGISTRY.getFunction('validationRequest')!.selector;
 export const BURN_SELECTOR = TOKEN.getFunction('burn')!.selector;
+export const burnAmountOf = (data: string): string => String(TOKEN.decodeFunctionData('burn', data)[0]);
 export const burnCallData = (amountAtomic: bigint): string => TOKEN.encodeFunctionData('burn', [amountAtomic]);
 
 const hashOf = (json: string): string => `0x${keccak256(Buffer.from(json, 'utf8')).toString('hex')}`;

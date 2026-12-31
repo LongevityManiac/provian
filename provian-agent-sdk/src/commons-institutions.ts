@@ -147,7 +147,7 @@ export interface AgentInboxPage {
   /** Pass back as `cursor` to continue; null when caught up. */
   next_cursor: string | null;
 }
-import { sendTransaction, encodeErc20Burn, EvmSignerError, type EvmWallet, type PETransferReport } from './evm-signer';
+import { sendTransaction, resumeNamedTransaction, encodeErc20Burn, EvmSignerError, type EvmWallet, type PETransferReport } from './evm-signer';
 import { getToken, type SupportedChain } from './evm-allowlist';
 import { deriveAddressFromPrivateKey } from './wallet';
 import { deriveMessageKeyPair, messagePublicKeyOf, sealThreadMessage, openThreadMessage } from './thread-crypto';
@@ -3648,6 +3648,14 @@ export class CommonsInstitutions {
       privateKeyHex: params.privateKeyHex,
       address: deriveAddressFromPrivateKey(params.privateKeyHex),
     };
+    if (params.operationId) {
+      // A burn already signed under this name is this burn, at the amount it was signed for.
+      const earlier = await resumeNamedTransaction(wallet, chain, params.operationId, { rpcUrl: params.rpcUrl });
+      if (earlier) {
+        if (!/^0x42966c68[0-9a-f]{64}/i.test(earlier.data)) throw new ProvianValidationError(`the transaction named ${params.operationId} is not a burn`);
+        return { txHash: earlier.hash, burnId: burnIdForTx(chain, earlier.hash), amountAtomic: BigInt(`0x${earlier.data.slice(10, 74)}`).toString(), chain };
+      }
+    }
     // burn() is a call to the PVT token (an allowlisted target), so the ungoverned
     // signer's allowlist guard passes without an override.
     const sent = await sendTransaction(wallet, {
@@ -4066,7 +4074,7 @@ export class CommonsInstitutions {
       tier,
       burnId: burn.burnId,
       txHash: burn.txHash,
-      burnAmountAtomic: amount.toString(),
+      burnAmountAtomic: burn.amountAtomic,
       presentation: pres.presentation,
       requesterVerdict,
       ...(delivery ? { delivery } : {}),

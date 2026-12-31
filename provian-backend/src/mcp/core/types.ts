@@ -184,8 +184,11 @@ export interface ToolContext {
    * itself refuses any other call. Absent on the hosted endpoint, which holds no key: hosted
    * callers sign and send those calls themselves.
    */
-  signBaseCall?: (call: { to: string; data: string }) => Promise<{
+  signBaseCall?: (call: { to: string; data: string; /** Names a step: calling again returns the call already signed for it. */ name?: string }) => Promise<{
     readonly hash: string;
+    /** The signed call data: for a resumed step, what was signed the first time. */
+    readonly data: string;
+    readonly resumed: boolean;
     broadcast(): Promise<void>;
     /** Waits for the transaction to be mined. */
     mined(): Promise<'success' | 'reverted'>;

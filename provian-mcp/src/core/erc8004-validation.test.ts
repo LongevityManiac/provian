@@ -32,7 +32,10 @@ function envelope(hash: string, over: Record<string, unknown> = {}) {
 }
 
 let nonce = 0;
-function world(over: { nonce?: number; taken?: boolean; document?: Record<string, unknown>; owner?: string; status?: string; sent?: boolean; challenge?: (hash: string) => unknown; preflight?: Response; present?: () => Response; states?: unknown[]; ctx?: Partial<ToolContext> } = {}) {
+/** The signer's record on disk: it outlives any one server process. */
+const SIGNED = new Map<string, { hash: string; data: string }>();
+let n = 2;
+function world(over: { nonce?: number; attempt?: number; taken?: boolean; document?: Record<string, unknown>; owner?: string; status?: string; sent?: boolean; challenge?: (hash: string) => unknown; preflight?: Response; present?: () => Response; states?: unknown[]; ctx?: Partial<ToolContext> } = {}) {
   const document = JSON.stringify({ validation_registry: `eip155:8453:${VALIDATION_REGISTRY}`, validator: VALIDATOR, agent_id: '1234720', question: { ...QUESTION, text: 'q' }, nonce: over.nonce ?? (nonce += 1), ...over.document });
   const hash = keccak(document);
   const log: string[] = [];
@@ -45,7 +48,7 @@ function world(over: { nonce?: number; taken?: boolean; document?: Record<string
     log.push(step);
     if (init?.body) bodies[step] = JSON.parse(String(init.body)) as Record<string, unknown>;
     switch (step) {
-      case 'open': return json(200, { request_hash: hash, request_json: document, question: 'Witnessed acts on record: at least 10,000', status: over.taken && bodies.open.burn_tx_hash ? 'presented' : over.status ?? 'open', current_answer: true, agent_id_owner: over.owner ?? ME, call: over.sent ? null : {} });
+      case 'open': return json(200, { request_hash: hash, request_json: document, question: 'Witnessed acts on record: at least 10,000', status: over.taken && bodies.open.burn_tx_hash ? 'presented' : over.status ?? 'open', attempt: over.attempt ?? 0, current_answer: true, agent_id_owner: over.owner ?? ME, call: over.sent ? null : {} });
       case 'floor': return json(200, { floors: { reputation: { floor_atomic: FLOOR } } });
       case 'challenge': return json(200, over.challenge ? over.challenge(hash) : envelope(hash));
       case 'preflight': return over.preflight ?? json(200, { ok: true });
@@ -54,18 +57,20 @@ function world(over: { nonce?: number; taken?: boolean; document?: Record<string
       default: return json(200, states.length > 1 ? states.shift() : states[0]);
     }
   }) as unknown as typeof fetch;
-  let n = 2;
-  const signBaseCall = vi.fn(async (call: { to: string; data: string }) => {
+  const signBaseCall = vi.fn(async (call: { to: string; data: string; name?: string }) => {
     const name = call.data.startsWith(BURN_SELECTOR) ? 'burn' : 'request';
-    log.push(`sign ${name}`);
-    return { hash: TX(n += 1), broadcast: async () => { log.push(`send ${name}`); }, mined: async () => 'success' as const };
+    const saved = call.name ? SIGNED.get(call.name) : undefined;
+    log.push(`${saved ? 'resume' : 'sign'} ${name}`);
+    const tx = saved ?? { hash: `0x${(n += 1).toString(16).padStart(64, '0')}`, data: call.data };
+    return { ...tx, resumed: saved !== undefined, broadcast: async () => { if (call.name) SIGNED.set(call.name, tx); log.push(`${saved ? 'resend' : 'send'} ${name}`); }, mined: async () => 'success' as const };
   });
+  const burnTx = () => (bodies.present?.burn as { tx_hash: string }).tx_hash;
   const ctx: ToolContext = {
     baseUrl: 'https://relay.test', fetchImpl, auth: { apiKey: 'pvn_live_' + 'a'.repeat(32), apiSecret: 'pvns_' + 'b'.repeat(64) }, mode: 'local', fetchRequesterKeys: async () => KEYS,
     withLocalSovereignIdentity: ((fn: (id: unknown) => unknown) => fn({ address: ME, walletId: 'wallet_aw_me', pubkey: 'ab'.repeat(64), signEip191: () => '', signPop: () => 'deadbeef' })) as ToolContext['withLocalSovereignIdentity'],
     hasDeviceStatementSource: () => false, signBaseCall, sleep: async () => undefined, ...over.ctx,
   };
-  return { ctx, log, bodies, signBaseCall, hash, ask: (extra: Record<string, unknown> = {}) => callProvianTool('ask_validator', { ...ARGS, ...extra }, ctx) };
+  return { ctx, log, bodies, signBaseCall, hash, burnTx, ask: (extra: Record<string, unknown> = {}) => callProvianTool('ask_validator', { ...ARGS, ...extra }, ctx) };
 }
 
 describe('ask_validator, local', () => {
@@ -80,13 +85,13 @@ describe('ask_validator, local', () => {
     const out = parse(await w.ask({ confirm: true }));
     expect(w.log).toEqual(['open', 'floor', 'sign request', 'send request', 'challenge', 'sign burn', 'preflight', 'send burn', 'present', 'presentation', 'status', 'status']);
     expect(out).toMatchObject({ status: 'answered', answer: 'yes', response: 100, page: `https://provian.ai/validations/?id=${w.hash}`,
-      request_tx_url: `https://basescan.org/tx/${TX(1)}`, response_tx_url: `https://basescan.org/tx/${TX(2)}`, burn_tx: TX(4) });
+      request_tx_url: `https://basescan.org/tx/${TX(1)}`, response_tx_url: `https://basescan.org/tx/${TX(2)}`, burn_tx: w.burnTx() });
     const [request, burn] = w.signBaseCall.mock.calls.map(([c]) => c);
     expect(request.to).toBe(VALIDATION_REGISTRY);
     expect(request.data.startsWith(VALIDATION_REQUEST_SELECTOR)).toBe(true);
-    expect(burn).toEqual({ to: KERNEL, data: new Interface(['function burn(uint256)']).encodeFunctionData('burn', [FLOOR]) });
+    expect(burn).toEqual({ name: `burn-${w.hash}-0`, to: KERNEL, data: new Interface(['function burn(uint256)']).encodeFunctionData('burn', [FLOOR]) });
     // Share-only: the relay is asked for Standing and the one answer.
-    expect(w.bodies.present).toMatchObject({ tier: 'reputation', disclosure: { share: [], predicates: [QUESTION] }, burn: { tx_hash: TX(4), amount_atomic: FLOOR } });
+    expect(w.bodies.present).toMatchObject({ tier: 'reputation', disclosure: { share: [], predicates: [QUESTION] }, burn: { amount_atomic: FLOOR } });
     expect(w.bodies.presentation).toEqual({ token: 'TOKEN' });
   });
 
@@ -116,43 +121,35 @@ describe('ask_validator, local', () => {
     expect(w.log).not.toContain('send burn');
   });
 
-  it('a burn that was not presented comes back with its handle, and the next call presents that burn', async () => {
-    const failed = await world({ nonce: -1, present: () => json(500, { error: 'x' }) }).ask({ confirm: true });
+  it('a burn that was not presented comes back with its handle, and any later call presents that burn', async () => {
+    const first = world({ nonce: -1, present: () => json(500, { error: 'x' }) });
+    const failed = await first.ask({ confirm: true });
     expect(failed.isError).toBe(true);
-    expect((parse(failed).details as Record<string, unknown>)).toMatchObject({ burn_tx_hash: TX(4), burn_amount_atomic: FLOOR });
-    // With the handle, and just as well without it.
-    for (const extra of [{ burn_tx_hash: TX(4), burn_amount_atomic: FLOOR }, {}]) {
+    expect((parse(failed).details as Record<string, unknown>)).toMatchObject({ burn_tx_hash: first.burnTx(), burn_amount_atomic: FLOOR });
+    // With the handle, and just as well without it, even asked to burn another amount.
+    for (const extra of [{ burn_tx_hash: first.burnTx(), burn_amount_atomic: FLOOR }, {}, { burn_amount_atomic: '16000000000000000000' }]) {
       const again = world({ nonce: -1, sent: true });
-      expect(parse(await again.ask({ confirm: true, ...extra }))).toMatchObject({ status: 'answered', burn_tx: TX(4) });
-      expect(again.signBaseCall).not.toHaveBeenCalled();
-      expect(again.bodies.present).toMatchObject({ burn: { tx_hash: TX(4) } });
+      expect(parse(await again.ask({ confirm: true, ...extra }))).toMatchObject({ status: 'answered', burn_tx: first.burnTx(), burn_amount_atomic: FLOOR });
+      expect(again.log).not.toContain('send burn');
+      expect(again.bodies.present).toMatchObject({ burn: { tx_hash: first.burnTx(), amount_atomic: FLOOR } });
     }
   });
 
   it('a presentation the relay issued but never got back to us is found, not repeated', async () => {
     const w = world({ taken: true, present: () => json(502, { error: 'x' }) });
-    expect(parse(await w.ask({ confirm: true }))).toMatchObject({ status: 'answered', burn_tx: TX(4) });
+    expect(parse(await w.ask({ confirm: true }))).toMatchObject({ status: 'answered', burn_tx: w.burnTx() });
     expect(w.log.filter((l) => l === 'send burn')).toHaveLength(1);
-    expect(w.bodies.open).toMatchObject({ burn_tx_hash: TX(4) });
+    expect(w.bodies.open).toMatchObject({ burn_tx_hash: w.burnTx() });
   });
 
-  it('two calls at once burn once', async () => {
+  it('two calls at once burn once; a burn that failed on Base is followed by a new one', async () => {
     const [a, b] = [world({ nonce: -2 }), world({ nonce: -2 })];
     const [one, two] = await Promise.all([a.ask({ confirm: true }), b.ask({ confirm: true })]);
     expect([one, two].filter((r) => r.isError)).toHaveLength(1);
     expect([...a.log, ...b.log].filter((l) => l === 'send burn')).toHaveLength(1);
-  });
-
-  it('a burn that was never sent, or that reverted, is not held against the next call', async () => {
-    const reverted = world({ nonce: -3, present: () => json(400, { error: 'burn verification failed', reason: 'tx_failed' }) });
-    expect((await reverted.ask({ confirm: true })).isError).toBe(true);
-    const next = world({ nonce: -3, sent: true });
-    expect(parse(await next.ask({ confirm: true }))).toMatchObject({ status: 'answered' });
+    const next = world({ nonce: -2, sent: true, attempt: 1 });
+    await next.ask({ confirm: true });
     expect(next.log).toContain('send burn');
-    const unsent = world({ nonce: -4, sent: true });
-    unsent.signBaseCall.mockResolvedValueOnce({ hash: TX(8), broadcast: async () => { throw new Error('Base did not take the transaction; nothing was sent'); }, mined: async () => 'success' as const });
-    expect(await unsent.ask({ confirm: true }).then((r) => r.isError, () => true)).toBe(true);
-    expect(parse(await unsent.ask({ confirm: true }))).toMatchObject({ status: 'answered' });
   });
 
   it('a linked wallet’s ID gets the call to send from that wallet; a presented request only waits', async () => {

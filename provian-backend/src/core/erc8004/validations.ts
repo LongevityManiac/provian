@@ -24,7 +24,7 @@ import { buildAgentPrincipal, type AgentPrincipalSource } from '../presentation/
 import { gateMomentFacts } from '../presentation/service';
 import { loadPresentationSigningKey } from '../presentation/signer';
 import { burnIdFor } from '../presentation/burn-record';
-import { decodePresentationToken, encodePresentationToken, PRESENTATION_ISSUED_COLLECTION, type Presentation } from '../presentation/types';
+import { decodePresentationToken, encodePresentationToken, PRESENTATION_ISSUED_COLLECTION, VALIDATION_CHALLENGE_PREFIX, type Presentation } from '../presentation/types';
 import { TRANSIENT_PRESENTATION_REFUSALS, verifyPresentation } from '../presentation/verify';
 import { computeActorVocabulary, VocabularyUnavailableError } from '../presentation/vocabulary';
 import { buildValidationAnswer, signValidationAnswer } from './answer';
@@ -43,7 +43,10 @@ export const VALIDATION_API_BASE = 'https://api.provian.ai/v1/validations';
 export const VALIDATION_PAGE_BASE = 'https://provian.ai/validations/';
 const CHALLENGE_TTL_SECONDS = 900;
 const POST_RETRY_MS = 120_000;
+/** Asking the same thing again gets the same answer for this long after the agent first read it, */
 const ANSWER_RETRY_WINDOW_MS = 15 * 60_000;
+/** or for this long if it never has: a run that was cut short comes back for an answer it paid for. */
+const UNREAD_ANSWER_WINDOW_MS = 24 * 3_600_000;
 const HASH_RE = /^0x[0-9a-f]{64}$/;
 const MAX_UINT256 = (1n << 256n) - 1n;
 
@@ -80,6 +83,8 @@ export interface ValidationRow {
   readonly posting_until?: number;
   readonly response_tx?: string | null;
   readonly answered_at?: number;
+  /** When the agent that asked first read the answer (ms). */
+  readonly read_at?: number;
   readonly refusal?: string;
   /** How many burns for this request failed on Base. The next one is a new burn, not a retry of those. */
   readonly failed_burns?: number;
@@ -99,6 +104,8 @@ const nowMs = (deps: ValidationDeps): number => (deps.now ?? Date.now)();
 const registryOf = (deps: ValidationDeps): ValidationRegistry => deps.registry ?? createValidationRegistry(deps.env);
 const rowRef = (db: Firestore, hash: string) => db.collection(ERC8004_VALIDATIONS_COLLECTION).doc(hash);
 const sha256 = (value: string): string => crypto.createHash('sha256').update(value).digest('hex');
+/** Which request a burn was spent on. */
+const burnRef = (db: Firestore, burnId: string) => db.collection(ERC8004_OPEN_COLLECTION).doc(`burn_${burnId}`);
 const openRef = (db: Firestore, walletId: string, agentId: string, question: CanonicalPredicate) =>
   db.collection(ERC8004_OPEN_COLLECTION).doc(sha256(JSON.stringify([walletId, agentId, question])));
 
@@ -191,13 +198,14 @@ export async function openValidation(deps: ValidationDeps, wallet: AgentPrincipa
   });
   const freshHash = ethers.keccak256(ethers.toUtf8Bytes(fresh));
   const pointer = openRef(deps.db, wallet.id, agentId, question);
-  let row = await deps.db.runTransaction(async (tx) => {
+  const paid = input.burn_tx_hash === undefined ? null : await requestOfBurn(deps, wallet, input.burn_tx_hash);
+  const row = paid && paid.erc8004_agent_id === agentId && JSON.stringify(paid.question) === JSON.stringify(question) ? paid : await deps.db.runTransaction(async (tx) => {
     const current = (await tx.get(pointer)).data()?.request_hash as unknown;
     if (isRequestHash(current)) {
       const existing = (await tx.get(rowRef(deps.db, current))).data() as ValidationRow | undefined;
       // An open request written for an earlier validator address can no longer be answered.
-      // The same question again right after its answer is a retry whose first run was cut short, not a second question.
-      if (existing?.status === 'answered' && createdAt - (existing.answered_at ?? 0) * 1000 < ANSWER_RETRY_WINDOW_MS) return existing;
+      if (existing?.status === 'answered' && createdAt < (existing.read_at !== undefined
+        ? existing.read_at + ANSWER_RETRY_WINDOW_MS : (existing.answered_at ?? 0) * 1000 + UNREAD_ANSWER_WINDOW_MS)) return existing;
       if (existing && (existing.status === 'presented' || (existing.status === 'open' && requestValidator(existing) === validator))) return existing;
     }
     const created: ValidationRow = {
@@ -208,9 +216,6 @@ export async function openValidation(deps: ValidationDeps, wallet: AgentPrincipa
     tx.set(pointer, { request_hash: freshHash });
     return created;
   });
-  if (row.status === 'open' && input.burn_tx_hash !== undefined && await takeEarlierPresentation(deps, wallet, row, input.burn_tx_hash)) {
-    row = await readValidation(deps.db, row.request_hash) as ValidationRow;
-  }
   const sent = row.status !== 'open' || await onBase(registry.status(row.request_hash)) !== null;
   if (!sent) await requireAnswerable(registry);
   return {
@@ -288,7 +293,7 @@ export async function challengeValidation(deps: ValidationDeps, wallet: AgentPri
   }, signing.key.privateKey);
 }
 
-const challengePrefix = (requestHash: string): string => `erc8004-validation:${requestHash}:`;
+const challengePrefix = (requestHash: string): string => `${VALIDATION_CHALLENGE_PREFIX}${requestHash}:`;
 const CHALLENGE_RE = /^erc8004-validation:(0x[0-9a-f]{64}):/;
 
 /** Take the presentation. Verified with the same expectations any gate would set for its own challenge. */
@@ -315,16 +320,29 @@ export async function takeIssuedPresentation(deps: ValidationDeps, wallet: Agent
   await takePresentation(deps, wallet, row, presentation, Math.floor(nowMs(deps) / 1000));
 }
 
-/** The presentation this burn already bought for this request, when the agent never learned it was issued. */
-async function takeEarlierPresentation(deps: ValidationDeps, wallet: AgentPrincipalSource, row: ValidationRow, burnTx: unknown): Promise<boolean> {
+/** The request a burn was already spent on. If only the reply to its presentation was lost, it is taken now. */
+async function requestOfBurn(deps: ValidationDeps, wallet: AgentPrincipalSource, burnTx: unknown): Promise<ValidationRow | null> {
   if (typeof burnTx !== 'string' || !/^0x[0-9a-f]{64}$/i.test(burnTx)) throw new ValidationError(400, 'burn_tx_hash_invalid');
-  const issued = (await deps.db.collection(PRESENTATION_ISSUED_COLLECTION).doc(burnIdFor('base', burnTx)).get()).data();
-  if (issued?.wallet_id !== wallet.id || typeof issued.presentation_json !== 'string') return false;
+  const burnId = burnIdFor('base', burnTx);
+  const mine = async (hash: unknown): Promise<ValidationRow | null> => {
+    const row = await readValidation(deps.db, String(hash));
+    return row?.wallet_id === wallet.id ? row : null;
+  };
+  const known = await burnRef(deps.db, burnId).get();
+  if (known.exists) return mine(known.data()?.request_hash);
+  const issued = (await deps.db.collection(PRESENTATION_ISSUED_COLLECTION).doc(burnId).get()).data();
+  if (issued?.wallet_id !== wallet.id || typeof issued.presentation_json !== 'string') return null;
   const presentation = JSON.parse(issued.presentation_json) as Presentation;
-  if (!String(presentation.payload.chal).startsWith(challengePrefix(row.request_hash))) return false;
+  const row = await mine(CHALLENGE_RE.exec(String(presentation.payload.chal))?.[1]);
+  if (row?.status !== 'open') return row;
   // The relay's own copy, judged at the moment it was issued: only the reply was late.
   await takePresentation(deps, wallet, row, presentation, presentation.payload.iat);
-  return true;
+  return mine(row.request_hash);
+}
+
+/** The agent has now read its answer, so asking the same thing later is a new question. */
+export async function markAnswerRead(deps: ValidationDeps, row: ValidationRow): Promise<void> {
+  if (row.status === 'answered' && row.read_at === undefined) await rowRef(deps.db, row.request_hash).update({ read_at: nowMs(deps) });
 }
 
 async function takePresentation(deps: ValidationDeps, wallet: AgentPrincipalSource, row: ValidationRow, presentation: Presentation, atSeconds: number): Promise<void> {
@@ -368,6 +386,7 @@ async function takePresentation(deps: ValidationDeps, wallet: AgentPrincipalSour
       met: result.result, standing: checked.standing as Record<string, number>,
     };
     tx.update(ref, { status: 'presented', presentation: accepted });
+    tx.set(burnRef(deps.db, burnId), { request_hash: requestHash });
   });
 }
 

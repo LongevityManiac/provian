@@ -96,7 +96,7 @@ import {
   jwkThumbprint,
 } from './presentation';
 import {
-  burnCallData, checkValidationAnswer, requestHashOf, validationRequestCall, VALIDATION_PAGE, VALIDATION_REGISTRY,
+  burnAmountOf, burnCallData, checkValidationAnswer, requestHashOf, validationRequestCall, VALIDATION_PAGE, VALIDATION_REGISTRY,
 } from './erc8004-validation';
 import { parsePredicateExpression } from './predicate-expression';
 import { normalizeDisclosureRequests, canonicalDisclosureRequest, disclosureRequestMatches } from './disclosure-request';
@@ -2496,11 +2496,7 @@ async function readBaseCall(to: string, data: string): Promise<string | null> {
 const RELAY_WAITS = new Set([425, 429, 500, 502, 503, 504]);
 
 interface ValidationBurn { readonly burn_tx: string; readonly burn_amount_atomic: string }
-/**
- * Local server only: the burn this process sent for each request, and the requests being worked on now.
- * A call a client gave up on, or two at once, then ends in one burn.
- */
-const VALIDATION_BURNS = new Map<string, ValidationBurn>();
+/** Local server only: the requests being worked on now, so two calls at once end in one burn. */
 const VALIDATIONS_RUNNING = new Set<string>();
 
 const askValidator: ProvianToolDef = {
@@ -2602,7 +2598,6 @@ const askValidator: ProvianToolDef = {
             || envelope.predicates?.length !== 1 || !predicateMatchesRequest(envelope.predicates[0], question)) {
             return errorResult('the relay returned a challenge that does not match this request; nothing was burned');
           }
-          if (local) burn ??= VALIDATION_BURNS.get(attempt);
           const presentArgs = { wallet_id: walletId, challenge_envelope: envelope, tier: 'reputation', disclosure: { share: [] }, deliver: false, burn_amount_atomic: burn?.burn_amount_atomic ?? amount };
           if (!local && burn) {
             return jsonResult({
@@ -2619,20 +2614,22 @@ const askValidator: ProvianToolDef = {
           }
           let prepared: Record<string, unknown> = {};
           if (!burn) {
-            // The presentation is checked against this exact burn before the burn is sent.
-            const sending = await local(burnCall);
-            const ready = await present.handler({ ...presentArgs, burn_tx_hash: sending.hash, preflight: true }, ctx);
-            if (ready.isError) return ready;
-            prepared = recordOf(recordOf(JSON.parse(ready.content[0].text))?.prepared_fields) ?? {};
-            burn = { burn_tx: sending.hash, burn_amount_atomic: amount };
-            VALIDATION_BURNS.set(attempt, burn);
-            try { await sending.broadcast(); } catch (err) { VALIDATION_BURNS.delete(attempt); throw err; }
+            // One burn per attempt, whatever happened to earlier calls: the signer returns the one it signed.
+            const sending = await local({ ...burnCall, name: `burn-${requestHash}-${String(opened.attempt ?? 0)}` });
+            burn = { burn_tx: sending.hash, burn_amount_atomic: burnAmountOf(sending.data) };
+            presentArgs.burn_amount_atomic = burn.burn_amount_atomic;
+            if (!sending.resumed) {
+              // The presentation is checked against this exact burn before the burn is sent.
+              const ready = await present.handler({ ...presentArgs, burn_tx_hash: sending.hash, preflight: true }, ctx);
+              if (ready.isError) return ready;
+              prepared = recordOf(recordOf(JSON.parse(ready.content[0].text))?.prepared_fields) ?? {};
+            }
+            await sending.broadcast();
           }
           const issued = await present.handler({ ...presentArgs, burn_tx_hash: burn.burn_tx, ...prepared }, ctx).catch((err: Error) => errorResult(err.message));
           const outcome = recordOf(JSON.parse(issued.content[0].text));
           if (!issued.isError) presented = String(outcome?.token ?? '');
           else if (recordOf(recordOf(outcome?.details)?.relay)?.reason === 'tx_failed') {
-            VALIDATION_BURNS.delete(attempt);
             return errorResult(`the burn ${burn.burn_tx} reverted on Base, so nothing was burned; call ask_validator again`, { request_hash: requestHash });
           } else if (!await alreadyTaken()) {
             return errorResult('The burn was sent but not presented. Do not burn again: call ask_validator again with this burn_tx_hash and burn_amount_atomic.', { ...burn, burn_tx_hash: burn.burn_tx, cause: issued.content[0].text });

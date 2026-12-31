@@ -108,9 +108,9 @@ function transient(error: unknown): boolean {
 
 const codeOf = (error: unknown): unknown => (error as { code?: unknown } | null)?.code;
 
-/** This exact transaction can never have an effect: another took its nonce, or Base ran it and it reverted. */
+/** This exact transaction can never have an effect: another took its nonce, Base ran it and it reverted, or it was never signed. */
 function neverHappened(error: unknown): boolean {
-  if (codeOf(error) === 'NONCE_CONFLICT' || codeOf(error) === 'REQUEST_REVERTED') return true;
+  if (codeOf(error) === 'NONCE_CONFLICT' || codeOf(error) === 'OPERATION_MISMATCH' || codeOf(error) === 'REQUEST_REVERTED') return true;
   const cause = (error as { cause?: { httpStatus?: unknown; relayCode?: unknown } } | null)?.cause;
   return codeOf(error) === 'BURN_NOT_PRESENTED' && cause?.httpStatus === 400 && cause.relayCode === 'tx_failed';
 }
@@ -118,7 +118,11 @@ function neverHappened(error: unknown): boolean {
 /** One step's transaction. It is signed again, under the next name, only when the last one never happened. */
 async function sendOnce<T>(name: string, send: (operationId: string) => Promise<T>): Promise<T> {
   for (let i = 0; ; i++) {
-    try { return await send(`${name}-${i}`); } catch (error) {
+    try { return await send(`${name}-${i}`).catch((error: unknown) => {
+      // Another run may have signed this step meanwhile. Asking once more finds what it signed.
+      if (codeOf(error) !== 'OPERATION_MISMATCH') throw error;
+      return send(`${name}-${i}`);
+    }); } catch (error) {
       if (i >= 4 || !neverHappened(error)) throw error;
     }
   }
@@ -197,9 +201,6 @@ export async function runValidationRequest(deps: ValidationRequestDeps, opts: As
       presented = await sendOnce(`erc8004-burn-${requestHash}-${Number(opened.attempt ?? 0)}`, (operationId) => deps.respond(challenge, operationId));
       burn = presented;
     } catch (error) {
-      if (codeOf(error) === 'OPERATION_MISMATCH') {
-        throw new ValidationRequestError('a different amount was already burned for this request; run this again without changing the amount. Nothing more was burned.', 'BURN_AMOUNT_CHANGED', { requestHash });
-      }
       const sent = error as { txHash?: string; amountAtomic?: string };
       if (codeOf(error) !== 'BURN_NOT_PRESENTED' || !sent.txHash || !await alreadyTaken(sent.txHash)) throw error;
       burn = { txHash: sent.txHash, burnAmountAtomic: String(sent.amountAtomic) };

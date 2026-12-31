@@ -1,7 +1,14 @@
 /**
  * Sign and send the two Base calls `ask_validator` makes for the local agent: its ERC-8004
  * registry request and its PVT burn. Anything else is refused here, whatever asked for it.
+ *
+ * A named call is signed once. Its exact bytes are on disk before they are sent, so a later call,
+ * after a lost reply or a restart, sends those bytes again instead of signing another. Only a
+ * transaction Base ran and reverted, or whose nonce another transaction took, is ever replaced.
  */
+import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from 'fs';
+import { homedir } from 'os';
+import { join } from 'path';
 import { Transaction, Wallet } from 'ethers';
 import { BURN_SELECTOR, VALIDATION_REGISTRY, VALIDATION_REQUEST_SELECTOR } from './core/erc8004-validation';
 import type { PointerRpc } from './core/protocol-pointer';
@@ -15,11 +22,14 @@ export interface ChainSenderDeps {
   readonly rpcs?: readonly PointerRpc[];
   readonly kernel?: () => Promise<string>;
   readonly sleep?: (ms: number) => Promise<void>;
+  /** Where named calls are kept (default `~/.provian/erc8004`). */
+  readonly directory?: string;
 }
 
 export function baseCallSigner(withKey: <T>(use: (privateKey: string) => T) => T, deps: ChainSenderDeps = {}): NonNullable<ToolContext['signBaseCall']> {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  return async ({ to, data }) => {
+  return async ({ to, data, name }) => {
+    if (name !== undefined && !/^[A-Za-z0-9_-]{1,128}$/.test(name)) throw new Error('invalid call name');
     const rpcs = deps.rpcs ?? protocolChainNetwork().rpcs;
     const selector = data.slice(0, 10);
     const target = to.toLowerCase();
@@ -29,6 +39,19 @@ export function baseCallSigner(withKey: <T>(use: (privateKey: string) => T) => T
     if (!allowed) throw new Error('this server signs only an ERC-8004 validation request or a PVT burn');
 
     const from = withKey((key) => new Wallet(key).address);
+    const directory = deps.directory ?? join(homedir(), '.provian', 'erc8004');
+    const file = name === undefined ? null : join(directory, `${name}.tx`);
+    const handle = (tx: Transaction, resumed: boolean) => callHandle(tx, resumed, rpcs, sleep, () => {
+      if (file && !resumed) keep(directory, file, tx.serialized);
+    });
+    if (file) {
+      const saved = readSaved(file);
+      if (saved) {
+        if (saved.from?.toLowerCase() !== from.toLowerCase() || saved.data.slice(0, 10) !== selector) throw new Error(`${file} does not hold this wallet's call`);
+        if (!await neverHappened(saved, rpcs)) return handle(saved, true);
+        rmSync(file);
+      }
+    }
     const [rpc] = rpcs;
     const read = async (method: string, params: readonly unknown[]): Promise<bigint> => BigInt(String(await rpc.request(method, params)));
     const [latest, pending, tip, block] = await Promise.all([
@@ -46,28 +69,66 @@ export function baseCallSigner(withKey: <T>(use: (privateKey: string) => T) => T
       maxPriorityFeePerGas: tip, maxFeePerGas: BigInt(block.baseFeePerGas) * 2n + tip,
     });
     withKey((key) => { tx.signature = new Wallet(key).signingKey.sign(tx.unsignedHash); });
-    const raw = tx.serialized;
-    const hash = tx.hash as string;
-    return {
-      hash,
-      async broadcast() {
-        const sent = await Promise.allSettled(rpcs.map((r) => r.request('eth_sendRawTransaction', [raw])));
-        if (sent.some((r) => r.status === 'fulfilled')) return;
-        // Both refused or went silent. It may still have been taken, so only its absence counts as not sent.
-        await sleep(4_000);
-        const seen = await Promise.allSettled(rpcs.map((r) => r.request('eth_getTransactionByHash', [hash])));
-        if (seen.every((r) => r.status === 'fulfilled' && r.value === null)) throw new Error('Base did not take the transaction; nothing was sent');
-      },
-      async mined() {
-        for (let i = 0; i < RECEIPT_POLLS; i++) {
-          for (const r of rpcs) {
-            const receipt = await r.request('eth_getTransactionReceipt', [hash]).catch(() => null) as { status?: string } | null;
-            if (receipt) return receipt.status === '0x1' ? 'success' : 'reverted';
-          }
-          await sleep(1_000);
+    return handle(tx, false);
+  };
+}
+
+function readSaved(file: string): Transaction | null {
+  let raw: string;
+  try { raw = readFileSync(file, 'utf8'); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+  return Transaction.from(raw);
+}
+
+/** On disk, or not sent. A second process at the same step finds the file and stops. */
+function keep(directory: string, file: string, raw: string): void {
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  let fd: number;
+  try { fd = openSync(file, 'wx', 0o600); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new Error('another call just sent this step; call again for its answer. This call sent nothing.');
+    throw error;
+  }
+  try { writeSync(fd, raw); fsyncSync(fd); } finally { closeSync(fd); }
+}
+
+/** True only when every provider agrees: Base ran it and it reverted, or its nonce is spent and Base never saw it. */
+async function neverHappened(tx: Transaction, rpcs: readonly PointerRpc[]): Promise<boolean> {
+  const verdicts = await Promise.all(rpcs.map(async (r) => {
+    // The nonce is read first: spent, and still no receipt afterwards, means something else spent it.
+    const spent = BigInt(String(await r.request('eth_getTransactionCount', [tx.from, 'latest']))) > BigInt(tx.nonce);
+    const receipt = await r.request('eth_getTransactionReceipt', [tx.hash]) as { status?: string } | null;
+    return receipt ? receipt.status !== '0x1' : spent;
+  })).catch(() => [false]);
+  return verdicts.every(Boolean);
+}
+
+function callHandle(tx: Transaction, resumed: boolean, rpcs: readonly PointerRpc[], sleep: (ms: number) => Promise<void>, beforeSend: () => void) {
+  const hash = tx.hash as string;
+  return {
+    hash,
+    data: tx.data,
+    resumed,
+    async broadcast() {
+      beforeSend();
+      const sent = await Promise.allSettled(rpcs.map((r) => r.request('eth_sendRawTransaction', [tx.serialized])));
+      // A resumed call may be mined already; whether it was is for its receipt to say.
+      if (resumed || sent.some((r) => r.status === 'fulfilled')) return;
+      // Both refused or went silent. It may still have been taken, so only its absence counts as not sent.
+      await sleep(4_000);
+      const seen = await Promise.allSettled(rpcs.map((r) => r.request('eth_getTransactionByHash', [hash])));
+      if (seen.every((r) => r.status === 'fulfilled' && r.value === null)) throw new Error('Base did not take the transaction; call again shortly to send it');
+    },
+    async mined() {
+      for (let i = 0; i < RECEIPT_POLLS; i++) {
+        for (const r of rpcs) {
+          const receipt = await r.request('eth_getTransactionReceipt', [hash]).catch(() => null) as { status?: string } | null;
+          if (receipt) return receipt.status === '0x1' ? 'success' as const : 'reverted' as const;
         }
-        throw new Error(`transaction ${hash} was sent and is not mined yet; run this again shortly`);
-      },
-    };
+        await sleep(1_000);
+      }
+      throw new Error(`transaction ${hash} was sent and is not mined yet; run this again shortly`);
+    },
   };
 }

@@ -176,11 +176,11 @@ describe('after the burn', () => {
     }
   });
 
-  it('a changed amount is not a second burn', async () => {
+  it('a step another run signed meanwhile is asked for once more before any new name', async () => {
     const w = world();
-    w.respond.mockRejectedValue(new ChainNonceError('OPERATION_MISMATCH', 'x'));
-    await expect(w.run()).rejects.toMatchObject({ code: 'BURN_AMOUNT_CHANGED' });
-    expect(w.respond).toHaveBeenCalledTimes(1);
+    w.respond.mockRejectedValueOnce(new ChainNonceError('OPERATION_MISMATCH', 'x'));
+    await w.run();
+    expect(ids(w).map((id) => id.slice(-3))).toEqual(['0-0', '0-0']);
   });
 
   it('a reverted registry request is sent again under a new name', async () => {

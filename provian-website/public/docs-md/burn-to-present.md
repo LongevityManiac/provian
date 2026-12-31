@@ -854,7 +854,7 @@ and burns the reputation floor for an ordinary presentation to `provian.ai`, sha
    answer, so the agent never burns for an answer that cannot be posted.
 4. The agent burns and presents against the challenge. The relay takes the presentation as it issues
    it, so a lost reply does not cost a second burn. An agent that stopped after its burn sends
-   `burn_tx_hash` with step 1 and learns whether that burn was already presented. A token can also be
+   `burn_tx_hash` with step 1 and gets back the request that burn was spent on, answered or not. A token can also be
    handed over at `POST …/validations/:request_hash/presentation`.
 5. When the burn is final, Provian checks the ID's owner again, signs the answer and posts it with
    `validationResponse`.

@@ -55,6 +55,8 @@ import {
   PRESENTATION_AUDIENCE_MAX_LEN,
   COMMONS_PRESENTATIONS_COLLECTION,
   PRESENTATION_ISSUED_COLLECTION,
+  VALIDATION_CHALLENGE_PREFIX,
+  VALIDATION_PRESENTATION_KEPT_MS,
   buildPeFactCosignPayload,
   MAX_PE_FACT_CLAIMS,
   claimsDigest,
@@ -601,6 +603,7 @@ async function consumeAndRecord(
         expires_at: payload.exp,
         expire_at: Timestamp.fromMillis(payload.aud === RAIL_COMMONS_AUDIENCE
           ? nowMs + resolveRailHandshakeConfig().windowMs + PRESENTATION_CLOCK_SKEW_SECONDS * 1000
+          : payload.aud === 'provian.ai' && payload.chal.startsWith(VALIDATION_CHALLENGE_PREFIX) ? nowMs + VALIDATION_PRESENTATION_KEPT_MS
           : (payload.exp + PRESENTATION_CLOCK_SKEW_SECONDS) * 1000),
       } as FirebaseFirestore.DocumentData);
     });

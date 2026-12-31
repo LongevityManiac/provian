@@ -1,5 +1,8 @@
 import { Transaction, Wallet, Interface } from 'ethers';
 import { describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, readdirSync, statSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { baseCallSigner } from './chain-sender';
 import { burnCallData, VALIDATION_REGISTRY } from './core/erc8004-validation';
 
@@ -7,7 +10,7 @@ const KEY = `0x${'1'.repeat(64)}`;
 const KERNEL = '0xd8d7e0760c4d02540d6b5f0f05ba252349a63322';
 const BURN = { to: KERNEL, data: burnCallData(15n * 10n ** 18n) };
 
-function rig(over: Record<string, unknown> = {}) {
+function rig(over: Record<string, unknown> = {}, directory = mkdtempSync(join(tmpdir(), 'erc8004-'))) {
   const sent: string[] = [];
   const answers: Record<string, unknown> = { eth_getTransactionCount: '0x7', eth_maxPriorityFeePerGas: '0x64', eth_getBlockByNumber: { baseFeePerGas: '0x3e8' }, eth_estimateGas: '0xc350', eth_getTransactionReceipt: { status: '0x1' }, eth_getTransactionByHash: null, ...over };
   const rpc = { request: vi.fn(async (method: string, params: readonly unknown[]) => {
@@ -19,7 +22,7 @@ function rig(over: Record<string, unknown> = {}) {
   }) };
   let opened = 0;
   const withKey = <T>(use: (k: string) => T): T => { opened += 1; return use(KEY); };
-  return { sent, rpc, keyUses: () => opened, sign: baseCallSigner(withKey, { rpcs: [rpc], kernel: async () => KERNEL, sleep: async () => undefined }) };
+  return { sent, rpc, directory, keyUses: () => opened, sign: baseCallSigner(withKey, { rpcs: [rpc], kernel: async () => KERNEL, sleep: async () => undefined, directory }) };
 }
 
 describe('the two calls this server signs', () => {
@@ -53,8 +56,58 @@ describe('the two calls this server signs', () => {
   });
 
   it('a send no provider took is an error; one that may have landed is not called unsent', async () => {
-    await expect((await rig({ eth_sendRawTransaction: new Error('down') }).sign(BURN)).broadcast()).rejects.toThrow(/nothing was sent/);
+    await expect((await rig({ eth_sendRawTransaction: new Error('down') }).sign(BURN)).broadcast()).rejects.toThrow(/did not take/);
     await expect((await rig({ eth_sendRawTransaction: new Error('already known'), eth_getTransactionByHash: { hash: '0x' } }).sign(BURN)).broadcast()).resolves.toBeUndefined();
     await expect((await rig({ eth_sendRawTransaction: new Error('down'), eth_getTransactionByHash: new Error('down') }).sign(BURN)).broadcast()).resolves.toBeUndefined();
+  });
+});
+
+describe('a named call is signed once', () => {
+  const NAMED = { ...BURN, name: 'burn-0xabc-0' };
+  const unmined = { eth_getTransactionReceipt: null };
+
+  it('after a restart, whatever nonce and fees Base has now, the same bytes are sent again', async () => {
+    const first = rig(unmined);
+    const held = await first.sign(NAMED);
+    expect(held.resumed).toBe(false);
+    expect(readdirSync(first.directory)).toEqual([]); // nothing is kept until it is about to be sent
+    await held.broadcast();
+    expect(statSync(join(first.directory, 'burn-0xabc-0.tx')).mode & 0o777).toBe(0o600);
+    const later = rig({ ...unmined, eth_getTransactionCount: '0x7', eth_maxPriorityFeePerGas: '0x999' }, first.directory);
+    const again = await later.sign({ ...NAMED, data: burnCallData(16n * 10n ** 18n) });
+    expect(again).toMatchObject({ resumed: true, hash: held.hash, data: BURN.data });
+    await again.broadcast();
+    expect(later.sent).toEqual(first.sent);
+  });
+
+  it('one that Base never took is kept and sent again, not signed again', async () => {
+    const first = rig({ ...unmined, eth_sendRawTransaction: new Error('rate limited') });
+    const held = await first.sign(NAMED);
+    await expect(held.broadcast()).rejects.toThrow(/did not take/);
+    const again = await rig(unmined, first.directory).sign(NAMED);
+    expect(again).toMatchObject({ resumed: true, hash: held.hash });
+  });
+
+  it('is replaced only when it can never take effect: reverted, or its nonce spent by something else', async () => {
+    const start = async () => { const r = rig(unmined); const held = await r.sign(NAMED); await held.broadcast(); return { directory: r.directory, hash: held.hash }; };
+    for (const dead of [{ eth_getTransactionReceipt: { status: '0x0' } }, { ...unmined, eth_getTransactionCount: '0x8' }]) {
+      expect((await rig(dead, (await start()).directory).sign(NAMED)).resumed).toBe(false);
+    }
+    // RED: mined, still waiting, or unreadable all keep the one burn.
+    for (const alive of [{ eth_getTransactionCount: '0x8' }, unmined, { eth_getTransactionReceipt: new Error('down'), eth_getTransactionCount: '0x8' }]) {
+      const s = await start();
+      expect(await rig(alive, s.directory).sign(NAMED)).toMatchObject({ resumed: true, hash: s.hash });
+    }
+  });
+
+  it('RED: two processes at the same step send one; a file from another wallet or step is refused', async () => {
+    const a = rig(unmined); const b = rig(unmined, a.directory);
+    const [one, two] = [await a.sign(NAMED), await b.sign(NAMED)];
+    await one.broadcast();
+    await expect(two.broadcast()).rejects.toThrow(/sent nothing/);
+    expect(b.sent).toEqual([]);
+    await expect(a.sign({ ...BURN, name: '../x' })).rejects.toThrow(/name/);
+    const stranger = baseCallSigner((use) => use(`0x${'2'.repeat(64)}`), { rpcs: [a.rpc], kernel: async () => KERNEL, directory: a.directory });
+    await expect(stranger(NAMED)).rejects.toThrow(/does not hold/);
   });
 });

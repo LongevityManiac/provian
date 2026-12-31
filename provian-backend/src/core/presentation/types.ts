@@ -134,6 +134,11 @@ export const COMMONS_PRESENTATIONS_COLLECTION = 'commons_presentations';
  */
 export const PRESENTATION_ISSUED_COLLECTION = 'presentation_issued_v1';
 
+/** Opens the challenge of a question put to Provian as an ERC-8004 validator (core/erc8004). */
+export const VALIDATION_CHALLENGE_PREFIX = 'erc8004-validation:';
+/** The relay itself consumes that presentation, so it keeps it long enough for an agent to come back. */
+export const VALIDATION_PRESENTATION_KEPT_MS = 30 * 86_400_000;
+
 export type PresentationTier = 'pe_fact' | 'reputation';
 
 /** How the presenter proved possession of their own live key over the binding. */
