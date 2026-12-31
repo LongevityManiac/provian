@@ -52,7 +52,7 @@ describe('the committed static installer', () => {
   it('nothing in either takes a token from the URL or argv: every mode variable is read from the environment', () => {
     const sh = buildStaticInstallSh();
     const ps = buildStaticInstallPs();
-    for (const name of ['PROVIAN_CONNECTION_TOKEN', 'PROVIAN_AGENT_DEVICE_TOKEN', 'PROVIAN_SETUP_TOKEN', 'PROVIAN_RESTORE_WALLET_ID']) {
+    for (const name of ['PROVIAN_CONNECTION_TOKEN', 'PROVIAN_AGENT_DEVICE_TOKEN', 'PROVIAN_SETUP_TOKEN', 'PROVIAN_RESTORE_WALLET_ID', 'PROVIAN_RECORDER_APP', 'PROVIAN_RECORDER_CODE']) {
       expect(sh).toContain(`"\${${name}:-}"`);
       expect(ps).toContain(`$env:${name}`);
     }
@@ -65,8 +65,8 @@ describe('the committed static installer', () => {
     const check = ps.indexOf('& node $releaseVerifier');
     expect(check).toBeGreaterThan(0);
     const runs = [...ps.matchAll(/& node \$bundle/g)].map((m) => m.index ?? -1);
-    // agent, agent-device, restore, and this computer (register-device).
-    expect(runs.length).toBe(4);
+    // agent, agent-device, restore, recorder, and this computer (register-device).
+    expect(runs.length).toBe(5);
     for (const at of runs) expect(at).toBeGreaterThan(check);
   });
 
