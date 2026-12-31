@@ -1,0 +1,149 @@
+/**
+ * Where work receipt drafts are kept on this device. A draft holds the client's name, the notes and
+ * the link key, so each file is encrypted under one key that lives in the secure store. The files
+ * are in the app's document directory on a phone and in IndexedDB in a browser; a local wipe
+ * removes them and the key.
+ */
+import { gcm } from '@noble/ciphers/aes';
+import { utf8ToBytes } from '@noble/hashes/utils';
+import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
+import { createExpoMeterFiles } from '../meter/meterFiles';
+import { indexedDbTextKv, withBrowserLock } from '../../platform/web/webMeterFiles';
+import { fromBase64Url, hiddenCount, randomBytes, toBase64Url, type ReceiptNames, type ReceiptState } from './receiptBuild';
+import type { Receipt } from '../meter/receipt-wire';
+
+const KEY_ITEM = 'provian_receipt_store_key';
+const KEY_OPTIONS = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
+const DIR = 'work_receipts';
+const ID = /^rcp_[0-9a-f]{32}$/;
+
+export interface ReceiptFiles {
+    read(name: string): Promise<string | null>;
+    write(name: string, text: string): Promise<void>;
+    remove(name: string): Promise<void>;
+    list(): Promise<string[]>;
+}
+
+/** What the list of receipts shows, kept apart so listing never opens a whole draft. */
+export interface ReceiptSummary {
+    readonly receipt_id: string;
+    readonly created_at_ms: number;
+    readonly address: string;
+    readonly names: ReceiptNames;
+    readonly scope: Receipt['scope'];
+    readonly link_key: string;
+    readonly line_count: number;
+    readonly hidden_count: number;
+    readonly burned: boolean;
+    readonly burn_free: boolean;
+    readonly published?: ReceiptState['published'];
+}
+
+export function summaryOf(state: ReceiptState): ReceiptSummary {
+    return {
+        receipt_id: state.receipt_id, created_at_ms: state.created_at_ms, address: state.issuer.address, names: state.names, scope: state.scope,
+        link_key: state.link_key, line_count: state.lines.length, hidden_count: hiddenCount(state),
+        burned: state.burn !== undefined, burn_free: state.burn_free === true,
+        ...(state.published !== undefined ? { published: state.published } : {}),
+    };
+}
+
+export class ReceiptStore {
+    private key: Promise<Uint8Array> | null = null;
+
+    constructor(
+        private readonly files: ReceiptFiles,
+        /** Runs alone across the browser's tabs, so two tabs never make two keys. */
+        private readonly alone: <T>(run: () => Promise<T>) => Promise<T> = (run) => run(),
+    ) {}
+
+    private storeKey(): Promise<Uint8Array> {
+        this.key ??= this.alone(async () => {
+            const held = await SecureStore.getItemAsync(KEY_ITEM, KEY_OPTIONS);
+            if (held !== null) return fromBase64Url(held);
+            const made = randomBytes(32);
+            await SecureStore.setItemAsync(KEY_ITEM, toBase64Url(made), KEY_OPTIONS);
+            return made;
+        }).catch((error: unknown) => {
+            this.key = null;
+            throw error;
+        });
+        return this.key;
+    }
+
+    private async put(name: string, value: unknown): Promise<void> {
+        const iv = randomBytes(12);
+        const sealed = gcm(await this.storeKey(), iv, utf8ToBytes(name)).encrypt(utf8ToBytes(JSON.stringify(value)));
+        await this.files.write(name, `${toBase64Url(iv)}.${toBase64Url(sealed)}`);
+    }
+
+    private async get(name: string): Promise<unknown> {
+        const text = await this.files.read(name);
+        if (text === null) return null;
+        const [iv, sealed] = text.split('.');
+        return JSON.parse(new TextDecoder().decode(gcm(await this.storeKey(), fromBase64Url(iv), utf8ToBytes(name)).decrypt(fromBase64Url(sealed)))) as unknown;
+    }
+
+    async load(receiptId: string): Promise<ReceiptState | null> {
+        if (!ID.test(receiptId)) return null;
+        const state = await this.get(`${receiptId}.draft`) as ReceiptState | null;
+        if (state !== null && (state.v !== 1 || state.receipt_id !== receiptId)) throw new Error('receipt_draft_damaged');
+        return state;
+    }
+
+    async save(state: ReceiptState): Promise<void> {
+        await this.put(`${state.receipt_id}.draft`, state);
+        await this.put(`${state.receipt_id}.summary`, summaryOf(state));
+    }
+
+    /** Every readable receipt this wallet made here, newest first. */
+    async list(address: string): Promise<ReceiptSummary[]> {
+        const names = (await this.files.list()).filter((n) => n.endsWith('.summary'));
+        const all = await Promise.all(names.map((n) => this.get(n).catch(() => null) as Promise<ReceiptSummary | null>));
+        return all.filter((s): s is ReceiptSummary => s !== null && s.address === address.toLowerCase())
+            .sort((a, b) => b.created_at_ms - a.created_at_ms);
+    }
+
+    async remove(receiptId: string): Promise<void> {
+        if (!ID.test(receiptId)) return;
+        await this.files.remove(`${receiptId}.summary`);
+        await this.files.remove(`${receiptId}.draft`);
+    }
+
+    /** The local wipe: the key first, so nothing left behind can be opened, then every file. */
+    async clear(): Promise<void> {
+        this.key = null;
+        await SecureStore.deleteItemAsync(KEY_ITEM);
+        for (const name of await this.files.list()) await this.files.remove(name);
+    }
+}
+
+const browserFiles: ReceiptFiles = {
+    read: (name) => indexedDbTextKv.get(`${DIR}/${name}`),
+    write: (name, text) => indexedDbTextKv.set(`${DIR}/${name}`, text),
+    remove: (name) => indexedDbTextKv.delete(`${DIR}/${name}`),
+    list: async () => (await indexedDbTextKv.keysWithPrefix(`${DIR}/`)).map((k) => k.slice(DIR.length + 1)),
+};
+
+function phoneFiles(): ReceiptFiles {
+    const files = createExpoMeterFiles(DIR);
+    return {
+        read: (name) => files.read(name),
+        write: (name, text) => files.writeAtomic(name, text),
+        list: () => files.list(''),
+        async remove(name) {
+            const fs = await import('expo-file-system/legacy');
+            await fs.deleteAsync(`${fs.documentDirectory ?? ''}${DIR}/${name}`, { idempotent: true });
+            await fs.deleteAsync(`${fs.documentDirectory ?? ''}${DIR}/${name}.tmp`, { idempotent: true });
+        },
+    };
+}
+
+let instance: ReceiptStore | null = null;
+export function receiptStore(): ReceiptStore {
+    instance ??= Platform.OS === 'web'
+        ? new ReceiptStore(browserFiles, (run) => withBrowserLock('provian-receipt-store', run))
+        : new ReceiptStore(phoneFiles());
+    return instance;
+}

@@ -1,0 +1,171 @@
+/**
+ * Work receipts in the app: the person's records, wallet and relay behind `receiptBuild` and
+ * `receiptPublish`. App services are loaded when they are used, so nothing here runs in other
+ * modules' tests.
+ */
+import { ethers } from 'ethers';
+import { Platform } from 'react-native';
+import { isBaseChainId, builderCodeGas } from '../protocol/builder-code';
+import { ActionWallet } from '../security/ActionWallet';
+import { withBiometricAction } from '../security/biometricAction';
+import { getPhoneMeter } from '../meter/phoneMeterRuntime';
+import type { CollectedPes, PhonePeExportProgress } from '../meter/phoneExport';
+import { lookupBatchProofs } from '../meter/receivedProofs';
+import { createRelayMeterTransport } from '../meter/meterTransport';
+import { resolveRelayBaseUrl } from '../relay/DevHostDiscovery';
+import { PVT9_TOKEN } from '../chains/evm/config';
+import { currentProtocolDeployment } from '../protocol/runtime';
+import SeedManager from '../wallet/SeedManager';
+import TransactionService from '../wallet/TransactionService';
+import RelayAPIService from '../../services/RelayAPIService';
+import { useWalletStore } from '../../store/walletStore';
+import { translate } from '../../i18n/translate';
+import { accountIn, draftReceipt, projectsIn, ReceiptBuildError, type DraftRequest, type OpenBatches, type ReceiptState } from './receiptBuild';
+import {
+    adoptFreeBurn, publishReceipt, pvtText, readReceipt, receiptRelay, type BurnFunds, type PublishedReceipt, type PublishedReceiptView, type PublishStage,
+} from './receiptPublish';
+import { receiptStore } from './receiptStore';
+
+const BASE = PVT9_TOKEN.chainId;
+/** What a PVT burn uses on Base when the node will not simulate one, as with an empty wallet. */
+const BURN_GAS_FALLBACK = 80_000n;
+
+const relay = () => receiptRelay(resolveRelayBaseUrl());
+
+function walletAddress(): string {
+    const { address } = useWalletStore.getState();
+    if (!address) throw new ReceiptBuildError('ACCOUNT_UNKNOWN');
+    return address;
+}
+
+async function openBatches(hashes: readonly string[]): Promise<OpenBatches | null> {
+    if (hashes.length === 0) return { missing: new Set(), found: new Map() };
+    const call = createRelayMeterTransport(RelayAPIService).getBatchProofs;
+    if (call === undefined) return null;
+    const answer = await lookupBatchProofs((h, roots) => call(h, roots), hashes);
+    return answer.ok ? { missing: answer.missing, found: answer.found } : null;
+}
+
+/** The person's records in one stretch of time. Asks for Face ID only when the records can't be opened without it. */
+export async function readRecords(
+    window: { readonly fromMs: number; readonly toMs: number }, onProgress?: (p: PhonePeExportProgress) => void,
+): Promise<CollectedPes> {
+    const { cachedMessageKeyPair, getMessageKeyPair } = await import('../commons/threadCrypto');
+    const owner = { walletId: await RelayAPIService.getRelayWalletId().catch(() => null), address: walletAddress() };
+    const meter = getPhoneMeter();
+    if (cachedMessageKeyPair() !== null) return meter.collectActs({ owner, window, onProgress });
+    const reason = translate('biometricPrompts.readRecordsForReceipt', 'Read your records for this receipt');
+    return withBiometricAction(reason, async (biometricAction) => {
+        await getMessageKeyPair(reason, biometricAction);
+        return meter.collectActs({ owner, window, onProgress, biometricAction });
+    });
+}
+
+export { projectsIn };
+
+/** Draft a receipt and keep it on this device. Nothing is burned or published. */
+export async function makeDraft(collected: CollectedPes, request: DraftRequest): Promise<ReceiptState> {
+    const address = walletAddress();
+    const actorId = await RelayAPIService.getUserId() ?? accountIn(collected);
+    if (actorId === null) throw new ReceiptBuildError('ACCOUNT_UNKNOWN');
+    const waiting = [...collected.pes, ...collected.received]
+        .flatMap((l) => (l.inclusion !== null && l.inclusion.anchor === undefined && l.inclusion.batch.actor_id === actorId ? [l.inclusion.batch.batch_hash] : []));
+    const draft = draftReceipt({ collected, request, address, actorId, open: await openBatches([...new Set(waiting)]), now: Date.now() });
+    if (draft.lines.length === 0) return draft; // the screen says why, and nothing is kept
+    await receiptStore().save(draft);
+    return adoptFreeBurn(draft, { store: receiptStore(), address });
+}
+
+/** The least one receipt burns, from the relay. Null when it could not be read: a burn never runs at a guess. */
+export async function receiptFloor(): Promise<bigint | null> {
+    const floor = await RelayAPIService.getPresentationFloor();
+    return floor === null ? null : ethers.parseUnits(String(floor.pe_fact), 18);
+}
+
+/** PVT held, ETH held on Base and the ETH one burn may cost. */
+export async function receiptFunds(amountAtomic: bigint): Promise<BurnFunds> {
+    await currentProtocolDeployment();
+    const from = walletAddress();
+    const provider = TransactionService.providerFor(BASE);
+    const pvt = new ethers.Contract(PVT9_TOKEN.address, ['function balanceOf(address) view returns (uint256)', 'function burn(uint256 amount)'], provider);
+    const data = pvt.interface.encodeFunctionData('burn', [amountAtomic]);
+    const [held, eth, fees, estimate] = await Promise.all([
+        pvt.balanceOf(from) as Promise<bigint>, provider.getBalance(from), provider.getFeeData(),
+        provider.estimateGas({ from, to: PVT9_TOKEN.address, data }).catch(() => BURN_GAS_FALLBACK),
+    ]);
+    const gas = estimate + (isBaseChainId(BASE) ? builderCodeGas(data) : 0n);
+    // Base also takes a small fee for posting the transaction to Ethereum, so ask for a quarter more.
+    return { pvt: held, eth, gas: (gas * (fees.maxFeePerGas ?? 100_000_000n) * 5n) / 4n };
+}
+
+/** Open the app's Coinbase purchase on ETH on Base. False when it could not be started. */
+export async function buyEthOnBase(): Promise<boolean> {
+    const { generateCoinbaseOnRampURL } = await import('../onramp/OnRampManager');
+    const url = await generateCoinbaseOnRampURL(walletAddress(), { defaultAsset: 'ETH', presetFiatAmount: 5 });
+    if (url === null) return false;
+    const browser = await import('expo-web-browser');
+    await browser.openBrowserAsync(url, { dismissButtonStyle: 'close', showTitle: true });
+    return true;
+}
+
+async function burnOutcome(txHash: string): Promise<'mined' | 'reverted' | 'pending' | 'unknown'> {
+    const provider = TransactionService.providerFor(BASE);
+    const receipt = await provider.getTransactionReceipt(txHash);
+    if (receipt !== null) return receipt.status === 0 ? 'reverted' : 'mined';
+    return await provider.getTransaction(txHash) === null ? 'unknown' : 'pending';
+}
+
+/** Burn once, sign and publish, or finish what an earlier try began. */
+export function publishDraft(receiptId: string, shownFloorAtomic: bigint, onStage?: (stage: PublishStage) => void): Promise<PublishedReceipt> {
+    return publishReceipt(receiptId, {
+        store: receiptStore(), address: walletAddress(), accountId: () => RelayAPIService.getUserId(),
+        approve: (run) => withBiometricAction(
+            translate('biometricPrompts.publishReceipt', `Burn ${pvtText(shownFloorAtomic)} PVT and sign this receipt`, { amount: pvtText(shownFloorAtomic) }),
+            (action) => run({
+                burn: (amount, operationId, beforeCommit) => TransactionService.burnPVT({ amount, operationId, beforeCommit }, action),
+                sign: async (text) => new ActionWallet(await SeedManager.getEVMPrivateKey(action), action).signMessage(text),
+            }),
+        ),
+        funds: receiptFunds, burnOutcome, floorAtomic: receiptFloor, shownFloorAtomic, openBatches, relay: relay(), onStage,
+    });
+}
+
+/** Read a published receipt and its client answers, and keep the newest status here. */
+export async function refreshReceipt(receiptId: string, linkKey: string): Promise<PublishedReceiptView | null> {
+    const view = await readReceipt(receiptId, linkKey, relay());
+    if (view === null) return null;
+    const state = await receiptStore().load(receiptId).catch(() => null);
+    if (state?.published !== undefined && state.published.digest === view.digest && state.published.status !== view.status) {
+        await receiptStore().save({ ...state, published: { ...state.published, status: view.status } });
+    }
+    return view;
+}
+
+/** Save the evidence file: a download in a browser, the share sheet on a phone. */
+export async function downloadEvidence(receiptId: string): Promise<void> {
+    const response = await fetch(`${resolveRelayBaseUrl().replace(/\/+$/, '')}/v1/receipts/${receiptId}/evidence`, { headers: { accept: 'application/json' } });
+    const text = response.ok ? await response.text() : '';
+    const evidence = (() => {
+        try {
+            return JSON.parse(text) as { receipt?: { receipt_id?: unknown } } | null;
+        } catch {
+            return null;
+        }
+    })();
+    if (evidence?.receipt?.receipt_id !== receiptId) throw new Error('receipt_evidence_unreadable');
+    const name = `${receiptId}.json`;
+    if (Platform.OS === 'web') {
+        const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        return;
+    }
+    const fs = await import('expo-file-system/legacy');
+    const path = `${fs.cacheDirectory ?? ''}${name}`;
+    await fs.writeAsStringAsync(path, text);
+    const sharing = await import('expo-sharing');
+    await sharing.shareAsync(path, { mimeType: 'application/json', UTI: 'public.json' });
+}

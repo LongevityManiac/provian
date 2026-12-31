@@ -216,6 +216,11 @@ export type AppParamList = {
     ContinuityApprovals: undefined; // an agent's device / key-change continuity requests
     GateOutcomes: { outcomeId?: string } | undefined;    // outcomes sites recorded on the person's presentations; outcomeId opens that one
 
+    // Work receipts
+    WorkReceipts: undefined;
+    MakeReceipt: undefined;
+    WorkReceipt: { receiptId: string }; // a draft, or a published receipt with its client answers
+
     // human surface
     AttentionCenter: undefined; // one place for everything needing the human's action
     PresentationRequest: { requestId: string }; // compose predicates / verify a remote presentation

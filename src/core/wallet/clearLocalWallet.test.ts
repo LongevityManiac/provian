@@ -43,6 +43,7 @@ vi.mock('expo-secure-store', () => ({
     },
 }));
 vi.mock('../../services/RelayAPIService', () => ({ default: { clearRelayCredentials: h.step('clearRelayCredentials') } }));
+vi.mock('../receipts/receiptStore', () => ({ receiptStore: () => ({ clear: h.step('clearReceipts') }) }));
 vi.mock('../meter/phoneMeterRuntime', () => ({ disposeMeterForWipe: h.step('disposeMeter') }));
 vi.mock('@react-native-async-storage/async-storage', () => ({ default: {
     getItem: async (k: string) => h.storage.get(k) ?? null,
@@ -77,14 +78,15 @@ describe('clearLocalWallet', () => {
         expect(h.calls[0]).toBe('disposeMeter');
         expect(h.calls[1]).toBe('deleteWallet');
         expect(h.calls.filter((c) => c.startsWith('secure:'))).toHaveLength(6);
+        expect(h.calls).toContain('clearReceipts');
         expect(h.calls.slice(-5)).toEqual(['clearRelayCredentials', 'captureKept', 'asyncStorageClear', 'restoreKept', 'wipeWebStorage']);
     });
 
     it('reports a failed step after running every other step', async () => {
-        for (const name of ['deleteWallet', 'clearBiometricFallback', 'secure', 'clearRelayCredentials', 'wipeWebStorage']) h.failing.add(name);
+        for (const name of ['deleteWallet', 'clearBiometricFallback', 'secure', 'clearReceipts', 'clearRelayCredentials', 'wipeWebStorage']) h.failing.add(name);
         const result = await clearLocalWallet().then(() => null, (err: unknown) => err);
         expect(result).toBeInstanceOf(LocalWipeIncompleteError);
-        expect((result as LocalWipeIncompleteError).failedSteps).toEqual(expect.arrayContaining(['seed', 'biometricFallback', 'relayCredentials', 'browserStorage']));
+        expect((result as LocalWipeIncompleteError).failedSteps).toEqual(expect.arrayContaining(['seed', 'biometricFallback', 'receipts', 'relayCredentials', 'browserStorage']));
         // Nothing after the failures was skipped.
         expect(h.calls.slice(-4)).toEqual(['captureKept', 'asyncStorageClear', 'restoreKept', 'wipeWebStorage']);
     });

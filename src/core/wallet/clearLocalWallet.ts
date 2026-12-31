@@ -26,6 +26,7 @@ import WalletCreationService from './WalletCreationService';
 import { clearBiometricFallback } from '../security/requireBiometric';
 import { forgetHmacKey } from '../security/hmacAsyncStorage';
 import { disposeMeterForWipe } from '../meter/phoneMeterRuntime';
+import { receiptStore } from '../receipts/receiptStore';
 import RelayAPIService from '../../services/RelayAPIService';
 import { useWalletStore } from '../../store/walletStore';
 import { captureKeptWebItems, wipeWebStorage } from '../../platform/wipeWebStorage';
@@ -71,6 +72,8 @@ export async function clearLocalWallet(): Promise<void> {
     for (const key of OTHER_SECURE_STORE_KEYS) {
         await attempt(`secure:${key}`, () => SecureStore.deleteItemAsync(key));
     }
+    // Work receipt drafts: client names, notes and link keys, with the key that opens them.
+    await attempt('receipts', () => receiptStore().clear());
     // The relay credentials (SecureStore and the service's in-memory copy).
     await attempt('relayCredentials', () => RelayAPIService.clearRelayCredentials());
     // The HMAC key's durable copy went with the secure-store keys above; drop the cached copy too.

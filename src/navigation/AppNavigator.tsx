@@ -125,6 +125,7 @@ import {
 
 // Provenance / PVT Dashboard
 import { MyProvenanceDashboardScreen, PVTDetailScreen, OwnProfileScreen, GateOutcomesScreen } from '../screens/Provenance';
+import { MakeReceiptScreen, WorkReceiptScreen, WorkReceiptsScreen } from '../screens/Receipts';
 
 // human surface
 import AttentionCenterScreen from '../screens/Attention/AttentionCenterScreen';
@@ -653,6 +654,9 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                 <Stack.Screen name="ApprovalInbox" component={ApprovalInboxScreen} />
                 <Stack.Screen name="ContinuityApprovals" component={ContinuityApprovalsScreen} />
                 <Stack.Screen name="GateOutcomes" component={GateOutcomesScreen} />
+                <Stack.Screen name="WorkReceipts" component={WorkReceiptsScreen} />
+                <Stack.Screen name="MakeReceipt" component={MakeReceiptScreen} />
+                <Stack.Screen name="WorkReceipt" component={WorkReceiptScreen} />
                 <Stack.Screen name="AttentionCenter" component={AttentionCenterScreen} />
                 <Stack.Screen name="PresentationRequest" component={PresentationRequestScreen} />
 

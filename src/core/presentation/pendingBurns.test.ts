@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 vi.mock('@react-native-async-storage/async-storage', () => ({ default: { getItem: vi.fn(), setItem: vi.fn() } }));
 
 import { obtainRecordedBurn, obtainBroadcastBurn, rememberRecordedBurn, markBurnConsumed, findPendingBurn, BurnStillFinalizingError, isBurnConsumedError, isRevertedBurnError,
-    isRevokedBurnError, isUnusableBurnError, isTransientRecordError, listPendingBurns, PHANTOM_BURN_AFTER_MS, forgetProducedBurn } from './pendingBurns';
+    isRevokedBurnError, isUnusableBurnError, isTransientRecordError, listPendingBurns, listPurposedBurns, obtainPurposedBurn, movePurposedBurn, PHANTOM_BURN_AFTER_MS, forgetProducedBurn } from './pendingBurns';
 
 const ADDR = '0xAbC0000000000000000000000000000000000001';
 const AMT = '15000000000000000000';
@@ -256,5 +256,68 @@ describe('a burn whose presentation was produced is forgotten', () => {
         });
         expect(buildProof).toHaveBeenCalledWith('b_fresh');
         expect(freshNoDevice).toEqual({ body: { id: 'b_fresh', recovered: false } });
+    });
+});
+
+describe('a burn kept for one purpose', () => {
+    const FIVE = '5000000000000000000';
+    const ask = (amountAtomic: string) => ({ address: ADDR, purpose: 'receipt:a', operationBase: 'receipt-burn-a', amountPvt: 'ignored', amountAtomic });
+    const outcome = async () => 'mined' as const;
+
+    it('a burn never sent follows the new amount under a new operation; one already sent keeps its own', async () => {
+        const storage = memStorage();
+        const stopped = vi.fn(async () => { throw new Error('approval declined'); });
+        await expect(obtainPurposedBurn(ask(FIVE), { burn: stopped, outcome, storage })).rejects.toThrow('approval declined');
+        const burn = vi.fn(async (_amount: string, id: string, onSigned: (tx: string) => Promise<void>) => {
+            await onSigned(`0x${id}`);
+            return { txHash: `0x${id}`, amountAtomic: AMT };
+        });
+        expect(await obtainPurposedBurn(ask(AMT), { burn, outcome, storage })).toEqual({ txHash: '0xreceipt-burn-a-1', amountAtomic: AMT, resumed: false });
+        expect(burn.mock.calls[0].slice(0, 2)).toEqual(['15', 'receipt-burn-a-1']);
+        expect(await obtainPurposedBurn(ask(FIVE), { burn, outcome, storage })).toEqual({ txHash: '0xreceipt-burn-a-1', amountAtomic: AMT, resumed: true });
+        expect(burn).toHaveBeenCalledTimes(1);
+    });
+
+    it('RED: an unreadable chain never signs a second burn', async () => {
+        const storage = memStorage();
+        const burn = vi.fn(async () => ({ txHash: '0xone', amountAtomic: FIVE }));
+        await obtainPurposedBurn(ask(FIVE), { burn, outcome, storage });
+        await obtainPurposedBurn(ask(FIVE), { burn, outcome: async () => { throw new Error('rpc down'); }, storage });
+        expect(burn).toHaveBeenCalledTimes(1);
+        // Control: a burn known to have reverted is replaced.
+        await obtainPurposedBurn(ask(FIVE), { burn, outcome: async () => 'reverted', storage });
+        expect(burn).toHaveBeenCalledTimes(2);
+    });
+
+    it('RED: another product asking for the same amount makes its own burn', async () => {
+        const storage = memStorage();
+        await obtainPurposedBurn(ask(FIVE), { burn: async () => ({ txHash: '0xone', amountAtomic: FIVE }), outcome, storage });
+        const burn = vi.fn(async () => ({ txHash: '0xtwo', amountAtomic: FIVE }));
+        expect(await obtainBroadcastBurn({ address: ADDR, amountPvt: '5', amountAtomic: FIVE }, { burn, storage })).toMatchObject({ txHash: '0xtwo', resumed: false });
+        expect((await listPurposedBurns(ADDR, storage)).map((b) => b.txHash)).toEqual(['0xone']);
+    });
+
+    it('its hash is saved before it is sent, so a crash while sending is taken up with the same burn', async () => {
+        const storage = memStorage();
+        const crash = async (_amount: string, _id: string, onSigned: (tx: string) => Promise<void>) => {
+            await onSigned('0xsigned');
+            throw new Error('app closed');
+        };
+        await expect(obtainPurposedBurn(ask(FIVE), { burn: crash, outcome, storage })).rejects.toThrow('app closed');
+        const burn = vi.fn(async () => ({ txHash: '0xsecond', amountAtomic: FIVE }));
+        expect(await obtainPurposedBurn(ask(FIVE), { burn, outcome, storage })).toMatchObject({ txHash: '0xsigned', resumed: true });
+        expect(burn).not.toHaveBeenCalled();
+    });
+
+    it('moves only to a purpose that holds none, and is never offered to another product', async () => {
+        const storage = memStorage();
+        const burn = async () => ({ txHash: '0xone', amountAtomic: FIVE });
+        await obtainPurposedBurn(ask(FIVE), { burn, outcome, storage });
+        await obtainPurposedBurn({ ...ask(FIVE), purpose: 'receipt:b', operationBase: 'receipt-burn-b' }, { burn, outcome, storage });
+        expect(await movePurposedBurn(ADDR, 'receipt:a', 'receipt:b', storage)).toBeNull();
+        expect(await movePurposedBurn(ADDR, 'receipt:a', 'receipt:c', storage)).toMatchObject({ purpose: 'receipt:c', txHash: '0xone' });
+        expect((await listPurposedBurns(ADDR, storage)).map((b) => b.purpose).sort()).toEqual(['receipt:b', 'receipt:c']);
+        expect(await findPendingBurn(ADDR, FIVE, storage)).toBeNull();
+        expect(await listPendingBurns(ADDR, storage)).toEqual([]);
     });
 });

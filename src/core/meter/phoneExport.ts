@@ -231,9 +231,39 @@ export function peExportFileName(owner: string | null, nowMs: number): string {
     return `provian-pe-export-${who}-${utcStamp(nowMs)}.jsonl`;
 }
 
-/** Build the complete export of everything this person holds. Throws only when the store is not open. */
-export async function buildPhonePeExport(deps: PhonePeExportDeps): Promise<PhonePeExportResult> {
-    const now = deps.now ?? Date.now;
+/** One stretch of time, both ends included. */
+export interface PhonePeWindow {
+    readonly fromMs: number;
+    readonly toMs: number;
+}
+
+/** An act is archived by the day its batch was sent, which can be some days after it happened. */
+export const ARCHIVE_LAG_MS = 7 * 86_400_000;
+
+/** Everything read for an export, each PE with its checked proof, before it is written as a file. */
+export interface CollectedPes {
+    readonly walletId: string | null;
+    readonly devices: readonly string[];
+    readonly archiveState: 'on' | 'off' | 'unknown';
+    readonly archiveDays: readonly ExportArchiveDay[];
+    readonly pes: readonly ExportPeLine[];
+    readonly batches: readonly ExportBatchLine[];
+    readonly received: readonly ExportReceivedLine[];
+    readonly legacy: readonly ExportLegacyLine[];
+    readonly incomplete: readonly { readonly what: string; readonly reason: string }[];
+}
+
+/**
+ * Read every PE this person holds. With `window`, only the acts inside it: Archive days that can't
+ * hold one are not pulled, a linked agent's Archive is left alone, and `batches` stays empty.
+ */
+export async function collectPhonePes(deps: PhonePeExportDeps, window: PhonePeWindow | null = null): Promise<CollectedPes> {
+    const inWindow = (ms: number): boolean => window === null || (ms >= window.fromMs && ms <= window.toMs);
+    const dayInWindow = (day: string): boolean => {
+        if (window === null) return true;
+        const start = Date.parse(`${day}T00:00:00Z`);
+        return start + 86_400_000 > window.fromMs && start <= window.toMs + ARCHIVE_LAG_MS;
+    };
     const progress = (p: PhonePeExportProgress): void => {
         try { deps.onProgress?.(p); } catch { /* progress never breaks the export */ }
     };
@@ -253,7 +283,8 @@ export async function buildPhonePeExport(deps: PhonePeExportDeps): Promise<Phone
     }
     const targets = new Map<string, { wallet: string; day: string; kind: 'own' | 'linked' }>();
     const addTarget = (wallet: string, day: string, kind: 'own' | 'linked'): void => {
-        if (wallet.length === 0 || !DAY_RE.test(day)) return;
+        if (wallet.length === 0 || !DAY_RE.test(day) || !dayInWindow(day)) return;
+        if (window !== null && kind === 'linked' && wallet !== walletId) return;
         const key = `${wallet}/${day}`;
         if (!targets.has(key)) targets.set(key, { wallet, day, kind });
     };
@@ -261,7 +292,7 @@ export async function buildPhonePeExport(deps: PhonePeExportDeps): Promise<Phone
         const own = await deps.archive.listDayKeys('own', walletId).catch(() => null);
         if (own === null) incomplete.push({ what: 'archive: the list of your days', reason: 'archive_days_unreadable' });
         else for (const d of own) addTarget(d.wallet, d.day, 'own');
-        const linked = await deps.archive.listDayKeys('linked', walletId).catch(() => null);
+        const linked = window !== null ? [] : await deps.archive.listDayKeys('linked', walletId).catch(() => null);
         if (linked === null) incomplete.push({ what: 'archive: the list of your linked agents\' days', reason: 'linked_days_unreadable' });
         else for (const d of linked) addTarget(d.wallet, d.day, 'linked');
     }
@@ -375,6 +406,7 @@ export async function buildPhonePeExport(deps: PhonePeExportDeps): Promise<Phone
         for (const p of rows.pointers.values()) {
             const key = `${p.archived.wallet}/${p.archived.day}`;
             if (!pulled.has(key)) {
+                if (window !== null && !targets.has(key)) continue; // outside the window
                 incomplete.push({ what: `pe ${device}#${p.index}`, reason: dayReasons.get(key) ?? 'archive_day_not_pulled' });
                 continue;
             }
@@ -435,7 +467,7 @@ export async function buildPhonePeExport(deps: PhonePeExportDeps): Promise<Phone
             const held = rows.held.get(i);
             const fill = filled.get(i);
             const pe = held?.pe ?? fill?.pe;
-            if (pe === undefined) continue; // a pointer that could not be filled: named in `incomplete`
+            if (pe === undefined || !inWindow(pe.timestamp)) continue; // a pointer that could not be filled is named in `incomplete`
             let { status, inclusion } = inclusionAt(i);
             if (fill !== undefined && status !== 'anchored') {
                 // The day's own proof, as archived (the batch record here may be gone or partial).
@@ -459,7 +491,7 @@ export async function buildPhonePeExport(deps: PhonePeExportDeps): Promise<Phone
         }
 
         // ─── 3. batch lines ────────────────────────────────────────────────────
-        for (const b of batches) {
+        for (const b of window === null ? batches : []) {
             const leaf = batchLeafOfBatch(device, b);
             const view = leaf === null ? null : batchView(b);
             const receipt = await chain.readReceipt(b.seq);
@@ -482,7 +514,7 @@ export async function buildPhonePeExport(deps: PhonePeExportDeps): Promise<Phone
         for (const payload of payloads) {
             for (const entry of payload.entries) {
                 const pos = `${payload.device_id}#${entry.index}`;
-                if (emitted.has(pos) || positions.has(pos)) continue;
+                if (emitted.has(pos) || positions.has(pos) || !inWindow(entry.pe.timestamp)) continue;
                 const pe = withOwnHash(entry.pe, entry.pe.pe_hash);
                 if (pe === null || pe.device_id !== payload.device_id) {
                     incomplete.push({ what: `pe ${pos} in archive day ${t.day}`, reason: 'archived_pe_hash_mismatch' });
@@ -546,7 +578,7 @@ export async function buildPhonePeExport(deps: PhonePeExportDeps): Promise<Phone
                 continue;
             }
             const record = isRecord(row.pe) ? row.pe : null;
-            if (record === null) continue;
+            if (record === null || !inWindow(typeof record.timestamp === 'number' ? record.timestamp : 0)) continue;
             legacyLines.push({
                 type: 'legacy', source: 'handed_back', id: row.pe_id,
                 hash: typeof record.hash === 'string' ? record.hash : null, record, status: 'pre_meter',
@@ -556,6 +588,7 @@ export async function buildPhonePeExport(deps: PhonePeExportDeps): Promise<Phone
         if (isArchivedReceived(row)) {
             const key = `${row.archived.wallet}/${row.archived.day}`;
             if (!pulled.has(key)) {
+                if (window !== null && !targets.has(key)) continue; // outside the window
                 incomplete.push({ what: `received ${row.pe_id}`, reason: dayReasons.get(key) ?? 'archive_day_not_pulled' });
                 continue;
             }
@@ -565,6 +598,7 @@ export async function buildPhonePeExport(deps: PhonePeExportDeps): Promise<Phone
                 incomplete.push({ what: `received ${row.pe_id}`, reason: 'archive_entry_does_not_match_row' });
                 continue;
             }
+            if (!inWindow(pe.timestamp)) continue;
             const batchHash = row.batch_hash !== '' ? row.batch_hash : entry.inclusion.batch.batch_hash;
             const proof = proofFor(pe, batchHash, row.inclusion, entry.inclusion);
             if (proof.reason !== null) incomplete.push({ what: `proof of received ${row.pe_id}`, reason: proof.reason });
@@ -581,6 +615,7 @@ export async function buildPhonePeExport(deps: PhonePeExportDeps): Promise<Phone
             incomplete.push({ what: `received ${held.pe_id}`, reason: 'received_pe_hash_mismatch' });
             continue;
         }
+        if (!inWindow(pe.timestamp)) continue;
         let status: ExportPeStatus;
         let inclusion: ActInclusionProof | null;
         if (held.inclusion !== undefined) {
@@ -618,6 +653,7 @@ export async function buildPhonePeExport(deps: PhonePeExportDeps): Promise<Phone
                 incomplete.push({ what: `received ${entry.pe.pe_id} in archive day ${t.wallet} ${t.day}`, reason: 'archived_pe_hash_mismatch' });
                 continue;
             }
+            if (!inWindow(pe.timestamp)) continue;
             const batchHash = entry.inclusion.batch.batch_hash;
             const proof = proofFor(pe, batchHash, entry.inclusion, undefined);
             if (proof.reason !== null) incomplete.push({ what: `proof of received ${pe.pe_id}`, reason: proof.reason });
@@ -635,12 +671,24 @@ export async function buildPhonePeExport(deps: PhonePeExportDeps): Promise<Phone
         if (metered.has(id)) continue;
         const r = asRecord(record);
         const ts = typeof record.timestamp === 'number' ? record.timestamp : 0;
+        if (!inWindow(ts)) continue;
         const status: ExportLegacyLine['status'] = preMeter || (deps.cutoverMs !== null && ts < deps.cutoverMs) ? 'pre_meter' : 'not_yet_metered';
         legacyLines.push({ type: 'legacy', source: 'device_history', id, hash: recordHashOf(r), record: r, status });
     }
 
+    return {
+        walletId, devices, archiveState, archiveDays,
+        pes: peLines, batches: batchLines, received: receivedLines, legacy: legacyLines, incomplete,
+    };
+}
+
+/** Build the complete export of everything this person holds. Throws only when the store is not open. */
+export async function buildPhonePeExport(deps: PhonePeExportDeps): Promise<PhonePeExportResult> {
+    const now = deps.now ?? Date.now;
+    const { walletId, devices, archiveState, archiveDays, pes, batches, received, legacy, incomplete } = await collectPhonePes(deps);
+
     // ─── header, file, and the offline check of the finished file ──────────────
-    progress({ stage: 'verify' });
+    try { deps.onProgress?.({ stage: 'verify' }); } catch { /* progress never breaks the export */ }
     const exportedAt = now();
     const header: ExportHeader = {
         type: 'header',
@@ -662,7 +710,7 @@ export async function buildPhonePeExport(deps: PhonePeExportDeps): Promise<Phone
             uniqueIncomplete.push(x);
         }
     }
-    const body: ExportBodyLine[] = [...peLines, ...batchLines, ...receivedLines, ...legacyLines];
+    const body: ExportBodyLine[] = [...pes, ...batches, ...received, ...legacy];
     const text = serializeExport(header, body, uniqueIncomplete);
     const parsed = parseExport(text);
     if (!parsed.ok) throw new Error(`pe_export_unparseable:${parsed.error}`);
