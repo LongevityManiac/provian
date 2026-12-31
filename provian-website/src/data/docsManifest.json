@@ -106,7 +106,7 @@
       "group": "build",
       "description": "How a person records their work with AI tools and sends the figures to an app with only an email account, what never leaves their computer, and the contract any app can implement.",
       "sourcePath": "docs/RECORDER.md",
-      "sizeKB": 16
+      "sizeKB": 17
     },
     {
       "slug": "contributing",
