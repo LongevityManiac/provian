@@ -23,6 +23,8 @@ export interface SessionReader { stop(): Promise<void> }
 export async function startSessionReader(opts: {
   activity: SessionActivity;
   otherLanes: boolean;
+  /** Tests only. */
+  tickMs?: number;
   log: (level: string, msg: string, extra?: Record<string, unknown>) => void;
 }): Promise<SessionReader> {
   let plugin: ProviderSessionPlugin | null = null;
@@ -34,9 +36,18 @@ export async function startSessionReader(opts: {
     plugin = new ProviderSessionPlugin({ recordOnly: true, otherLanes: opts.otherLanes, activity: opts.activity, statePath: path.join(dir, opts.otherLanes ? OTHER_LANES : ALL), log: opts.log });
     await plugin.start();
   };
-  await look();
-  const timer = setInterval(() => { void look(); }, TICK_MS);
-  return { stop: async () => { clearInterval(timer); await plugin?.stop(); } };
+  // A fault here (a folder that can't be written, a full disk) is logged once and tried again. It never reaches the observer.
+  let lastFault = '';
+  const guarded = async (step: () => Promise<void>): Promise<void> => {
+    try { await step(); lastFault = ''; } catch (err) {
+      const fault = (err as Error).message;
+      if (fault !== lastFault) opts.log('warn', "recorder: AI tools' sessions are not read", { error: fault });
+      lastFault = fault;
+    }
+  };
+  await guarded(look);
+  const timer = setInterval(() => { void guarded(look); }, opts.tickMs ?? TICK_MS);
+  return { stop: async () => { clearInterval(timer); await guarded(async () => { await plugin?.stop(); }); } };
 }
 
 /** A program witnessed on this computer whose sessions the recorder can't count, because no session file it can read was found. */

@@ -49,9 +49,11 @@ export function createRecorder(opts: {
   const waiting = new Map<string, { until: number; wait: number }>();
   let timer: NodeJS.Timeout | null = null, running = false;
   const sendDue = async (): Promise<void> => {
-    if (running || !enabled()) return;
+    if (running) return;
     running = true;
     try {
+      // Inside the try: noting that proof is on writes a file, and a folder that can't be written must not stop the observer.
+      if (!enabled()) return;
       for (const app of connections.apps()) {
         const w = waiting.get(app);
         if (w && now() < w.until) continue;
