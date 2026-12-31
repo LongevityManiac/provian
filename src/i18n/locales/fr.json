@@ -4805,6 +4805,7 @@
     "approveTransactionVia": "Approuver la transaction via {{dapp}}",
     "enableBiometrics": "S'authentifier pour activer la biométrie",
     "publishReceipt": "Détruire {{amount}} PVT et signer ce reçu",
+    "signReceipt": "Signer ce reçu",
     "readRecordsForReceipt": "Lire vos enregistrements pour ce reçu"
   },
   "biometricErrors": {

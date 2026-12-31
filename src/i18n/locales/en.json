@@ -4805,6 +4805,7 @@
     "approveTransactionVia": "Approve transaction via {{dapp}}",
     "enableBiometrics": "Authenticate to enable biometrics",
     "publishReceipt": "Burn {{amount}} PVT and sign this receipt",
+    "signReceipt": "Sign this receipt",
     "readRecordsForReceipt": "Read your records for this receipt"
   },
   "biometricErrors": {

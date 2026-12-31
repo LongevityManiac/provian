@@ -4805,6 +4805,7 @@
     "approveTransactionVia": "Aprubahan ang transaksyon sa pamamagitan ng {{dapp}}",
     "enableBiometrics": "Mag-authenticate para i-enable ang biometrics",
     "publishReceipt": "Mag-burn ng {{amount}} PVT at pirmahan ang resibong ito",
+    "signReceipt": "Pirmahan ang resibong ito",
     "readRecordsForReceipt": "Basahin ang mga rekord mo para sa resibong ito"
   },
   "biometricErrors": {

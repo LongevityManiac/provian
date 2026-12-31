@@ -119,8 +119,9 @@ async function burnOutcome(txHash: string): Promise<'mined' | 'reverted' | 'pend
 export function publishDraft(receiptId: string, shownFloorAtomic: bigint, onStage?: (stage: PublishStage) => void): Promise<PublishedReceipt> {
     return publishReceipt(receiptId, {
         store: receiptStore(), address: walletAddress(), accountId: () => RelayAPIService.getUserId(),
-        approve: (run) => withBiometricAction(
-            translate('biometricPrompts.publishReceipt', `Burn ${pvtText(shownFloorAtomic)} PVT and sign this receipt`, { amount: pvtText(shownFloorAtomic) }),
+        approve: (run, burning) => withBiometricAction(
+            burning === null ? translate('biometricPrompts.signReceipt', 'Sign this receipt')
+                : translate('biometricPrompts.publishReceipt', `Burn ${pvtText(burning)} PVT and sign this receipt`, { amount: pvtText(burning) }),
             (action) => run({
                 burn: (amount, operationId, beforeCommit) => TransactionService.burnPVT({ amount, operationId, beforeCommit }, action),
                 sign: async (text) => new ActionWallet(await SeedManager.getEVMPrivateKey(action), action).signMessage(text),

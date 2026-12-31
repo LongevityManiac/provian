@@ -64,8 +64,8 @@ export interface PublishDeps {
     readonly address: string;
     /** The signed-in account, or null when the relay has not registered this wallet. */
     readonly accountId: () => Promise<string | null>;
-    /** One Face ID, fingerprint or passkey approval around everything inside. */
-    readonly approve: <T>(run: (wallet: ApprovedWallet) => Promise<T>) => Promise<T>;
+    /** One Face ID, fingerprint or passkey approval around everything inside. `burning` is what it burns, null when it only signs. */
+    readonly approve: <T>(run: (wallet: ApprovedWallet) => Promise<T>, burning: bigint | null) => Promise<T>;
     readonly funds: (amountAtomic: bigint) => Promise<BurnFunds>;
     readonly burnOutcome: (txHash: string) => Promise<'mined' | 'reverted' | 'pending' | 'unknown'>;
     /** `GET /v1/present/floor`, tier `pe_fact`, or null when it could not be read. */
@@ -355,6 +355,9 @@ async function publishNow(receiptId: string, deps: PublishDeps): Promise<Publish
             const problem = fundsProblem(funds, amount);
             if (problem !== null) throw stop(problem);
         }
+        // A burn that is on Base or on its way there is not made again, so the approval must not say it is.
+        const outcome = kept === undefined ? null : await deps.burnOutcome(kept.txHash).catch(() => 'pending' as const);
+        const burning = (kept === undefined ? state.burn === undefined : outcome === 'reverted' || outcome === 'unknown') ? amount : null;
         await deps.approve(async (wallet) => {
             let burn = state.burn;
             if (burn === undefined || kept !== undefined) {
@@ -362,7 +365,13 @@ async function publishNow(receiptId: string, deps: PublishDeps): Promise<Publish
                 try {
                     const sent = await obtainPurposedBurn(
                         { address: deps.address, purpose, operationBase: `receipt-burn-${receiptId}`, amountPvt: wholePvt(amount), amountAtomic: amount.toString() },
-                        { burn: (pvt, operationId, onSigned) => wallet.burn(pvt, operationId, onSigned), outcome: deps.burnOutcome, storage: deps.burnStorage, now: deps.now },
+                        {
+                            burn: (pvt, operationId, onSigned) => {
+                                if (burning === null) throw new Error('burn_not_approved');
+                                return wallet.burn(pvt, operationId, onSigned);
+                            },
+                            outcome: deps.burnOutcome, storage: deps.burnStorage, now: deps.now,
+                        },
                     );
                     burn = { tx_hash: sent.txHash.toLowerCase(), amount_atomic: sent.amountAtomic };
                 } catch (error) {
@@ -373,7 +382,7 @@ async function publishNow(receiptId: string, deps: PublishDeps): Promise<Publish
             }
             const signature = await wallet.sign(receiptSigningText(receipt, burn.tx_hash));
             await keep({ ...state, signed: { receipt, burn_tx: burn.tx_hash, signature } });
-        });
+        }, burning);
     }
 
     const { signed, burn } = state;

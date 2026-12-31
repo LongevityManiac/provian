@@ -4805,6 +4805,7 @@
     "approveTransactionVia": "Setujui transaksi melalui {{dapp}}",
     "enableBiometrics": "Autentikasi untuk mengaktifkan biometrik",
     "publishReceipt": "Bakar {{amount}} PVT dan tanda tangani tanda terima ini",
+    "signReceipt": "Tanda tangani tanda terima ini",
     "readRecordsForReceipt": "Baca catatan Anda untuk tanda terima ini"
   },
   "biometricErrors": {

@@ -58,11 +58,17 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
         return NAMES.every((k) => (typed.current[k] ?? '') === (kept[k] ?? '')) ? saving.current : apply(setNames(current.current, typed.current));
     }, [apply]);
 
-    const readWallet = useCallback(async () => {
+    const readWallet = useCallback(async (): Promise<BurnFunds | null> => {
         const amount = await receiptFloor().catch(() => null);
         setFloor(amount);
-        setFunds(amount === null ? null : await receiptFunds(amount).catch(() => null));
+        const held = amount === null ? null : await receiptFunds(amount).catch(() => null);
+        setFunds(held);
+        return held;
     }, []);
+    const checkAgain = (): void => {
+        setProblem(null);
+        void readWallet();
+    };
     // Every return to this screen, from Receive or from buying ETH, looks at the wallet again.
     useFocusEffect(useCallback(() => {
         void readWallet();
@@ -80,7 +86,9 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
     };
 
     const publish = async (): Promise<void> => {
-        if (publishing.current || typeof floor !== 'bigint') return;
+        // A burn already made keeps its own amount, so finishing needs no floor.
+        const shown = current.current.burn !== undefined ? BigInt(current.current.burn.amount_atomic) : floor;
+        if (publishing.current || typeof shown !== 'bigint') return;
         publishing.current = true;
         setProblem(null);
         setStage('checking');
@@ -93,7 +101,7 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
                 setProblem(t('workReceipts.noteAdded'));
                 return;
             }
-            const done = await publishDraft(state.receipt_id, floor, setStage);
+            const done = await publishDraft(state.receipt_id, shown, setStage);
             onPublished(done.state);
         } catch (error) {
             // Whatever happened, the saved draft knows about the burn; show that one.
@@ -102,10 +110,14 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
                 current.current = kept;
                 setState(kept);
             }
-            if (error instanceof ReceiptPublishError) setProblem(t(`workReceipts.error.${error.code}`));
+            const funded = await readWallet();
+            if (error instanceof ReceiptPublishError) {
+                // The card for a short wallet says it, with the balance.
+                const onCard = funded !== null && (error.code === 'NEEDS_ETH' || error.code === 'NOT_ENOUGH_PVT');
+                if (!onCard) setProblem(t(`workReceipts.error.${error.code}`));
+            }
             else if (error instanceof ReceiptBuildError) setProblem(t(`workReceipts.problem.${error.code}`));
             else if (!(error instanceof BiometricAuthError)) setProblem(errorDisplayCopy(error instanceof Error ? error.message : t('common.error')));
-            void readWallet();
         } finally {
             publishing.current = false;
             setStage(null);
@@ -211,7 +223,7 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
                 </ActionTouchable>
                 <SecondaryAction label={t('workReceipts.showAddress')} stockIcon="qr-code-outline" onPress={() => navigation.navigate('Receive')} />
                 <SecondaryAction label={t('workReceipts.buyEth')} stockIcon="card-outline" onPress={() => void buy()} />
-                <SecondaryAction label={t('workReceipts.checkAgain')} stockIcon="refresh" onPress={() => void readWallet()} />
+                <SecondaryAction label={t('workReceipts.checkAgain')} stockIcon="refresh" onPress={checkAgain} />
             </View>}
             {problem !== null && <Text accessibilityRole="alert" style={styles.problem} testID="receipt-problem">{problem}</Text>}
             {busy ? (
@@ -221,7 +233,7 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
                 </View>
             ) : (burned || typeof floor === 'bigint') && short === null && (
                 <PrimaryAction label={burned ? t('workReceipts.finishButton') : t('workReceipts.burnButton', { amount })} onPress={() => void publish()}
-                    disabled={typeof floor !== 'bigint'} testID="publish-receipt" />
+                    testID="publish-receipt" />
             )}
             {!busy && <SecondaryAction label={t('workReceipts.deleteDraft')} onPress={remove} />}
         </ReceiptFrame>

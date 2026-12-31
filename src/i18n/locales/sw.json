@@ -4805,6 +4805,7 @@
     "approveTransactionVia": "Idhinisha muamala kupitia {{dapp}}",
     "enableBiometrics": "Thibitisha utambulisho ili kuwasha biometriki",
     "publishReceipt": "Choma PVT {{amount}} na utie saini risiti hii",
+    "signReceipt": "Saini risiti hii",
     "readRecordsForReceipt": "Soma rekodi zako kwa risiti hii"
   },
   "biometricErrors": {

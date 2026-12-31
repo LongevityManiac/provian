@@ -4806,6 +4806,7 @@
     "approveTransactionVia": "通过 {{dapp}} 批准交易",
     "enableBiometrics": "验证身份以启用生物识别",
     "publishReceipt": "销毁 {{amount}} PVT 并签署这份凭据",
+    "signReceipt": "签署这份凭据",
     "readRecordsForReceipt": "为这份凭据读取你的记录"
   },
   "biometricErrors": {

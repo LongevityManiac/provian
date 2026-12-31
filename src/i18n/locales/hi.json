@@ -4805,6 +4805,7 @@
     "approveTransactionVia": "{{dapp}} के ज़रिए लेनदेन को मंज़ूरी दें",
     "enableBiometrics": "बायोमेट्रिक्स सक्षम करने के लिए प्रमाणित करें",
     "publishReceipt": "{{amount}} PVT बर्न करें और इस रसीद पर हस्ताक्षर करें",
+    "signReceipt": "इस रसीद पर हस्ताक्षर करें",
     "readRecordsForReceipt": "इस रसीद के लिए अपने रिकॉर्ड पढ़ें"
   },
   "biometricErrors": {

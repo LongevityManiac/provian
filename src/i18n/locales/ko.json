@@ -4806,6 +4806,7 @@
     "approveTransactionVia": "{{dapp}}을(를) 통한 거래 승인",
     "enableBiometrics": "생체 인식을 사용하려면 인증하세요",
     "publishReceipt": "{{amount}} PVT를 소각하고 이 영수증에 서명",
+    "signReceipt": "이 영수증에 서명",
     "readRecordsForReceipt": "이 영수증을 위해 기록 읽기"
   },
   "biometricErrors": {

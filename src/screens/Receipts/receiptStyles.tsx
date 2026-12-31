@@ -26,7 +26,7 @@ export const receiptStyles = StyleSheet.create({
         borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: COLORS.border,
     },
     headerTitle: { flex: 1, minWidth: 0, textAlign: 'center', color: COLORS.text, fontSize: 18, fontWeight: '700', marginHorizontal: SPACING.s },
-    body: { padding: SPACING.l, paddingBottom: SPACING.xxxl, gap: SPACING.m },
+    body: { width: '100%', maxWidth: 720, alignSelf: 'center', padding: SPACING.l, paddingBottom: SPACING.xxxl, gap: SPACING.m },
     text: { color: COLORS.textSecondary, fontSize: 15, lineHeight: 22 },
     small: { color: COLORS.textMuted, fontSize: 13, lineHeight: 19 },
     problem: { color: COLORS.errorLight, fontSize: 14, lineHeight: 20 },

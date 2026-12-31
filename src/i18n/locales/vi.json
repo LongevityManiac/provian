@@ -4805,6 +4805,7 @@
     "approveTransactionVia": "Phê duyệt giao dịch qua {{dapp}}",
     "enableBiometrics": "Xác thực để bật sinh trắc học",
     "publishReceipt": "Đốt {{amount}} PVT và ký biên nhận này",
+    "signReceipt": "Ký biên nhận này",
     "readRecordsForReceipt": "Đọc hồ sơ của bạn cho biên nhận này"
   },
   "biometricErrors": {

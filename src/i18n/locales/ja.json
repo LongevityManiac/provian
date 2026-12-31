@@ -4806,6 +4806,7 @@
     "approveTransactionVia": "{{dapp}} 経由のトランザクションを承認",
     "enableBiometrics": "生体認証を有効にするには認証してください",
     "publishReceipt": "{{amount}} PVT をバーンしてこのレシートに署名",
+    "signReceipt": "このレシートに署名",
     "readRecordsForReceipt": "このレシートのために記録を読み込む"
   },
   "biometricErrors": {

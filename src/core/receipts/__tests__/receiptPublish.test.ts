@@ -62,13 +62,16 @@ class Chain {
     readonly byOperation = new Map<string, { hash: string; amount: string }>();
     readonly mined = new Map<string, 'mined' | 'reverted' | 'pending'>();
     prompts = 0;
+    /** What each approval said it burns. */
+    readonly said: (bigint | null)[] = [];
     /** Runs at each point the app could die. */
     onSend: (hash: string) => void = () => undefined;
     lands: 'mined' | 'reverted' | 'pending' = 'mined';
     conflictOnce = false;
 
-    approve: PublishDeps['approve'] = async (run) => {
+    approve: PublishDeps['approve'] = async (run, burning) => {
         this.prompts += 1;
+        this.said.push(burning);
         return run({
             burn: async (pvt, operationId, onSigned) => {
                 const amount = (BigInt(Math.round(Number(pvt) * 1e6)) * 10n ** 12n).toString();
@@ -260,7 +263,7 @@ describe('one receipt, one burn', () => {
         // Control: without the saved hash and operation, the same steps burn twice.
         const u = await world();
         const again = await u.make();
-        const send = (n: number) => u.chain.approve((x) => x.burn('5', `fresh-${n}`, async () => undefined));
+        const send = (n: number) => u.chain.approve((x) => x.burn('5', `fresh-${n}`, async () => undefined), FIVE);
         await send(1);
         await send(2);
         expect(u.chain.burns).toBe(2);
@@ -293,6 +296,8 @@ describe('one receipt, one burn', () => {
         await w.store.save(setNames(held, { title: 'New title' }));
         expect(await code(w.publish(second.receipt_id))).toBe('published');
         expect([w.chain.prompts, w.chain.burns]).toEqual([3, 2]);
+        // The approval names a burn only when it makes one.
+        expect(w.chain.said).toEqual([FIVE, FIVE, null]);
     });
 
     it('two taps at once are one try', async () => {
@@ -308,6 +313,7 @@ describe('one receipt, one burn', () => {
         w.chain.lands = 'mined';
         expect(await code(w.publish(receipt_id))).toBe('published');
         expect([w.chain.burns, w.chain.byOperation.size]).toEqual([1, 2]);
+        expect(w.chain.said).toEqual([FIVE, FIVE]);
     });
 
     it('a burn that is not mined yet waits and is never replaced', async () => {
@@ -368,6 +374,7 @@ describe('a burn belongs to its receipt', () => {
         expect(changed?.left_out).toContainEqual({ reason: 'relay_did_not_confirm', count: 1 });
         expect(await code(w.publish(receipt_id))).toBe('published');
         expect([w.chain.prompts, w.chain.burns]).toEqual([2, 1]);
+        expect(w.chain.said).toEqual([FIVE, null]);
     });
 
     it('RED: a burn that already published another receipt is dropped, never sent as this one\'s', async () => {
