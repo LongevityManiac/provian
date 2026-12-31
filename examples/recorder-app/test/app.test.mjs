@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { connect as connectTo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, beforeEach, test } from 'node:test'
@@ -184,4 +185,20 @@ test('the Resend mailer sends one message and fails loudly', async () => {
   await send({ to: 'ana@example.com', subject: 's', text: 't' })
   assert.deepEqual(calls[0], ['https://api.resend.com/emails', { from: 'Work <work@example.com>', to: ['ana@example.com'], subject: 's', text: 't' }])
   await assert.rejects(send({ to: 'ana@example.com', subject: 's', text: 't' }), /422/)
+})
+
+test('a request that is no address, or whose answer fails, does not end the app', async () => {
+  const raw = (text) => new Promise((resolve) => {
+    let got = ''
+    const s = connectTo(server.address().port, '127.0.0.1', () => s.write(text))
+    s.setTimeout(2_000, () => s.destroy())
+    s.on('data', (d) => { got += d }).on('close', () => resolve(got)).on('error', () => resolve(got))
+  })
+  for (const target of ['//', 'http://', '//:80/x']) assert.match(await raw(`GET ${target} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`), /^HTTP\/1\.1 400 /, target)
+  // An answer that can't be written: the connection ends and nothing is left unhandled.
+  const handle = createApp({ origin: ORIGIN, store, mailer: async () => {} })
+  let destroyed = false
+  await handle({ method: 'GET', url: '/', headers: {} , socket: {} }, { writeHead() { throw new Error('gone') }, destroy() { destroyed = true } })
+  assert.equal(destroyed, true)
+  assert.equal((await fetch(base)).status, 200)
 })
