@@ -74,7 +74,7 @@
       "group": "build",
       "description": "How receipts, wallets, agents, settlement and Recourse work. What a service can require before it acts.",
       "sourcePath": "docs/PROVIAN_MANUAL.md",
-      "sizeKB": 323
+      "sizeKB": 324
     },
     {
       "slug": "pe-protocol-spec",
@@ -99,6 +99,14 @@
       "description": "The receipt format, its evidence file, the checks anyone can run without an account and the API for publishing a receipt and answering one.",
       "sourcePath": "docs/WORK_RECEIPTS.md",
       "sizeKB": 17
+    },
+    {
+      "slug": "recorder",
+      "title": "The Recorder",
+      "group": "build",
+      "description": "How a person records their work with AI tools and sends the figures to an app with only an email account, what never leaves their computer, and the contract any app can implement.",
+      "sourcePath": "docs/RECORDER.md",
+      "sizeKB": 16
     },
     {
       "slug": "contributing",

@@ -1392,6 +1392,14 @@ Without `--yes`, nothing is sent or burned. The same act is `askValidator` in th
 
 Provian posts answers from one address used for nothing else: `0xb106cC87dbDCD64EA88A410D804ceAeC6d0A0358`. `GET /v1/validations` returns it.
 
+### The recorder
+
+A person can keep a record of their work with AI tools without a wallet or a Provian account. An app they use shows one line; pasted into a terminal, it installs the recorder and connects it to that app. They give each folder to a project once, with `provian recorder project add <folder> --name "<project>"`, and that holds for good. The app gets active time, sessions, tools and models, tokens, commits, files and lines changed, and how much the person directed. Prompts, code, commands, file names and conversations never leave the computer, and Provian's relay is not involved.
+
+A company's console can also be shown each action's type, tool, time and result. That is off until the person turns it on, and `provian recorder disconnect <app>` ends it at any time.
+
+These figures are recorded, not proven. Turning on proof (`provian recorder prove`) gives the person their own wallet, and their Provenance Envelopes start that day. Earlier work stays recorded. [The recorder](https://provian.ai/docs-md/recorder.md) has every command and what an app implements.
+
 ### Work receipts
 
 A work receipt is a signed account of work for a client: a project, a date range or a milestone. It says who witnessed each line and how many lines the owner hid. The link opens at `https://provian.ai/receipt/`, where the client checks it in their own browser and can approve it with an email address and no account. [Work receipts](https://provian.ai/docs-md/work-receipts.md) has the format, the checks and the API.

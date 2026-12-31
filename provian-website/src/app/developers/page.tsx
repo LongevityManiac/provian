@@ -670,6 +670,21 @@ export default function DevelopersPage() {
           </p>
         </div>
 
+        {/* ── The recorder ── */}
+        <div id="recorder" className="glass scroll-mt-28 mt-6 p-7">
+          <h3 className="font-display text-xl font-semibold tracking-[-0.02em]">Show people the work they do with AI</h3>
+          <p className="mt-3 max-w-3xl text-sm leading-6 text-text-secondary">
+            The recorder runs on a person&apos;s computer and sends your app their active time, sessions, tools and
+            models, tokens, commits, files and lines changed, and how much they directed. They need your app and an
+            email address, not a wallet. One line connects it. Prompts, code, commands and conversations never leave
+            their computer. Any app can receive reports.
+          </p>
+          <p className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm font-semibold text-provian-blue-bright">
+            <Link href={`${route.library}/recorder`} className="hover:text-text-primary">What it records and how to connect an app</Link>
+            <a href="https://github.com/LongevityManiac/provian/tree/master/examples/recorder-app" className="hover:text-text-primary">A small working app</a>
+          </p>
+        </div>
+
         {/* ── Honest boundary ── */}
         <div className="glass mt-12 p-7">
           <p className="font-mono text-xs uppercase tracking-[0.22em] text-text-muted">Acting on behalf of someone else</p>

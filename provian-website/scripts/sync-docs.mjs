@@ -160,6 +160,14 @@ const DOCS = [
       'The receipt format, its evidence file, the checks anyone can run without an account and the API for publishing a receipt and answering one.',
   },
   {
+    slug: 'recorder',
+    src: 'docs/RECORDER.md',
+    title: 'The Recorder',
+    group: 'build',
+    description:
+      'How a person records their work with AI tools and sends the figures to an app with only an email account, what never leaves their computer, and the contract any app can implement.',
+  },
+  {
     slug: 'contributing',
     src: 'CONTRIBUTING.md',
     title: 'Contributing to Provian',
