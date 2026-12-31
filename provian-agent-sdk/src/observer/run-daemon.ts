@@ -1,3 +1,4 @@
+import { directoriesDueForRenewal, publishRequestDirectory } from '../web-bot-auth';
 import { ensureRecourseBinding, type BindingHealOutcome } from '../recourse-binding-heal';
 import type { RecourseConfig } from '../recourse';
 import {startCommonsEvents,signalCommonsMailWaiting} from '../commons-events';
@@ -364,6 +365,7 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
       startRecoveryEscrowHeal(agent);
       startRecourseBindingHeal(agent);
       startCommonsMessaging(agent);
+      startDirectoryRenewal(agent);
     }
   }
 
@@ -1094,6 +1096,34 @@ export function startCommonsMessaging(
   } else {
     startCommonsEvents({ ...input, relay, secretKey, runtime: commonsRuntime(), log: console.log });
   }
+}
+
+/** How often a published request-key directory is looked at. It has 30 days to renew in. */
+export const DIRECTORY_CHECK_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * An agent that published its request key keeps it published: the directory is signed again, here,
+ * well before the signature ends. An agent that never published one sends nothing.
+ */
+export function startDirectoryRenewal(
+  agent: { relayUrl: string; walletId: string; apiKey: string; apiSecret: string },
+  deps: { publish?: typeof publishRequestDirectory; home?: string; now?: () => number } = {},
+): { check: () => Promise<boolean>; stop: () => void } {
+  const home = deps.home ?? homedir();
+  const check = async (): Promise<boolean> => {
+    if (!directoriesDueForRenewal(home, Math.floor((deps.now ?? Date.now)() / 1000)).includes(agent.walletId)) return false;
+    try {
+      await (deps.publish ?? publishRequestDirectory)({ ...agent, home });
+      return true;
+    } catch (err) {
+      console.error(`[observer] the request-key directory was not renewed (${(err as Error).message}); trying again in 6 hours`);
+      return false;
+    }
+  };
+  void check();
+  const timer = setInterval(() => { void check(); }, DIRECTORY_CHECK_MS);
+  timer.unref();
+  return { check, stop: () => clearInterval(timer) };
 }
 
 /** The overall bound on a stop: the observer's final submission budget plus room for its plugins to close. */

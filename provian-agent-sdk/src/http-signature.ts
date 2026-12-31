@@ -211,6 +211,8 @@ export type PresentForChallenge = (
 export interface SignedFetchOptions {
   /** The agent's request key (request-key.ts `loadOrCreateRequestKey`). */
   readonly requestKey: RequestKey;
+  /** The published directory to name in `Signature-Agent` (web-bot-auth.ts `signatureAgentFor`). Absent: none is named. */
+  readonly signatureAgent?: string | null;
   /** Answer a challenge (burn + present with the request key bound). Absent: a challenge is returned as is. */
   readonly present?: PresentForChallenge;
   /** Pay an x402 402 with the agent's own key, never above `maxAmountAtomic` (USDC atomic units). */
@@ -254,7 +256,7 @@ export function createSignedFetch(opts: SignedFetchOptions): (input: string | UR
   const send = async (r: { url: URL; method: string; headers: Record<string, string>; body?: Uint8Array }, extra: Record<string, string>): Promise<Response> => {
     const signed = signRequest({
       method: r.method, authority: r.url.host, path: r.url.pathname, query: r.url.search.replace(/^\?/, ''),
-      headers: { ...r.headers, ...extra }, ...(r.body ? { body: r.body } : {}),
+      headers: { ...r.headers, ...(opts.signatureAgent ? { 'signature-agent': opts.signatureAgent } : {}), ...extra }, ...(r.body ? { body: r.body } : {}),
     }, opts.requestKey, { created: now() });
     return base(r.url.toString(), { method: r.method, headers: signed, ...(r.body ? { body: r.body } : {}), redirect: 'manual' });
   };

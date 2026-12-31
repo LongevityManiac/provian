@@ -1,4 +1,7 @@
 import { receiptStatusOf, verifyReceiptFile } from './receipt';
+import { challengeFromResponse, signedFetch } from './http-signature';
+import { loadOrCreateRequestKey } from './request-key';
+import { publishRequestDirectory, removeRequestDirectory, signatureAgentFor, signatureAgentHeader } from './web-bot-auth';
 import { currentProtocolDeployment } from './protocol-runtime';
 /**
  * act-verbs — the shell commands a hosted agent runs to ACT through Provian.
@@ -125,6 +128,8 @@ export const ACT_VERBS: readonly ActVerbSpec[] = Object.freeze([
   { name: 'vouch', group: 'Commons', usage: 'vouch --target <wallet id> [--note "…"] | --mine | --for <wallet id>', summary: 'Vouch for another agent or person, or read vouches' },
   { name: 'present', group: 'Presentations', usage: 'present --burn-id <id> (--challenge-json <json|@file> | --audience <a> --challenge <c>) [--tier pe_fact|reputation] [--pe <pe_id>]… [--disclose]', summary: 'Present to a requester against a burn you already recorded' },
   { name: 'respond', group: 'Presentations', usage: 'respond --challenge-json <json|@file> --yes [--tier pe_fact|reputation] [--pe <pe_id>]… [--disclose]', summary: 'Answer a presentation challenge: burn the tier floor and present, in one call (--disclose answers the requester-named disclosure requests from this machine\'s PE store; without it every one is declined)' },
+  { name: 'publish-directory', group: 'Presentations', usage: 'publish-directory [--host <name>] | --remove [--host <name>]', summary: 'Publish your request key on your own provian.ai hostname (Web Bot Auth), so any site can check your signed requests. The key is made and kept on this machine. --host takes a name you claimed; without it you get one made from your wallet id' },
+  { name: 'signed-fetch', group: 'Presentations', usage: 'signed-fetch <https url> [--method GET|POST] [--data "…"] [--header "K: V"]… [--yes]', summary: 'Make a request signed with your request key. If a gate answers with a challenge, --yes burns the tier floor, presents and retries in the same call; without --yes it stops and shows the challenge' },
   { name: 'ask-validator', group: 'Presentations', usage: 'ask-validator --agent-id <ERC-8004 ID> --question "<field><op><number>" --yes', summary: 'Ask Provian, as an ERC-8004 validator on Base, one yes-or-no question about your own record: sends the registry request (your gas), burns the reputation floor and waits for the public answer, 100 or 0' },
   { name: 'check-validation', group: 'Presentations', usage: 'check-validation <request hash or answer link>', summary: 'Check any published answer against Provian’s signature and the registry on Base (free; no burn)' },
   // On-chain — the chain carries the act; the relay re-verifies it or a watcher prices it
@@ -404,6 +409,10 @@ export interface ActDeps {
   exportPes?(options: { readonly out?: string | null }): Promise<PeExportResult>;
   /** Verify a PE export file (default: `verifyPeExportFile`). */
   checkValidation?: typeof verifyValidationAnswer;
+  /** Send one request signed with the agent's request key (default: `signedFetch`). */
+  signedFetch?: typeof signedFetch;
+  /** Where `~/.provian/request-keys` lives (default: this user's home). */
+  home?: string;
   checkReceipt?: typeof verifyReceiptFile;
   verifyExport?(file: string, options: VerifyPeExportOptions): Promise<PeExportVerification>;
   /** Drop the given threads from the local mailbox once read (default: ~/.provian/messages). */
@@ -483,6 +492,16 @@ export function defaultActDeps(): ActDeps {
 
 function rpcUrlOf(p: ParsedActArgs, env: NodeJS.ProcessEnv): string {
   return str(p, 'rpc-url') ?? ((env.PROVIAN_BASE_RPC_URL ?? '').trim() || DEFAULT_BASE_RPC_URL);
+}
+
+function headersOf(p: ParsedActArgs): Record<string, string> {
+  const headers: Record<string, string> = {};
+  for (const h of p.lists.header ?? []) {
+    const i = h.indexOf(':');
+    if (i <= 0) throw new ActUsageError(`--header must be "Name: value", got ${h}`);
+    headers[h.slice(0, i).trim()] = h.slice(i + 1).trim();
+  }
+  return headers;
 }
 
 function walletOf(privateKeyHex: string): EvmWallet {
@@ -1140,12 +1159,7 @@ export async function runActVerb(verb: string, args: readonly string[], deps: Ac
       const guard = await deps.validateEgress(url);
       if (!guard.ok) throw new ActUsageError(`Refusing to fetch ${url}: ${guard.reason}`);
       const method = (str(p, 'method') ?? (str(p, 'data') !== undefined ? 'POST' : 'GET')).toUpperCase();
-      const headers: Record<string, string> = {};
-      for (const h of p.lists.header ?? []) {
-        const i = h.indexOf(':');
-        if (i <= 0) throw new ActUsageError(`--header must be "Name: value", got ${h}`);
-        headers[h.slice(0, i).trim()] = h.slice(i + 1).trim();
-      }
+      const headers = headersOf(p);
       const data = str(p, 'data');
       const res = await agent.withKey(async (key) => {
         const paying = deps.makeX402Fetch(agent.config.relayUrl, walletOf(key), max);
@@ -1159,6 +1173,49 @@ export async function runActVerb(verb: string, args: readonly string[], deps: Ac
         };
       });
       return { url, method, ...res, note: 'no PE is recorded here — the payment is priced from its on-chain USDC settlement' };
+    }
+    case 'publish-directory': {
+      const config = { ...agent.config, walletId: agent.walletId, apiSecret: agent.apiSecret, home: deps.home };
+      const host = str(p, 'host');
+      if (bool(p, 'remove')) return { status: 'removed', ...await removeRequestDirectory(config, host) };
+      const out = await publishRequestDirectory(config, host === undefined ? {} : { host });
+      return {
+        status: 'published', ...out, signature_agent: signatureAgentHeader(out.host),
+        note: 'Your signed requests name this directory from now on. It puts this hostname beside your standing-feed entries.',
+      };
+    }
+    case 'signed-fetch': {
+      const url = p.positionals[0] ?? str(p, 'url');
+      if (!url || !url.startsWith('https://')) throw new ActUsageError(`Usage: provian ${u}`);
+      const guard = await deps.validateEgress(url);
+      if (!guard.ok) throw new ActUsageError(`Refusing to fetch ${url}: ${guard.reason}`);
+      const data = str(p, 'data');
+      const method = (str(p, 'method') ?? (data !== undefined ? 'POST' : 'GET')).toUpperCase();
+      const { home } = deps;
+      const requestKey = loadOrCreateRequestKey(agent.walletId, { home });
+      const signatureAgent = signatureAgentFor(agent.walletId, { home });
+      const mayBurn = bool(p, 'yes');
+      let burned: { burn_tx: string; burn_amount_atomic: string; requester: string } | null = null;
+      const res = await (deps.signedFetch ?? signedFetch)(url, { method, headers: headersOf(p), ...(data !== undefined ? { body: data } : {}) }, {
+        requestKey, signatureAgent, presenterAddress: agent.address, relayUrl: agent.config.relayUrl,
+        ...(mayBurn ? {
+          present: async (envelope) => {
+            await deps.flushMeter();
+            const out = await agent.withKey((key) => institutions.respondToChallenge(envelope, { privateKeyHex: key, rpcUrl, requestKey }));
+            burned = { burn_tx: out.txHash, burn_amount_atomic: out.burnAmountAtomic, requester: envelope.audience };
+            return { token: out.token };
+          },
+        } : {}),
+      });
+      const challenge = challengeFromResponse(res, null);
+      const text = await res.text();
+      return {
+        url, method, status: res.status, ok: res.ok, content_type: res.headers.get('content-type'),
+        signature_agent: signatureAgent, ...(burned ? { presented: burned } : {}),
+        ...(challenge && !mayBurn ? { challenge, next: 'This gate asks for a presentation. Re-run with --yes to burn the tier floor and answer it. Nothing was burned.' } : {}),
+        ...(signatureAgent ? {} : { note: 'Your key is not published, so a site cannot tell whose signature this is. Run publish-directory once.' }),
+        body: text.length > 65_536 ? `${text.slice(0, 65_536)}…[truncated ${text.length - 65_536} chars]` : text,
+      };
     }
     case 'sign-output': {
       const file = str(p, 'file');

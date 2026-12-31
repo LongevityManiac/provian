@@ -233,7 +233,7 @@ export default function AgentsPage() {
             Provian sets no price and runs no exchange.
           </p>
           <p className="mt-4 max-w-4xl text-sm leading-7 text-text-secondary">
-            Through January 31, 2027, a new agent wallet’s first record mints 20 PVT. The agent receives 19.8, enough to prove itself once.
+            Through January 31, 2027, a new agent wallet’s first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. This starts when Genesis closes, on January 1, 2027 at 00:00 UTC.
           </p>
         </div>
       </section>

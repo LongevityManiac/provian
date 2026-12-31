@@ -95,17 +95,18 @@ const BURN_ID = burnIdFor('base', TX);
 const AMOUNT = (15n * 10n ** 18n).toString();
 const FACTS: Record<string, number> = Object.fromEntries(STANDING_ALWAYS_PRESENT_FIELDS.map((f) => [f, 0]));
 
-function body(signer: ReturnType<typeof makeAgentSigner>, opts: { iat: number; ttl?: number; burnId?: string; badPop?: boolean }) {
+function body(signer: ReturnType<typeof makeAgentSigner>, opts: { iat: number; ttl?: number; burnId?: string; badPop?: boolean; audience?: string }) {
   const exp = opts.iat + (opts.ttl ?? 300);
   const challenge = crypto.randomBytes(32).toString('hex');
   const burnId = opts.burnId ?? BURN_ID;
+  const audience = opts.audience ?? AUDIENCE;
   const digest = claimsDigest({ tier: 'reputation', reputation_directive: canonicalReputationDirective({ redact: [], predicates: [] }) });
   const binding = presentationBindingString({
-    tier: 'reputation', presenter_address: signer.address, aud: AUDIENCE, chal: challenge,
+    tier: 'reputation', presenter_address: signer.address, aud: audience, chal: challenge,
     iat: opts.iat, exp, jti: 'pres-d485', burn_id: burnId, claims_digest: digest,
   });
   return {
-    tier: 'reputation', audience: AUDIENCE, challenge, iat: opts.iat, exp, jti: 'pres-d485',
+    tier: 'reputation', audience, challenge, iat: opts.iat, exp, jti: 'pres-d485',
     burn_id: burnId,
     burn: { tx_hash: TX, amount_atomic: AMOUNT, chain: 'base' },
     pop: { scheme: 'ecdsa_sha256_secp256k1', signature: opts.badPop ? signer.sign('not the binding') : signer.sign(binding), pubkey: signer.pubkeyHex },
@@ -176,6 +177,30 @@ describe('pipelined presentation ', () => {
     expect(coll(store, 'pvt_burn_records').get(BURN_ID)).toMatchObject({ status: 'recorded', verified: true, wallet_id: WALLET });
     expect(coll(store, 'burn_consumptions').get(BURN_ID)).toMatchObject({ product: 'presentation' });
     expect(await findLiveHandshake(db, WALLET, AUDIENCE, clock.now())).not.toBeNull();
+  });
+
+  it("an owner's halt refuses a gate presentation, before the burn or while it is prepared, and never the Commons", async () => {
+    const HALT = { schema: 'agent-owner-halt/v1', wallet_id: WALLET, halted: true, generation: 1, signed_at_ms: 1, event_at_ms: 1, epoch: 0 };
+    const present = async (audience: string, haltAt: 'before' | 'during') => {
+      store = new Map();
+      const clock = fakeClock();
+      const ch = chain(clock);
+      mockVerify.mockImplementation(ch.verify);
+      const halt = () => { coll(store, 'agent_owner_halts_v1').set(WALLET, HALT); };
+      if (haltAt === 'before') halt();
+      const r = await producePresentationFromRequest(
+        { db: makeDb(store), env, burnRecord: { probe: ch.probe, sleep: clock.sleep, now: clock.now }, vocabulary: async () => { halt(); return FACTS; } },
+        principal(), body(signer, { iat: Math.floor(clock.start / 1000), audience }),
+      );
+      return { r, consumed: coll(store, 'burn_consumptions').has(BURN_ID) };
+    };
+    for (const haltAt of ['before', 'during'] as const) {
+      const gate = await present('gate.example.com', haltAt);
+      expect(gate.r).toMatchObject({ ok: false, status: 403 });
+      expect(JSON.stringify(gate.r)).toContain('presenter_halted');
+      expect(gate.consumed).toBe(false);
+      expect((await present(AUDIENCE, haltAt)).r.ok).toBe(true);
+    }
   });
 
   it(' B (FINALITY RED): a burn accepted early that never reaches finality leaves no standing benefit', async () => {

@@ -459,7 +459,10 @@ export function buildOrdinaryEstimateInput(
     exactDuplicate: false,
     uniqueArtifact,
     attestationTier: normalizeEconomicAttestationTier(params.attestationTier ?? 'software'),
-    linkageState: params.linkageState ?? 'unlinked',
+    // An agent wallet's first record always seals unlinked: it is the agent's alone.
+    linkageState: params.actionType === AGENT_WALLET_FIRST_RECORD_ACTION_TYPE
+      ? 'unlinked'
+      : params.linkageState ?? 'unlinked',
     evidenceState,
     // The accrual derives this from a real `tx_hash` / `artifact_hash` /
     // `commitSha`, so `evidenceState: 'verified'` with no such identifier

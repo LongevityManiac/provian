@@ -1634,7 +1634,7 @@ through December 31, 2026 unless closed earlier. Grants are not scaled by the mi
 pays the contributor 74.25), bypass beneficiary routing, and are never tapered.
 Each qualifying agent wallet with its own key has its own 75 PVT gross grant,
 including through another agent’s fleet code. A sub-agent with no wallet of its own draws none (§6).
-Genesis closes on January 1, 2027 at 00:00 UTC. Through January 31, 2027, a new agent wallet’s first record mints 20 PVT. The agent receives 19.8, enough to prove itself once.
+Genesis closes on January 1, 2027 at 00:00 UTC. Through January 31, 2027, a new agent wallet’s first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. This starts at that close.
 
 **Settlement.** Automatic: standard earnings settle on a schedule Provian sets, currently every 30 days per payee and free; Genesis grants settle daily at 00:00 UTC. Any payee can have its
 earnings settled sooner for a flat $1 USDC service fee — never a price for PVT, the same whatever

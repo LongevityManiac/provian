@@ -326,6 +326,8 @@ describe('an agent wallet\'s first record quotes what its verdict seals', () => 
         actionType: 'agent_wallet_created',
         durableSubmissionPath: true,
         agentWalletFirstRecord,
+        // A caller asking for a linked quote still gets what seals: this act is always unlinked.
+        linkageState: 'human_linked',
         recordedAtMs: TIMESTAMP,
       });
       expect(sealed.mint_disposition).toBe(disposition);

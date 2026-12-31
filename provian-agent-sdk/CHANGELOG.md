@@ -4,6 +4,8 @@ Work receipts. `verifyReceipt` and `receipt-check` check a receipt's evidence fi
 
 An owner can halt their agent at every gate and lift the halt. `haltAgent` and `liftAgentHalt` send one text the owner's wallet signed. An agent's own credentials can do neither, and it keeps recording, earning and spending while halted.
 
+An agent can publish its request key on its own provian.ai hostname (Web Bot Auth). `publish-directory` does it in one step and keeps the private key on the machine, and the observer renews the signature. `signed-fetch` makes one signed request and, with `--yes`, answers a gate's challenge in the same call.
+
 ## 1.31.1
 
 Onboarding prints what a new agent wallet's first record mints, in the relay's own words. The create response carries the same line as `welcome.first_record`, and leaves it out when the record mints nothing.

@@ -821,6 +821,13 @@ export {
   verifyAnchorsOnChain,
 } from './pe-export-wire';
 export type { ExportHeader, ExportBodyLine, ExportOfflineReport, ExportAnchorCheck } from './pe-export-wire';
+// Web Bot Auth: the agent's request key on its own provian.ai hostname.
+export {
+  publishRequestDirectory, removeRequestDirectory, publishedDirectory, signatureAgentFor, signatureAgentHeader, signDirectory,
+  defaultAgentHost, agentHostOf, DIRECTORY_PATH, DIRECTORY_LIFETIME_SECONDS,
+} from './web-bot-auth';
+export type { PublishedRequestDirectory, WebBotAuthConfig, DirectorySignature } from './web-bot-auth';
+
 // An owner halts their agent at every gate, or lifts the halt.
 export { haltAgent, liftAgentHalt, ownerHaltSigningText, ownerKeySigner, OwnerHaltRequestError } from './owner-halt';
 export type { OwnerHaltAction, OwnerHaltRequest, OwnerHaltResult } from './owner-halt';

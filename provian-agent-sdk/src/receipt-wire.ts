@@ -47,6 +47,8 @@ export const RECEIPT_MAX_ACTS_PER_LINE = 500;
 export const RECEIPT_MAX_ANSWERS = 200;
 /** Longest encrypted part, in base64url characters. */
 export const RECEIPT_MAX_PRIVATE_CHARS = 65_536;
+/** Longest receipt, in characters of canonical JSON, so publishing one is a single small request. */
+export const RECEIPT_MAX_CHARS = 180_000;
 
 const DIGEST_DOMAIN = 'provian.receipt.v1\n';
 const LINE_DOMAIN = 'provian.receipt.line.v1\n';
@@ -319,11 +321,17 @@ export function receiptAnswerAad(receiptId: string): string {
   return `${receiptId}\nanswer`;
 }
 
-/** True when an act's pricing inputs hold nothing readable. Anything else is shown redacted. */
+/**
+ * True when an act's pricing inputs are sealed. Anything else is shown redacted. A `hardware_witness`
+ * stays readable, because anyone may check it: it holds a machine's public report and no content.
+ */
 export function actPricingIsSealed(act: ActRecord): boolean {
   const pricing: unknown = act.pricing;
-  return isRec(pricing) && pricing.private_pricing !== undefined
-    && onlyKeys(pricing, ['private_pricing', 'hardware_witness', 'detail_hash']);
+  if (!isRec(pricing) || !onlyKeys(pricing, ['private_pricing', 'hardware_witness', 'detail_hash'])) return false;
+  const box = pricing.private_pricing;
+  return isRec(box) && onlyKeys(box, ['schema', 'nonce', 'data']) && isStr(box.schema, /^[a-z0-9./-]{1,64}$/)
+    && isStr(box.nonce, /^[0-9a-f]{24}$/) && typeof box.data === 'string' && box.data.length >= 32 && /^[0-9a-f]*$/.test(box.data)
+    && (pricing.detail_hash === undefined || isStr(pricing.detail_hash, HEX64));
 }
 
 export function redactAct(act: ActRecord): RedactedAct {
@@ -483,6 +491,7 @@ export function receiptShapeError(raw: unknown): string | null {
   const numbers = [...(raw.lines as ReceiptLine[]), ...(raw.hidden as { n: number }[])].map((l) => l.n).sort((a, b) => a - b);
   if (numbers.some((n, i) => n !== i + 1)) return 'line_missing';
   if (!privateOk(raw.private)) return 'private_malformed';
+  if (canonicalJson(raw).length > RECEIPT_MAX_CHARS) return 'receipt_too_large';
   if (!isStr(raw.lines_root, HEX64)) return 'lines_root_malformed';
   const receipt = raw as unknown as Receipt;
   if (receiptLinesRootOf(receipt.lines, receipt.hidden) !== receipt.lines_root) return 'lines_root_mismatch';
@@ -698,12 +707,14 @@ async function anchorCheck(batches: readonly ReceiptBatch[], chain: ReceiptChain
 const EVIDENCE_KEYS = ['schema', 'spec', 'receipt', 'digest', 'signature', 'burn', 'batches', 'acts', 'statement', 'answers', 'keys'];
 
 /** Null when the parts around the receipt hold only known fields, so nothing unchecked rides along. */
-function envelopeError(raw: Rec): string | null {
-  if (!onlyKeys(raw, EVIDENCE_KEYS) || (raw.spec !== undefined && raw.spec !== RECEIPT_SPEC_URL)) return 'evidence_field_unknown';
-  if (!Array.isArray(raw.keys) || raw.keys.length > 20
-    || !raw.keys.every((k) => isRec(k) && onlyKeys(k, ['kty', 'crv', 'x', 'kid', 'alg', 'use'])
-      && Object.values(k).every((v) => isStr(v, LABEL)))) return 'evidence_keys_malformed';
-  return null;
+function envelopeError(raw: Rec, pins: ReceiptPins): string | null {
+  if (!onlyKeys(raw, EVIDENCE_KEYS) || raw.spec !== RECEIPT_SPEC_URL) return 'evidence_field_unknown';
+  if (!Array.isArray(raw.keys) || raw.keys.length < 1 || raw.keys.length > 20
+    || !raw.keys.every((k) => isRec(k) && Object.keys(k).length === 4 && k.kty === 'OKP' && k.crv === 'Ed25519'
+      && typeof k.kid === 'string' && typeof k.x === 'string')) return 'evidence_keys_malformed';
+  // A key the verifier does not already trust is refused by name, never shown as if it had signed.
+  return raw.keys.every((k: Rec) => Object.prototype.hasOwnProperty.call(pins.keys, k.kid as string) && pins.keys[k.kid as string] === k.x)
+    ? null : 'evidence_key_not_trusted';
 }
 
 /**
@@ -743,7 +754,7 @@ export async function verifyReceiptEvidence(
     return report(null);
   }
   const evidence = raw as unknown as ReceiptEvidence;
-  const shape = pure(() => receiptShapeError(raw.receipt) ?? envelopeError(raw)
+  const shape = pure(() => receiptShapeError(raw.receipt) ?? envelopeError(raw, pins)
     ?? (evidence.digest === receiptDigestOf(evidence.receipt) ? null : 'digest_mismatch'), 'receipt_malformed');
   if (shape !== null) {
     add('receipt', shape);

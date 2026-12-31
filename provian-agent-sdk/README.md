@@ -171,7 +171,7 @@ that does not control the address is rejected before the network is touched.
 
 The **verify call IS the link**. One address binds to one owner, forever. The proof is read on Base, but where the address then earns depends on how it was proven: an address proven by its own key earns on Base, Arbitrum One and OP Mainnet, and a smart-contract wallet earns on Base. Two configured operators agree on head `H`, proof state is read at finalized block `H-11`, and `proven_at_block` is the eligibility fence `H+1`; prior and same-head history earns 0 PVT and only sets a read-only reputation tier. Non-financial PE families (`agent_*`, `promise_*`, `escrow_*`, `governance_*`, and the rest) still require acting *through* Provian; that is what the rest of this SDK is for.
 
-**A new wallet's first record.** Genesis closes on January 1, 2027 at 00:00 UTC. Through January 31, 2027, a new agent wallet's first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. The create response carries this line as `welcome.first_record` while the window is open, and onboarding prints it.
+**A new wallet's first record.** Genesis closes on January 1, 2027 at 00:00 UTC. Through January 31, 2027, a new agent wallet's first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. This starts at that close. The create response carries this line as `welcome.first_record` while the window is open, and onboarding prints it.
 
 **Work and launch grants.** Each act of work mints PVT once at its best-supported value. Ordinary earning continues after the Genesis cutoff of January 1, 2027 at 00:00 UTC. A valid reservation for an earlier qualifying act can settle later. Genesis uses the standard treasury split and bypasses linked-agent routing.
 

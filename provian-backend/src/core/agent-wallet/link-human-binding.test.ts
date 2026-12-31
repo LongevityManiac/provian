@@ -633,6 +633,23 @@ describe('unbindAgentFromHuman', () => {
     (generatePE as jest.Mock).mockClear();
   });
 
+  it("ends the owner's halt with the link, so nobody new inherits it", async () => {
+    const saved = process.env.STANDING_FEED_HANDLE_SECRET;
+    process.env.STANDING_FEED_HANDLE_SECRET = 'ab'.repeat(32);
+    try {
+      const db = new StubFirestore();
+      const { deps } = makeDeps(db);
+      db.store.set('agent_wallets/wallet_aw_123', makeLinkedWallet() as unknown as Record<string, unknown>);
+      seedRelationship(db, makeLinkedWallet());
+      db.store.set('agent_owner_halts_v1/wallet_aw_123', { schema: 'agent-owner-halt/v1', wallet_id: 'wallet_aw_123', halted: true, generation: 1, signed_at_ms: 1, event_at_ms: 1, epoch: 0 });
+      await unbindAgentFromHuman(deps, { wallet: makeLinkedWallet() });
+      expect(db.store.get('agent_owner_halts_v1/wallet_aw_123')).toMatchObject({ halted: false, generation: 2 });
+      expect([...db.store.entries()].filter(([k]) => k.startsWith('standing_feed_events_v1/')).map(([, v]) => v.kind)).toEqual(['owner_lifted']);
+    } finally {
+      if (saved === undefined) delete process.env.STANDING_FEED_HANDLE_SECRET; else process.env.STANDING_FEED_HANDLE_SECRET = saved;
+    }
+  });
+
   it('commits the relationship clear through the unlink PE transaction', async () => {
     const db = new StubFirestore();
     const { deps, invalidateBeneficiaryStatus } = makeDeps(db);

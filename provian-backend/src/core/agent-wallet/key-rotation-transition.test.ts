@@ -330,7 +330,26 @@ describe('agent wallet key-rotation transition (beneficiary routing machinery)',
     expect(fake.store.get(`${RECOURSE_COLLECTIONS.identities}/${input.identity}`)?.recoveryGeneration).toBe(0);
   });
 
-  test('atomically moves the full identity to the new address and seals a record_only PE', async () => {
+  it("an owner's halt follows the agent to its new handle in the same commit", async () => {
+    const saved = process.env.STANDING_FEED_HANDLE_SECRET;
+    process.env.STANDING_FEED_HANDLE_SECRET = 'ab'.repeat(32);
+    try {
+      const { app, fake } = buildRoute();
+      const walletId = await createWallet(app);
+      fake.store.set(`agent_owner_halts_v1/${walletId}`, { schema: 'agent-owner-halt/v1', wallet_id: walletId, halted: true, generation: 1, signed_at_ms: 1, event_at_ms: 1, epoch: 0 });
+      const { deps } = bankDeps(fake);
+      await executeKeyRotationTransition(deps, await planFor(fake, walletId));
+      expect(fake.store.get(`agent_owner_halts_v1/${walletId}`)).toMatchObject({ halted: true, epoch: 1, generation: 2 });
+      const events = [...fake.store.entries()].filter(([k]) => k.startsWith('standing_feed_events_v1/')).map(([, v]) => v as Record<string, unknown>)
+        .sort((a, b) => Number(a.at_ms) - Number(b.at_ms));
+      expect(events.map((e) => e.kind)).toEqual(['key_rotated', 'owner_halted']);
+      expect(events[0].handle).not.toBe(events[1].handle);
+    } finally {
+      if (saved === undefined) delete process.env.STANDING_FEED_HANDLE_SECRET; else process.env.STANDING_FEED_HANDLE_SECRET = saved;
+    }
+  });
+
+  it('atomically moves the full identity to the new address and seals a record_only PE', async () => {
     const { app, fake } = buildRoute();
     const walletId = await createWallet(app);
     const oldPrefix = (fake.store.get(`agent_wallets/${walletId}`) as Record<string, unknown>)

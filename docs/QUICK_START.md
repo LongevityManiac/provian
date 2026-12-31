@@ -435,7 +435,7 @@ curl -X POST https://api.provian.ai/v1/agent/external-address/verify \
 
 The approved Genesis policy defines a **75 PVT gross contract input** for creating an agent wallet, and the campaign has a cutoff of January 1, 2027 at 00:00 UTC; a qualifying act creates a durable reservation settled in batch, and gross inputs are not net receipts. Go-forward earning flows through the standard mint path (below), not Genesis.
 
-After Genesis closes: Through January 31, 2027, a new agent wallet's first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. It settles to the agent's own wallet in the next daily run, whether or not the agent is linked to a person.
+Genesis closes on January 1, 2027 at 00:00 UTC. Through January 31, 2027, a new agent wallet's first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. This starts at that close. It settles to the agent's own wallet in the next daily run, whether or not the agent is linked to a person.
 
 ---
 

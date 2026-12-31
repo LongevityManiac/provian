@@ -35,7 +35,7 @@ function jws(payload: unknown, typ: string, key = provian.privateKey, kid = 'k1'
 }
 const act = (i: number, type = 'agent_tool_orchestration'): ActRecord => ({
   pe_id: `pe_${i}`, pe_hash: i.toString(16).padStart(64, '0'), prev_hash: 'genesis',
-  timestamp: T0 + i * 1000, action_type: type, pricing: { private_pricing: { data: 'ff' } },
+  timestamp: T0 + i * 1000, action_type: type, pricing: { private_pricing: { schema: 'provian.private-pricing.v1', nonce: 'ab'.repeat(12), data: 'ff'.repeat(32) } },
 });
 const SEALED: ReceiptPrivate = { alg: 'A256GCM', iv: 'A'.repeat(16), ciphertext: 'B'.repeat(40) };
 const salt = (n: number): string => n.toString(16).padStart(32, '0');
@@ -157,8 +157,8 @@ describe('a receipt that is what it says', () => {
     const acts = e.acts.map((a, i) => (i === 0 ? { ...a, redacted: { ...a.redacted as RedactedAct, action_type: 'coding_session' } } : a));
     expect(await failed({ ...e, acts }, null)).toContain('redacted_acts_mismatch');
     const clear = { ...act(1), pricing: { metadata: { repo: 'acme/secret' } } };
-    expect([actPricingIsSealed(act(1)), actPricingIsSealed(clear), actPricingIsSealed({ ...act(1), pricing: { ...act(1).pricing, metadata: {} } })])
-      .toEqual([true, false, false]);
+    expect([act(1), clear, { ...act(1), pricing: { ...act(1).pricing, metadata: {} } }, { ...act(1), pricing: { private_pricing: { repo: 'acme/secret' } } }].map(actPricingIsSealed))
+      .toEqual([true, false, false, false]);
     expect(await failed({ ...e, acts: [{ ...e.acts[0], redacted: undefined, act: clear }, ...e.acts.slice(1)] }, null)).toContain('acts_malformed');
   });
 });
@@ -186,8 +186,9 @@ describe('tampering is caught by name', () => {
     const e = await evidenceOf();
     const payload = JSON.parse(Buffer.from(e.statement.split('.')[1], 'base64url').toString()) as object;
     const x = (impostor.publicKey.export({ format: 'jwk' }) as { x: string }).x;
-    const forged = { ...e, statement: jws(payload, RECEIPT_STATEMENT_TYP, impostor.privateKey, 'k2'), keys: [{ kid: 'k2', x }] };
-    expect(await failed(forged, null)).toContain('statement_invalid');
+    const forged = { ...e, statement: jws(payload, RECEIPT_STATEMENT_TYP, impostor.privateKey, 'k2'), keys: [{ kty: 'OKP', crv: 'Ed25519', kid: 'k2', x }] };
+    expect(await failed(forged, null)).toEqual(['evidence_key_not_trusted']);
+    expect(await failed({ ...forged, keys: e.keys }, null)).toContain('statement_invalid');
     expect(await failed({ ...e, statement: jws(payload, RECEIPT_STATEMENT_TYP, impostor.privateKey) }, null)).toContain('statement_invalid');
   });
 
@@ -233,7 +234,9 @@ describe('a file built to mislead', () => {
   it('nothing unchecked rides along', async () => {
     const e = await evidenceOf();
     expect(await failed({ ...e, client: 'Acme Corp' }, null)).toEqual(['evidence_field_unknown']);
+    expect(await failed({ ...e, spec: undefined }, null)).toEqual(['evidence_field_unknown']);
     expect(await failed({ ...e, keys: [{ kid: 'k1', note: 'Acme' }] }, null)).toEqual(['evidence_keys_malformed']);
+    expect(await failed({ ...e, keys: [{ ...e.keys[0], kid: 'Approved by Acme Corp' }] }, null)).toEqual(['evidence_key_not_trusted']);
     expect(await failed({ ...e, signature: { ...e.signature, address: stranger.address.toLowerCase() } }, null)).toEqual(['signature_not_by_issuer']);
     expect(await failed({ ...e, batches: [{ ...e.batches[0], anchor: { ...e.batches[0].anchor, tx_hash: '0xforged' } }] }, null)).toContain('acts_malformed');
     expect((await check({ ...e, digest: '00'.repeat(32) }, null)).hidden_count).toBeNull();
@@ -283,6 +286,12 @@ describe('what a receipt may hold', () => {
     expect(receiptShapeError({ ...receipt, project_name: 'Acme' })).toBe('field_unknown');
     expect(receiptShapeError(receipt)).toBeNull();
     expect(receiptShapeError({ ...receipt, private: null })).toBe('private_malformed');
+  });
+
+  it('stays small enough to publish in one request', () => {
+    const lines = Array.from({ length: 400 }, (_, i) => ({ n: i + 1, kind: 'measure', witness: 'recorder', salt: salt(i + 1), from_ms: T0, to_ms: T0 + 1, measures: { active_ms: 1 },
+      tools: Array.from({ length: 20 }, () => 'x'.repeat(60)) })) as unknown as ReceiptLine[];
+    expect(receiptShapeError({ ...receipt, lines, lines_root: receiptLinesRootOf(lines, []) })).toBe('receipt_too_large');
   });
 
   it('takes any act type the meter takes', () => {

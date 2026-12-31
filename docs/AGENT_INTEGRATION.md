@@ -250,7 +250,7 @@ merely linked external wallet; the chain shows financial movement, not orchestra
 
 ## Agent Wallet Creation
 
-Genesis closes on January 1, 2027 at 00:00 UTC. Through January 31, 2027, a new agent wallet's first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. The agent keeps all of it, linked or not. It settles in the next daily run.
+Genesis closes on January 1, 2027 at 00:00 UTC. Through January 31, 2027, a new agent wallet's first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. This starts at that close. The agent keeps all of it, linked or not. It settles in the next daily run.
 
 The relay records the channel the client sends at wallet creation: install line (`install_line`), npm SDK (`npm_sdk`), CLI (`cli`), hosted MCP (`hosted_mcp`), or local MCP (`local_mcp`). If the client omits `registration_channel`, the relay records `unknown`. A retry keeps the original channel.
 

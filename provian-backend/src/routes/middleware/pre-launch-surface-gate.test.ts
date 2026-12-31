@@ -413,6 +413,8 @@ describe('pre-launch surface gate', () => {
         '/v1/gates/outcomes',
         // An owner halts their agent. The owner's own wallet signature is the authorization.
         '/v1/agent-halts',
+        // The signed key directory and binding an agent chose to publish on its own hostname.
+        '/v1/agent-hosts',
 
         // (2) the agent rail
         '/v1/agent/wallet', '/v1/pe/propose-type',

@@ -57,7 +57,7 @@ A `work` line's type, count and times are proven by its acts. Its `detail` (tool
 - Lines are numbered from 1 with none missing. A hidden line keeps its number and leaves a commitment (`leaf`). `hidden.length` is how many are hidden. Show that number.
 - `lines_root` covers every line, hidden ones included, so hiding a line never changes it. An owner can later reveal a hidden line and anyone can match it to its commitment.
 - `private` is always present. With nothing to name, it holds `{}`.
-- A receipt has 1 to 400 lines, at least one of them visible, and at most 5,000 acts. `tools` and `models` hold up to 20 labels of 80 printable ASCII characters.
+- A receipt has 1 to 400 lines, at least one of them visible, and at most 5,000 acts. `tools` and `models` hold up to 20 labels of 80 printable ASCII characters. The whole receipt is at most 180,000 characters of canonical JSON.
 - `measures` may hold `active_ms`, `sessions`, `model_responses`, `input_tokens`, `output_tokens`, `commits`, `files_changed`, `lines_added`, `lines_removed`, `person_messages` and `directed_share_bps` (0 to 10,000). Each is a whole number.
 - A field this page does not name makes a receipt invalid, so nothing can ride along unseen.
 - A receipt holds the acts of one account, the issuer's own. An agent with its own wallet issues its own receipts.
@@ -120,9 +120,9 @@ One JSON file, at most 24 MB, holds everything needed to check a receipt.
 | `acts[]` | `{ n, batch, act_proof }` and either `act` or `redacted`: its line, the index of its batch, its path to `acts_root` and the act |
 | `statement` | Provian's signed statement |
 | `answers[]` | `{ statement, sealed }`: the client answers this file carries |
-| `keys[]` | The public keys (JWK) that signed the statement and the answers |
+| `keys[]` | The public keys (`{ kty, crv, x, kid }`) that signed the statement and the answers. A key the verifier doesn't already trust fails the check. |
 
-`act` is the PE protocol's act record: `{ pe_id, pe_hash, prev_hash, timestamp, action_type, pricing }`. It appears whole only when its `pricing` holds nothing readable (`private_pricing`, and optionally `hardware_witness` and `detail_hash`). Any other act appears as `redacted`: `{ leaf, pe_hash, action_type, timestamp }`. A commit the relay witnessed is one, because its record names the repository. The leaf proves a redacted act is in its batch, and Provian's statement covers the type and time.
+`act` is the PE protocol's act record: `{ pe_id, pe_hash, prev_hash, timestamp, action_type, pricing }`. It appears whole only when its `pricing` is sealed: `private_pricing` is ciphertext, and only `detail_hash` and `hardware_witness` may stand beside it. A `hardware_witness` is readable so anyone can check it. It holds a machine's public report and no content. Any other act appears as `redacted`: `{ leaf, pe_hash, action_type, timestamp }`. A commit the relay witnessed is one, because its record names the repository. The leaf proves a redacted act is in its batch, and Provian's statement covers the type and time.
 
 An evidence file never holds a prompt, code, a command, a conversation, a repository name or a client's email address in the clear.
 

@@ -156,6 +156,7 @@ import { createPledgesRouter } from './routes/pledges';
 import { createPEVerifyRouter } from './routes/pe-verify';
 import { createPresentRouter } from './routes/present';
 import { createAgentHaltsRouter } from './routes/agent-halts';
+import { createAgentHostPublishRouter, createAgentHostsRouter } from './routes/agent-hosts';
 import { isOpenApiPath } from './routes/middleware/open-api-cors';
 import { buildPeSchema } from './core/schema/pe-schema';
 import { createAgentContinuityRouter, createDeviceHardwareKeyRouter, createHumanContinuityRouter } from './routes/continuity';
@@ -4087,6 +4088,9 @@ app.use('/v1/present', createPresentRouter({
 }));
 // An owner halts their agent at every gate, or lifts the halt. The owner's signature authorizes it.
 app.use('/v1/agent-halts', createAgentHaltsRouter({ db, cache }));
+// The signed files behind https://<agent>.provian.ai/.well-known/…, and the agent's own publish routes.
+app.use('/v1/agent-hosts', createAgentHostsRouter({ db }));
+app.use('/v1/agent/wallet', createAgentHostPublishRouter({ db, authenticateAgent }));
 // Public gate approval receipt: answers only a caller holding the exact action hash, and signs
 // with the same presentation key, so the gate can check an approval before it runs the action.
 app.use('/v1/approvals', createApprovalReceiptRouter({ db }));

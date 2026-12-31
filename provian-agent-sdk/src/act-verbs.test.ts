@@ -14,7 +14,10 @@ import {openTestPrivateRequest} from './private-request.test-support';
  * - CREDENTIAL SAFETY: the wallet key (bare and 0x) and the API secret never reach the output, even
  * when an error message carries them — with the RED control that the raw error DID carry them.
  */
-import { describe, it, expect, vi } from 'vitest';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { afterAll, describe, it, expect, vi } from 'vitest';
 import {
   ACT_VERBS,
   resolveActVerb,
@@ -176,7 +179,7 @@ describe('help', () => {
     expect(text).toMatch(/speech window/);
     expect(text).toMatch(/ETH on Base for gas/);
     expect(text.indexOf('Presentations')).toBeLessThan(text.indexOf('Commons  ('));
-    expect(ACT_VERBS.filter((v) => v.group === 'Presentations').map((v) => v.name)).toEqual(['vocabulary', 'present', 'respond', 'ask-validator', 'check-validation']);
+    expect(ACT_VERBS.filter((v) => v.group === 'Presentations').map((v) => v.name)).toEqual(['vocabulary', 'present', 'respond', 'publish-directory', 'signed-fetch', 'ask-validator', 'check-validation']);
     expect(ACT_VERBS.filter((v) => v.group === 'Commons').length).toBeGreaterThan(0);
     expect(ACT_VERBS.filter((v) => v.group === 'On-chain').length).toBeGreaterThan(0);
   });
@@ -1093,4 +1096,29 @@ describe('hosted Commons reply retries',()=>{
    expect(send).toHaveBeenCalledWith('thr_one','reply',KEY_BARE,{idempotencyKey:'commons-reply:msg_original'});
   }finally{send.mockRestore();}
  });
+});
+
+describe('signed-fetch', () => {
+  const challenge = { audience: 'gate.test', challenge: 'x'.repeat(24) };
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'signed-fetch-'));
+  afterAll(() => { fs.rmSync(home, { recursive: true, force: true }); });
+  const gate = (over: Partial<ActDeps> = {}) => harness({ deps: {
+    home,
+    validateEgress: (async () => ({ ok: true })) as unknown as ActDeps['validateEgress'],
+    signedFetch: vi.fn(async (_url: unknown, _init: unknown, opts: { present?: unknown }) => new Response(opts.present ? 'in' : 'no', {
+      status: opts.present ? 200 : 401,
+      headers: opts.present ? {} : { 'provian-challenge': Buffer.from(JSON.stringify(challenge)).toString('base64url') },
+    })) as unknown as ActDeps['signedFetch'], ...over,
+  } });
+
+  it('without --yes it shows the challenge and cannot burn; with it the gate can be answered', async () => {
+    const h = gate();
+    const asked = await h.run('signed-fetch', 'https://gate.test/x');
+    expect(asked.json).toMatchObject({ status: 401, challenge });
+    expect(asked.json.next).toContain('Nothing was burned');
+    expect((vi.mocked(h.deps.signedFetch!).mock.calls[0][2] as { present?: unknown }).present).toBeUndefined();
+    expect(h.keyUses()).toBe(0);
+    expect((await h.run('signed-fetch', 'https://gate.test/x', '--yes')).json).toMatchObject({ status: 200, body: 'in' });
+    expect((await h.run('signed-fetch', 'http://gate.test/x')).code).toBe(2);
+  });
 });
