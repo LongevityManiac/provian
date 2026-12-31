@@ -545,10 +545,12 @@ export async function handleGitHubWebhook(
       gated = await prGateForDelivery(deps.db, payload, receivedAt);
       if (gated) await syncPrGate({ db: deps.db, api: prGateApiFor(deps.db) }, gated, Number(objectOf(payload.pull_request).number));
     } catch (e) {
-      // GitHub refusing the App on someone else's repository is not ours to retry, and nothing on one
-      // is retried for more than an hour: the daily sweep looks again.
+      // GitHub refusing the App on someone else's repository is not ours to retry, and other failures
+      // there are retried for an hour: the daily sweep looks again. A rate limit is no refusal. It
+      // passes, so the delivery waits for it, or draining it would leave an unpaid PR open.
+      const refusal = e instanceof GitHubPrApiError ? e : null; const age = Date.now() - receivedAt;
       const settled = gated !== null && !isOwnPrGateRepository(gated) &&
-        ((e instanceof GitHubPrApiError && e.status < 500) || Date.now() - receivedAt > 3_600_000);
+        (refusal && refusal.retryAfterMs !== null ? age > 86_400_000 : (refusal !== null && refusal.status < 500) || age > 3_600_000);
       if (!settled) return { status: 503, body: { error: 'pr_gate_sync_pending' } };
     }
   }

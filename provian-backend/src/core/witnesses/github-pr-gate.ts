@@ -12,7 +12,7 @@ import { verifyPresentation } from '../presentation/verify';
 import { GITHUB_WALLET_LINKS } from './github-identity-link';
 import { GitHubPrApiError, isOwnPrGateRepository, isPrGateRepository, objectOf, prGateRepoId, PR_GATE_REPOSITORIES,
   type OwnPrGateRepository, type PrGateApi, type PrGateRepository } from './github-pr-api';
-import { PR_GATE_CONFIGS_COLLECTION, readPrGateConfig, type PrGateAccount, type PrGateConfig } from './github-pr-gate-config';
+import { PR_GATE_CONFIGS_COLLECTION, readPrGateConfig, recordPrGateFacts, type PrGateAccount, type PrGateConfig } from './github-pr-gate-config';
 import { outsidePrGateCheck, outsidePrGateComment, outsidePrGateUrl, type OutsidePrGate, type PrGateCommentState } from './github-pr-gate-copy';
 import { enqueueGitHubTask, type GitHubTask } from './github-task-queue';
 
@@ -36,6 +36,8 @@ export interface PrGateDeps {
   readonly env?: NodeJS.ProcessEnv;
   readonly now?: () => number;
   readonly verify?: typeof verifyPresentation;
+  /** How old an answer from `api` may be, where it keeps answers for a moment. */
+  readonly answerAgeMs?: number;
 }
 export interface PrGateRow {
   repository: PrGateRepository;
@@ -66,6 +68,8 @@ export interface PrGateRow {
   reopen_refused_at?: number | null;
   /** A burn was presented while the gate held this PR closed; the sweep retries until it reopens. */
   reopen_due?: boolean;
+  /** Outside repositories only: when the sweep last tried this PR's burn. */
+  due_tried_at?: number;
   head_ref?: string;
   /** null when the PR's head repository (for example, a fork) was deleted. */
   head_repo_id?: number | null;
@@ -170,9 +174,17 @@ export function prGateComment(repo: OwnPrGateRepository, number: number, state: 
 
 }
 
+/** Takes in what GitHub just said about an outside repository. A private one has no gate: its pages would tell the public about it. */
+export async function observeRepository(deps: PrGateDeps, repo: PrGateRepository, seen: Record<string, unknown>, at: number): Promise<void> {
+  const hidden = seen.private !== false;
+  if (typeof seen.full_name === 'string') await recordPrGateFacts(deps.db, prGateRepoId(repo), { fullName: seen.full_name, private: hidden }, at, 60_000);
+  if (hidden) throw new PrGateError(404, 'gate_not_found');
+}
+
 /** The PR author comes from GitHub, never from the presenter or webhook sender. */
 export async function readGitHubPr(deps: PrGateDeps, repo: PrGateRepository, number: number): Promise<PrGateRow> {
   prGateId(repo, number);
+  const askedAt = (deps.now?.() ?? Date.now()) - (deps.answerAgeMs ?? 0);
   const pr = objectOf(await deps.api.call(repo, 'GET', `/pulls/${number}`));
   const author = objectOf(pr.user); const baseRepo = objectOf(objectOf(pr.base).repo);
   const sha = objectOf(pr.head).sha;
@@ -185,6 +197,7 @@ export async function readGitHubPr(deps: PrGateDeps, repo: PrGateRepository, num
       typeof baseSha !== 'string' || !SHA_RE.test(baseSha) || (pr.state !== 'open' && pr.state !== 'closed')) {
     throw new PrGateError(502, 'github_pr_binding_invalid');
   }
+  if (outside) await observeRepository(deps, repo, baseRepo, askedAt);
   return { repository: repo, number, author_id: String(author.id), author_login: author.login, head_sha: sha, state: pr.state,
     merged: pr.merged === true, draft: pr.draft === true,
     head_ref: typeof objectOf(pr.head).ref === 'string' ? objectOf(pr.head).ref as string : undefined,
@@ -324,7 +337,7 @@ export async function issuePrGateChallenge(deps: PrGateDeps, repo: PrGateReposit
     // Renewing a quote never invalidates an earlier still-live signed challenge.
     tx.create(deps.db.collection(PR_GATE_CHALLENGES_COLLECTION).doc(challengeId(challenge.challenge)), {
       pr_id: ref.id, author_id: row.author_id, presenter_id: presenter.id, envelope: challenge, ...(price !== null ? { price_atomic: price } : {}),
-      expire_at: Timestamp.fromMillis((now + 900 + 3600) * 1000),
+      expire_at: Timestamp.fromMillis((now + 900) * 1000 + (gate ? PR_GATE_LATE_MS : 3_600_000)),
     });
     if (saved?.author_wallet && (saved.author_wallet.wallet_id !== presenter.id || saved.author_wallet.address !== presenter.address || saved.author_wallet.github_id !== row.author_id)) throw new PrGateError(403, 'author_wallet_mismatch');
     tx.set(ref, { ...row, challenge, ...(price !== null ? { price_atomic: price } : {}), author_wallet: { wallet_id: presenter.id, address: presenter.address, github_id: row.author_id } }, { merge: true });
@@ -332,16 +345,59 @@ export async function issuePrGateChallenge(deps: PrGateDeps, repo: PrGateReposit
   });
 }
 
+/** How long after its challenge ends an outside gate still takes a presentation Provian signed in time. */
+export const PR_GATE_LATE_MS = 7 * 86_400_000;
+
+/** The challenge this presentation answers, when it was issued for this PR. */
+async function issuedFor(deps: PrGateDeps, prId: string, token: string) {
+  const presentation = decodePresentationToken(token);
+  if (!presentation || presentation.tier !== 'reputation' || typeof presentation.payload?.chal !== 'string') throw new PrGateError(403, 'reputation_presentation_required');
+  const ref = deps.db.collection(PR_GATE_CHALLENGES_COLLECTION).doc(challengeId(presentation.payload.chal));
+  const issued = (await ref.get()).data();
+  const envelope = issued?.envelope as ChallengeEnvelope | undefined;
+  if (!envelope || issued?.pr_id !== prId) throw new PrGateError(403, 'challenge_mismatch');
+  return { presentation, ref, issued, envelope };
+}
+
+/** Same cryptographic verification and fail-closed expectations as the reference gate. */
+async function verifyForPr(deps: PrGateDeps, repo: PrGateRepository, { presentation, envelope }: Awaited<ReturnType<typeof issuedFor>>,
+  presenter: { id: string; address: string }) {
+  const keys = loadCommerceAttestationKeys(deps.env);
+  if (!keys.ok) throw new PrGateError(503, 'presentation_keys_unavailable');
+  let nowSeconds = Math.floor((deps.now?.() ?? Date.now()) / 1000);
+  // Provian consumed the burn when it signed the presentation. If this gate or GitHub was down after
+  // that, the burn still counts: the time that must fall within the challenge is Provian's signed
+  // issue time. The challenge binds it to this one PR, and a burn clears a PR once.
+  if (!isOwnPrGateRepository(repo) && nowSeconds * 1000 <= (envelope.expiresAt ?? 0) * 1000 + PR_GATE_LATE_MS) {
+    nowSeconds = Math.min(nowSeconds, presentation.payload.iat);
+  }
+  const checked = await (deps.verify ?? verifyPresentation)(presentation, { publicKeys: keys.keys,
+    expectedAudience: PR_GATE_DOMAIN, expectedChallenge: envelope.challenge, expectedPresenter: presenter.id,
+    expectedRequester: { type: 'domain', id: PR_GATE_DOMAIN }, challengeDeadline: envelope.expiresAt, nowSeconds });
+  if (!checked.valid) throw new PrGateError(403, checked.reason);
+  if (!checked.requester || checked.requester.type !== 'domain' || checked.requester.id !== PR_GATE_DOMAIN ||
+      checked.payload.presenter_address !== presenter.address) throw new PrGateError(403, 'requester_or_presenter_mismatch');
+  return checked;
+}
+
 export async function acceptPrGatePresentation(deps: PrGateDeps, repo: PrGateRepository, number: number, token: string): Promise<void> {
   if (typeof token !== 'string' || token.length > 256 * 1024) throw new PrGateError(400, 'invalid_token');
+  // A challenge already issued is still honored after the maintainers turn the gate off.
+  const outside = await outsideGate(deps, repo);
+  const ref = deps.db.collection(PR_GATES_COLLECTION).doc(prGateId(repo, number));
+  const digest = crypto.createHash('sha256').update(token).digest('hex');
+  if (outside) {
+    // Only a presentation Provian signed for this PR reaches GitHub, so nobody else can spend the repository's allowance here.
+    const before = (await ref.get()).data() as PrGateRow | undefined;
+    if (before?.cleared?.token_sha256 !== digest && before?.pending?.token_sha256 !== digest) {
+      const found = await issuedFor(deps, ref.id, token);
+      await verifyForPr(deps, repo, found, { id: String(found.issued?.presenter_id ?? ''), address: found.envelope.presenter ?? '' });
+    }
+  }
   const row = await readGitHubPr(deps, repo, number);
   if (isPrGateOwner(row)) throw new PrGateError(409, 'repository_owner_exempt');
-  // A challenge already issued is still honored after the maintainers turn the gate off.
-  await outsideGate(deps, repo);
-  const ref = deps.db.collection(PR_GATES_COLLECTION).doc(prGateId(repo, number));
   const saved = (await ref.get()).data() as PrGateRow | undefined;
   if (!await acceptsBurn(deps, row)) throw new PrGateError(409, 'pr_not_open');
-  const digest = crypto.createHash('sha256').update(token).digest('hex');
   if (saved?.cleared) {
     const author = await resolvePrAuthor(deps, row, saved.cleared.presenter_id);
     if (!author) throw new PrGateError(403, 'author_wallet_mismatch');
@@ -357,26 +413,13 @@ export async function acceptPrGatePresentation(deps: PrGateDeps, repo: PrGateRep
       result?.pending ? 'burn_finality_pending_retry_same_token' : 'burn_revoked');
     return;
   }
-  const presentation = decodePresentationToken(token);
-  if (!presentation || presentation.tier !== 'reputation' || typeof presentation.payload?.chal !== 'string') throw new PrGateError(403, 'reputation_presentation_required');
-  const issuedRef = deps.db.collection(PR_GATE_CHALLENGES_COLLECTION).doc(challengeId(presentation.payload.chal));
-  const issued = (await issuedRef.get()).data();
-  const envelope = issued?.envelope as ChallengeEnvelope | undefined;
-  if (!envelope || issued?.pr_id !== ref.id || issued.author_id !== row.author_id) throw new PrGateError(403, 'challenge_mismatch');
+  const found = await issuedFor(deps, ref.id, token);
+  const { ref: issuedRef, issued, envelope } = found;
+  if (issued?.author_id !== row.author_id) throw new PrGateError(403, 'challenge_mismatch');
   const price = recordedPrice(repo, issued.price_atomic);
   const presenter = await resolvePrAuthor(deps, row, typeof issued?.presenter_id === 'string' ? issued.presenter_id : '');
   if (!presenter || presenter.address !== envelope.presenter) throw new PrGateError(403, 'author_wallet_mismatch');
-  const keys = loadCommerceAttestationKeys(deps.env);
-  if (!keys.ok) throw new PrGateError(503, 'presentation_keys_unavailable');
-  // Same cryptographic verification and fail-closed expectations as the reference gate.
-  const checked = await (deps.verify ?? verifyPresentation)(presentation, { publicKeys: keys.keys,
-    expectedAudience: PR_GATE_DOMAIN, expectedChallenge: envelope.challenge, expectedPresenter: presenter.id,
-    expectedRequester: { type: 'domain', id: PR_GATE_DOMAIN }, challengeDeadline: envelope.expiresAt,
-    nowSeconds: Math.floor((deps.now?.() ?? Date.now()) / 1000),
-  });
-  if (!checked.valid) throw new PrGateError(403, checked.reason);
-  if (!checked.requester || checked.requester.type !== 'domain' || checked.requester.id !== PR_GATE_DOMAIN ||
-      checked.payload.presenter_address !== presenter.address) throw new PrGateError(403, 'requester_or_presenter_mismatch');
+  const checked = await verifyForPr(deps, repo, found, presenter);
   if (await isHalted(deps.db, presenter.id)) throw new PrGateError(403, PRESENTER_HALTED);
   const burnId = checked.presentation_id;
   if (!/^[a-f0-9]{64}$/.test(burnId)) throw new PrGateError(403, 'burn_id_invalid');
@@ -404,6 +447,7 @@ export async function acceptPrGatePresentation(deps: PrGateDeps, repo: PrGateRep
     tx.create(seenRef, { pr: ref.id, author_id: row.author_id, token_sha256: digest, verified_at: receipt.at, final });
     // Every accepted burn enters the sweep set; a sync that finds the PR open and paid takes it out.
     tx.set(ref, { ...row, ...(final ? { cleared: receipt } : { pending: receipt }), reopen_due: true }, { merge: true });
+    if (outside) tx.update(deps.db.collection(PR_GATE_CONFIGS_COLLECTION).doc(String(outside.repo_id)), { due_after: receipt.at });
     return final;
   });
   if (!final) throw new PrGateError(425, 'burn_finality_pending_retry_same_token');
@@ -429,7 +473,7 @@ export async function finalizePrGatePending(deps: PrGateDeps, repo: PrGateReposi
 }
 
 /** Reconcile from GitHub's current state, never from a stale webhook head. */
-export async function syncPrGate(deps: PrGateDeps, repo: PrGateRepository, number: number): Promise<void> {
+export async function syncPrGate(deps: PrGateDeps, repo: PrGateRepository, number: number, budgetMs = 90_000): Promise<void> {
   const lockRef = deps.db.collection('github_pr_gate_locks_v1').doc(String(prGateRepoId(repo)));
   const lease = crypto.randomUUID(); const now = deps.now?.() ?? Date.now();
   await deps.db.runTransaction(async (tx) => {
@@ -438,11 +482,11 @@ export async function syncPrGate(deps: PrGateDeps, repo: PrGateRepository, numbe
     tx.set(lockRef, { token: lease, until: now + 180_000 });
   });
   const api = deps.api;
-  // Every real API call has a 15s socket deadline. Stop issuing calls after 90s,
+  // Every real API call has a 15s socket deadline. Stop issuing calls after 90s or less,
   // well before the 180s lease can be reassigned; renew ownership before writes.
   const guarded: PrGateDeps = { ...deps, api: { call: async (r, method, suffix, body) => {
     const at = deps.now?.() ?? Date.now();
-    if (at - now > 90_000) throw new PrGateError(503, 'gate_sync_deadline_retry');
+    if (at - now > budgetMs) throw new PrGateError(503, 'gate_sync_deadline_retry');
     await deps.db.runTransaction(async (tx) => {
       const lock = (await tx.get(lockRef)).data();
       if (lock?.token !== lease || Number(lock.until) - at < 30_000) throw new PrGateError(503, 'gate_sync_lease_lost');
@@ -534,7 +578,7 @@ export async function syncPrGate(deps: PrGateDeps, repo: PrGateRepository, numbe
     } else {
       try { await guarded.api.call(repo, 'POST', `/issues/${number}/labels`, { labels: [PR_GATE_LABEL] }); }
       // The label is only a marker: an outside repository that refuses it is still gated.
-      catch (e) { if (!gate || !(e instanceof GitHubPrApiError)) throw e; }
+      catch (e) { if (!gate || !(e instanceof GitHubPrApiError) || e.retryAfterMs !== null) throw e; }
     }
     // Checks describe a commit; the App independently enforces this PR’s stored
     // clearance and the owner's current-head review before every merge.
@@ -584,7 +628,10 @@ export async function syncPrGate(deps: PrGateDeps, repo: PrGateRepository, numbe
 }
 
 /** The daily sweep's bounds on repositories Provian does not own: webhooks do the work, this only catches a lost one. */
-export const PR_GATE_SWEEP = { repositories: 25, pullsPerRepository: 20, budgetMs: 90_000, givenUpAfterMs: 30 * 86_400_000 } as const;
+export const PR_GATE_SWEEP = { repositories: 25,
+  /** Burns still waiting on finality or a reopen, on their own clock so stuck ones never use up the open-PR check's time. */
+  duePerRepository: 5, dueBudgetMs: 30_000,
+  pullsPerRepository: 20, budgetMs: 60_000, syncMs: 30_000, givenUpAfterMs: 30 * 86_400_000 } as const;
 
 export async function sweepPrGates(deps: PrGateDeps,
   enqueue: (task: GitHubTask) => Promise<void> = enqueueGitHubTask): Promise<{ checked: number; failed: number }> {
@@ -599,7 +646,7 @@ export async function sweepPrGates(deps: PrGateDeps,
     }
   };
   const settle = async (repo: PrGateRepository, number: number): Promise<PrGateRow | undefined> => {
-    await syncPrGate(deps, repo, number); checked++;
+    await (isOwnPrGateRepository(repo) ? syncPrGate(deps, repo, number) : syncPrGate(deps, repo, number, PR_GATE_SWEEP.syncMs)); checked++;
     const saved = (await deps.db.collection(PR_GATES_COLLECTION).doc(prGateId(repo, number)).get()).data() as PrGateRow | undefined;
     if (saved?.pending) await enqueue({ kind: 'pr_gate', repo, number, burnId: saved.pending.burn_id });
     return saved;
@@ -618,10 +665,8 @@ export async function sweepPrGates(deps: PrGateDeps,
       if (now && !now.cleared && !now.pending) tx.update(ref, { reopen_due: false });
     });
   };
-  const due = (repo?: OwnPrGateRepository) => {
-    const rows = deps.db.collection(PR_GATES_COLLECTION).where('reopen_due', '==', true);
-    return (repo ? rows.where('repository', '==', repo) : rows).limit(500).get();
-  };
+  const due = (repo: PrGateRepository) =>
+    deps.db.collection(PR_GATES_COLLECTION).where('reopen_due', '==', true).where('repository', '==', repo).limit(500).get();
   for (const repo of Object.keys(PR_GATE_REPOSITORIES) as OwnPrGateRepository[]) {
     await attempt(repo, async () => {
       for (let page = 1; ; page++) {
@@ -633,29 +678,55 @@ export async function sweepPrGates(deps: PrGateDeps,
     });
     for (const doc of (await due(repo)).docs) await attempt(repo, () => settleDue(doc.data() as PrGateRow, doc.id));
   }
-  await sweepOutsideGates(deps, attempt, settle, settleDue, (await due()).docs);
+  await sweepOutsideBurns(deps, attempt, settleDue, due);
+  await sweepOutsideGates(deps, attempt, settle);
   if (ownFailure !== undefined) throw ownFailure;
   return { checked, failed };
 }
 
+type Attempt = (repo: PrGateRepository, work: () => Promise<void>) => Promise<void>;
+
+/** Finishes burns whose task was lost: a few for each repository, the ones tried longest ago first, so no stuck PR holds up another. */
+async function sweepOutsideBurns(deps: PrGateDeps, attempt: Attempt, settleDue: (saved: PrGateRow, docId: string) => Promise<void>,
+  due: (repo: PrGateRepository) => Promise<FirebaseFirestore.QuerySnapshot>): Promise<void> {
+  const started = Date.now(); const now = deps.now?.() ?? started;
+  const spent = () => Date.now() - started > PR_GATE_SWEEP.dueBudgetMs;
+  const waiting = await deps.db.collection(PR_GATE_CONFIGS_COLLECTION).where('due_after', '<=', now)
+    .orderBy('due_after').limit(PR_GATE_SWEEP.repositories).get();
+  for (const doc of waiting.docs) {
+    if (spent()) return;
+    const config = doc.data() as PrGateConfig;
+    const repo: PrGateRepository = `${config.repo_id}`;
+    // Take its turn first, so a repository whose burns are stuck goes to the back like any other.
+    await doc.ref.update({ due_after: now });
+    await attempt(repo, async () => {
+      if (config.private) return;
+      let rows = (await due(repo)).docs;
+      // Nothing can be reopened where the App is gone, nor will a branch missing for a month come back by itself.
+      // Opening the PR's gate page still checks it at any time.
+      const over = rows.filter((row) => config.installation_id === null || now - Number((row.data() as PrGateRow).cleared?.at ?? now) > PR_GATE_SWEEP.givenUpAfterMs);
+      for (const row of over) await row.ref.update({ reopen_due: false });
+      rows = rows.filter((row) => !over.includes(row));
+      const tried = (row: FirebaseFirestore.QueryDocumentSnapshot): number => (row.data() as PrGateRow).due_tried_at ?? 0;
+      for (const row of rows.sort((a, b) => tried(a) - tried(b)).slice(0, PR_GATE_SWEEP.duePerRepository)) {
+        if (spent()) return;
+        await row.ref.update({ due_tried_at: now });
+        await attempt(repo, () => settleDue(row.data() as PrGateRow, row.id));
+      }
+      if ((await due(repo)).docs.length > 0) return;
+      // Transactional, so a burn accepted meanwhile keeps the repository in line.
+      await deps.db.runTransaction(async (tx) => {
+        if ((await tx.get(doc.ref)).data()?.due_after === now) tx.update(doc.ref, { due_after: null });
+      });
+    });
+  }
+}
+
 /** A fixed amount of work a day, however many repositories run the gate; the ones checked longest ago go first. */
-async function sweepOutsideGates(deps: PrGateDeps, attempt: (repo: PrGateRepository, work: () => Promise<void>) => Promise<void>,
-  settle: (repo: PrGateRepository, number: number) => Promise<PrGateRow | undefined>,
-  settleDue: (saved: PrGateRow, docId: string) => Promise<void>,
-  due: ReadonlyArray<{ id: string; data: () => unknown }>): Promise<void> {
+async function sweepOutsideGates(deps: PrGateDeps, attempt: Attempt,
+  settle: (repo: PrGateRepository, number: number) => Promise<PrGateRow | undefined>): Promise<void> {
   const started = Date.now(); const now = deps.now?.() ?? started;
   const spent = () => Date.now() - started > PR_GATE_SWEEP.budgetMs;
-  for (const doc of due) {
-    const saved = doc.data() as PrGateRow;
-    if (!isPrGateRepository(saved.repository) || isOwnPrGateRepository(saved.repository) || !Number.isSafeInteger(saved.number)) continue;
-    if (spent()) return;
-    const config = await readPrGateConfig(deps.db, prGateRepoId(saved.repository));
-    // Nothing can be reopened where the App is gone, nor will a branch missing for a month come back by itself.
-    // Opening the PR's gate page still checks it at any time.
-    if (!config || config.installation_id === null || config.private || (saved.cleared && now - saved.cleared.at > PR_GATE_SWEEP.givenUpAfterMs)) {
-      await deps.db.collection(PR_GATES_COLLECTION).doc(doc.id).update({ reopen_due: false });
-    } else await attempt(saved.repository, () => settleDue(saved, doc.id));
-  }
   const waiting = await deps.db.collection(PR_GATE_CONFIGS_COLLECTION).where('sweep_after', '<=', now)
     .orderBy('sweep_after').limit(PR_GATE_SWEEP.repositories).get();
   for (const doc of waiting.docs) {
@@ -665,6 +736,11 @@ async function sweepOutsideGates(deps: PrGateDeps, attempt: (repo: PrGateReposit
     // Take its turn first, so a repository that fails goes to the back like any other.
     await doc.ref.update({ sweep_after: now });
     await attempt(repo, async () => {
+      // Its gate resumes once GitHub says the repository is public again.
+      if (config.private) {
+        const seen = objectOf(await deps.api.call(repo, 'GET', ''));
+        await observeRepository(deps, repo, seen, now);
+      }
       const rows = await deps.api.call(repo, 'GET', '/pulls?state=open&sort=created&direction=desc&per_page=100&page=1');
       if (!Array.isArray(rows)) throw new Error('github_pulls_invalid');
       const held = rows.map(objectOf).filter((row) => typeof row.created_at === 'string' && Date.parse(row.created_at) >= config.enabled_at);

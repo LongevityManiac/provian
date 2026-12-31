@@ -13,7 +13,6 @@ export interface GateSetupRateLimiter { checkRateLimitStrict(key: string, limit:
 /** Maintainer setup. Public paths: every one but the sign-in itself needs a session GitHub approved, checked in the handler. */
 export function createGitHubPrGateSetupRouter(db: Firestore, cache: GateSetupRateLimiter, overrides?: Partial<PrGateSetupDeps>): Router {
   const router = Router();
-  const deps: PrGateSetupDeps = { db, api: prGateApiFor(db), ...overrides };
   const run = (action: (req: Request, session: string) => Promise<Record<string, unknown>>) => async (req: Request, res: Response): Promise<void> => {
     res.set('Cache-Control', 'no-store');
     if (process.env.GITHUB_PR_GATE_ENABLED !== 'true') { res.status(503).json({ error: 'pr_gate_unavailable' }); return; }
@@ -30,6 +29,11 @@ export function createGitHubPrGateSetupRouter(db: Firestore, cache: GateSetupRat
     const answer = await cache.checkRateLimitStrict(key, limit, seconds);
     if (!answer.allowed) throw new PrGateError(answer.error ? 503 : 429, answer.error ? 'pr_gate_unavailable' : 'rate_limited');
   };
+  const deps: PrGateSetupDeps = { db, api: prGateApiFor(db), ...overrides, lookupAllowed: async (githubId) => {
+    await within(`pr-gate-setup:account:${githubId}`, 60, 3600);
+    // Two App calls each, out of the 5,000 an hour the App has for minting every repository's token.
+    await within('pr-gate-setup:lookups', 1000, 3600);
+  } };
   const ip = (req: Request): string => rateLimitIpKey(req.ip || req.socket.remoteAddress || 'unknown');
   router.post('/sign-in', run(async (req) => {
     await within(`pr-gate-sign-in:ip:${ip(req)}`, 10, 600);

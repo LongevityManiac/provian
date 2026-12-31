@@ -1,8 +1,8 @@
 import type { DocumentData } from 'firebase-admin/firestore';
 /** Operational timestamps/cursor only; no amount, identity or work content. */
 export const PRIVATE_RANGE_FIELDS: Readonly<Record<string, readonly string[]>> = {
-  github_webhook_inbox_v1: ['available_at'],
-  github_pr_gate_repositories_v1: ['sweep_after'],
+  github_webhook_inbox_v1: ['available_at', 'install_check_at'],
+  github_pr_gate_repositories_v1: ['sweep_after', 'due_after'],
   mint_compliance_events_v1: ['location_expires_at_ms'],
   wallet_jurisdiction_sessions_v1: ['retention_until_ms'],
   pvt9_claim_ledger_v1: ['created_at'],
