@@ -17,7 +17,7 @@ vi.mock('../../../../provian-backend/src/core/observability/ops-counters', () =>
 vi.mock('../../../../provian-backend/src/core/meter/meter-store', () => ({ METER_ACT_KEYS_COLLECTION: 'meter_act_keys_v1', METER_BATCHES_COLLECTION: 'meter_batches_v1' }));
 
 import { ChainNonceError } from '../../security/chainNonce';
-import { receiptAnswerAad, verifyReceiptEvidence, type ReceiptCrypto, type ReceiptEvidence } from '../../meter/receipt-wire';
+import { receiptAnswerAad, receiptEmailCommitmentOf, verifyReceiptEvidence, type ReceiptCrypto, type ReceiptEvidence } from '../../meter/receipt-wire';
 import { findPendingBurn, listPendingBurns, listPurposedBurns, obtainBroadcastBurn } from '../../presentation/pendingBurns';
 import { draftReceipt, lineOf, sealReceiptText, setHidden, setNames, type DraftRequest, type ReceiptState } from '../receiptBuild';
 import {
@@ -35,7 +35,7 @@ interface RelayReceipts {
     startReceipt(deps: RelayDeps, body: unknown): Promise<Row>;
     putActs(deps: RelayDeps, id: string, token: string, body: unknown): Promise<Row>;
     publishReceipt(deps: RelayDeps, id: string, token: string, body: unknown): Promise<Row>;
-    readEvidence(db: unknown, id: string): Promise<ReceiptEvidence>;
+    evidenceText(db: unknown, row: unknown): AsyncGenerator<string>;
 }
 interface RelayStore { readPublished(db: unknown, id: string): Promise<{ status: string; digest: string; published_at_ms: number; receipt_json: string }> }
 const at = (path: string): string => resolve(__dirname, '../../../../', path);
@@ -116,16 +116,27 @@ async function world(request: Partial<DraftRequest> = {}, options: { verified?: 
     const calls: string[] = [];
     /** The route's own error shape, around the relay's own functions. A reply can be lost after the work is done. */
     let lose: RegExp | null = null;
+    let least = FIVE.toString();
+    /** Replies the relay gives instead of doing the work, by call. */
+    const next = new Map<string, Reply[]>();
     const relay: PublishDeps['relay'] = async (method, suffix, sent, token = ''): Promise<Reply> => {
         const body = sent === undefined ? undefined : JSON.parse(JSON.stringify(sent)) as unknown;
         const id = /^\/(rcp_[0-9a-f]{32})/.exec(suffix)?.[1] ?? '';
-        const what = `${method} ${id === '' ? 'start' : suffix.replace(id, 'id')}`;
+        const what = `${method} ${suffix === '' ? 'start' : suffix.replace(id, 'id')}`;
         calls.push(what);
         const answer = async (): Promise<Reply> => {
             try {
                 if (method === 'GET') {
                     const row = await readPublished(deps.db, id);
                     return { status: 200, retryAfterMs: null, body: { status: row.status, digest: row.digest, published_at_ms: row.published_at_ms, receipt: JSON.parse(row.receipt_json), answers } };
+                }
+                if (suffix === '/preflight') {
+                    // The relay's own check of the account, as its route answers it.
+                    const { issuer, actor_id } = body as { issuer: { address: string }; actor_id: string };
+                    const row = [...fake.store].find(([k, v]) => k.startsWith('wallets/') && String(v.address).toLowerCase() === issuer.address)?.[1];
+                    if (row === undefined) return { status: 403, body: { error: 'issuer_not_found' }, retryAfterMs: null };
+                    if (row.user_id !== actor_id) return { status: 403, body: { error: 'act_of_another_account' }, retryAfterMs: null };
+                    return { status: 200, body: { ok: true, minimum_burn_atomic: least }, retryAfterMs: null };
                 }
                 const result = suffix === '' ? await relayCode.startReceipt(deps, body)
                     : suffix.endsWith('/acts') ? await relayCode.putActs(deps, id, token, body) : await relayCode.publishReceipt(deps, id, token, body);
@@ -136,7 +147,8 @@ async function world(request: Partial<DraftRequest> = {}, options: { verified?: 
                 return { status, body: { error: reason, ...(acts !== undefined ? { acts } : {}) }, retryAfterMs: null };
             }
         };
-        const reply = await answer();
+        const scripted = next.get(what)?.shift();
+        const reply = scripted ?? await answer();
         if (lose?.test(what)) throw new Error('network request failed');
         return reply;
     };
@@ -149,7 +161,7 @@ async function world(request: Partial<DraftRequest> = {}, options: { verified?: 
     const storage = memory();
     const app: PublishDeps = {
         store, address: ADDRESS, accountId: async () => USER, approve: chain.approve, burnOutcome: chain.outcome, burnStorage: storage,
-        funds: async () => ({ pvt: 6n * 10n ** 18n, eth: 10n ** 15n, gas: 10n ** 12n }), floorAtomic: async () => FIVE, shownFloorAtomic: FIVE,
+        funds: async () => ({ pvt: 6n * 10n ** 18n, eth: 10n ** 15n, gas: 10n ** 12n }), shownFloorAtomic: FIVE,
         openBatches: async (hashes) => ({
             missing: new Set(hashes.filter((h) => !fake.store.has(`meter_batches_v1/${h}`))),
             found: new Map(hashes.flatMap((h) => {
@@ -166,8 +178,12 @@ async function world(request: Partial<DraftRequest> = {}, options: { verified?: 
         return made;
     };
     const publish = (id: string, over: Partial<PublishDeps> = {}) => publishReceipt(id, { ...app, ...over });
-    const evidence = (id: string) => relayCode.readEvidence(deps.db, id);
-    return { who, fake, chain, app, make, publish, evidence, storage, store, calls, answers, setLose: (v: RegExp | null) => { lose = v; } };
+    const evidence = async (id: string): Promise<ReceiptEvidence> => {
+        let text = '';
+        for await (const piece of relayCode.evidenceText(deps.db, await readPublished(deps.db, id))) text += piece;
+        return JSON.parse(text) as ReceiptEvidence;
+    };
+    return { who, fake, chain, app, make, publish, evidence, storage, store, calls, answers, next, setLose: (v: RegExp | null) => { lose = v; }, setLeast: (v: bigint) => { least = v.toString(); } };
 }
 const code = (run: Promise<unknown>): Promise<string> => run.then(() => 'published', (e: unknown) => (e instanceof ReceiptPublishError ? `${e.code}${e.burned ? ' burned' : ''}` : String(e)));
 
@@ -213,12 +229,16 @@ describe('app to relay to verifier', () => {
         const { receipt_id, link_key } = await w.make();
         await w.publish(receipt_id);
         const digest = (await w.store.load(receipt_id))?.published?.digest;
-        const jws = `e30.${Buffer.from(JSON.stringify({ receipt_id, digest, answer: 'questioned', lines: [1], answered_at_ms: NOW })).toString('base64url')}.AA`;
+        const email_commitment = receiptEmailCommitmentOf('dana@client.example', '7'.repeat(32));
+        const jws = `e30.${Buffer.from(JSON.stringify({ receipt_id, digest, answer: 'questioned', lines: [1], answered_at_ms: NOW, email_commitment })).toString('base64url')}.AA`;
         w.answers.push({ statement: jws, sealed: sealReceiptText(link_key, receiptAnswerAad(receipt_id), { email: 'dana@client.example', email_salt: '7'.repeat(32), text: 'Which day?' }) });
         const view = await readReceipt(receipt_id, link_key, w.app.relay);
-        expect(view?.answers).toEqual([{ answer: 'questioned', lines: [1], answered_at_ms: NOW, email: 'dana@client.example', text: 'Which day?' }]);
+        expect(view?.answers).toEqual([{ answer: 'questioned', lines: [1], answered_at_ms: NOW, opened: true, email: 'dana@client.example', text: 'Which day?' }]);
         const other = await readReceipt(receipt_id, 'A'.repeat(43), w.app.relay);
-        expect(other?.answers[0]).toMatchObject({ email: null, text: null });
+        expect(other?.answers[0]).toMatchObject({ opened: false, email: null, text: null });
+        // RED: an address other than the one that took the code is never shown.
+        w.answers[0] = { statement: jws, sealed: sealReceiptText(link_key, receiptAnswerAad(receipt_id), { email: 'ceo@client.example', email_salt: '7'.repeat(32), text: 'Approved' }) };
+        expect((await readReceipt(receipt_id, link_key, w.app.relay))?.answers[0]).toMatchObject({ opened: true, email: null, text: 'Approved' });
     });
 });
 
@@ -227,8 +247,7 @@ describe('nothing is burned for a receipt that can\'t be published', () => {
         ['no ETH on Base', { funds: async () => ({ pvt: 10n ** 20n, eth: 1n, gas: 2n }) }, 'NEEDS_ETH'],
         ['too little PVT', { funds: async () => ({ pvt: FIVE - 1n, eth: 0n, gas: 2n }) }, 'NOT_ENOUGH_PVT'],
         ['a balance that can\'t be read', { funds: async () => { throw new Error('rpc'); } }, 'BALANCE_UNKNOWN'],
-        ['a floor that can\'t be read', { floorAtomic: async () => null }, 'FLOOR_UNKNOWN'],
-        ['a floor above the one shown', { floorAtomic: async () => 2n * FIVE }, 'FLOOR_CHANGED'],
+        ['a burn other than the one shown', { shownFloorAtomic: 2n * FIVE }, 'FLOOR_CHANGED'],
         ['another wallet', { address: `0x${'9'.repeat(40)}` }, 'WRONG_WALLET'],
         ['an account the relay does not have', { accountId: async () => null }, 'ACCOUNT_NOT_READY'],
         ['a batch the relay does not know', { openBatches: async () => ({ missing: new Set<string>(), found: new Map() }) }, 'BATCH_UNKNOWN'],
@@ -248,6 +267,96 @@ describe('nothing is burned for a receipt that can\'t be published', () => {
         await w.store.save(broken);
         expect(await code(w.publish(s.receipt_id))).toBe('WOULD_NOT_VERIFY');
         expect(w.chain.prompts).toBe(0);
+    });
+});
+
+describe('before the burn', () => {
+    it('asks the relay about the account first, then for the open proofs, then burns', async () => {
+        const made = await w.make();
+        const order: string[] = [];
+        const relay: PublishDeps['relay'] = async (method, suffix, body, token) => {
+            order.push(suffix.replace(made.receipt_id, 'id') || 'start');
+            return w.app.relay(method, suffix, body, token);
+        };
+        const openBatches: PublishDeps['openBatches'] = async (h) => { order.push('proofs'); return w.app.openBatches(h); };
+        const approve: PublishDeps['approve'] = async (run, burning) => { order.push('burn'); return w.app.approve(run, burning); };
+        expect(await code(w.publish(made.receipt_id, { relay, openBatches, approve }))).toBe('published');
+        expect(order.slice(0, 5)).toEqual(['/id', '/preflight', 'proofs', 'burn', 'start']);
+    });
+
+    it.each([['issuer_not_found', `wallets/hw_1`, null], ['act_of_another_account', 'wallets/hw_1', 'user_2']] as const)('RED: %s burns nothing', async (_reason, key, user) => {
+        const { receipt_id } = await w.make();
+        const row = w.fake.store.get(key) as Row;
+        if (user === null) w.fake.store.delete(key);
+        else w.fake.store.set(key, { ...row, user_id: user });
+        expect(await code(w.publish(receipt_id))).toBe('ACCOUNT_NOT_READY');
+        expect([w.chain.prompts, w.chain.burns]).toEqual([0, 0]);
+        w.fake.store.set(key, row);
+        expect(await code(w.publish(receipt_id))).toBe('published');
+    });
+
+    it('burns exactly what the relay asks for, and only after the person was shown it', async () => {
+        const { receipt_id } = await w.make();
+        w.setLeast(6n * 10n ** 18n);
+        expect(await code(w.publish(receipt_id))).toBe('FLOOR_CHANGED');
+        expect(await code(w.publish(receipt_id, { shownFloorAtomic: 6n * 10n ** 18n }))).toBe('published');
+        expect((await w.evidence(receipt_id)).burn.amount_atomic).toBe((6n * 10n ** 18n).toString());
+    });
+
+    it('saves a proof that has reached Base since the draft was made', async () => {
+        const made = await w.make();
+        const open = made.batches.findIndex((b) => b.anchor === undefined);
+        expect(open).toBeGreaterThanOrEqual(0);
+        const anchor = { day: '2026-12-30', segment: 2, proof: [], merkle_root: `0x${'AB'.repeat(32)}` };
+        const openBatches: PublishDeps['openBatches'] = async (hashes) => {
+            const known = await w.app.openBatches(hashes);
+            return known && { missing: known.missing, found: new Map([...known.found].map(([h, r]) => [h, { ...r, anchor }])) };
+        };
+        // The stand-in root does not fold, so the rehearsal stops it: the new proof is what was checked.
+        expect(await code(w.publish(made.receipt_id, { openBatches }))).toBe('WOULD_NOT_VERIFY');
+        expect((await w.store.load(made.receipt_id))?.batches[open].anchor).toEqual({ ...anchor, merkle_root: anchor.merkle_root.toLowerCase() });
+        expect(w.chain.burns).toBe(0);
+    });
+});
+
+describe('after the burn', () => {
+    const says = (status: number, error: string): Reply => ({ status, body: { error }, retryAfterMs: null });
+
+    it.each([['burn_already_used', 409], ['burn_not_verified', 400], ['batch_unknown', 409], ['burn_revoked', 409]] as const)('RED: %s is not believed when the receipt is already published', async (reason, status) => {
+        const { receipt_id } = await w.make();
+        w.setLose(/id\/publish$/);
+        await code(w.publish(receipt_id));
+        w.setLose(null);
+        // The first look misses it, and the relay then refuses the repeat.
+        w.next.set('GET /id', [says(404, 'receipt_not_found')]);
+        w.next.set('POST start', [says(status, reason)]);
+        expect(await code(w.publish(receipt_id))).toBe('published');
+        expect(w.chain.burns).toBe(1);
+    });
+
+    it('waits out 429, 503 and an expired draft with the same burn', async () => {
+        const { receipt_id } = await w.make();
+        w.next.set('POST start', [says(429, 'rate_limited'), says(503, 'burn_not_mined_yet')]);
+        w.next.set('POST /id/publish', [says(410, 'draft_expired'), says(503, 'base_unavailable')]);
+        expect(await code(w.publish(receipt_id))).toBe('published');
+        expect([w.chain.prompts, w.chain.burns]).toEqual([1, 1]);
+    });
+
+    it('a receipt refused for good stays as it was, and its burn publishes the next one', async () => {
+        const { receipt_id } = await w.make();
+        w.next.set('POST /id/publish', [says(409, 'batch_unknown')]);
+        expect(await code(w.publish(receipt_id))).toBe('REFUSED burned');
+        const held = await w.store.load(receipt_id);
+        expect([held?.fixed, held?.burn_free, held?.signed !== undefined]).toEqual([true, true, true]);
+        expect(await code(w.publish(receipt_id))).toBe('REFUSED burned');
+        const second = await adoptFreeBurn(await w.make(), w.app);
+        expect(second.burn).toEqual(held?.burn);
+        expect(second.fixed).toBeUndefined();
+        expect((await w.store.load(receipt_id))?.burn).toBeUndefined();
+        expect(await code(w.publish(second.receipt_id))).toBe('published');
+        expect(w.chain.burns).toBe(1);
+        // The approval names a burn only when it makes one.
+        expect(w.chain.said).toEqual([FIVE, null]);
     });
 });
 
@@ -286,18 +395,22 @@ describe('one receipt, one burn', () => {
         w.setLose(null);
         await w.publish(receipt_id);
         expect(w.chain.prompts).toBe(1);
-        // Control: an edit in between needs the owner's signature again, and still no second burn.
-        const second = await w.make();
-        w.setLose(/POST start$/);
-        await code(w.publish(second.receipt_id));
-        w.setLose(null);
-        const held = await w.store.load(second.receipt_id);
+    });
+
+    it('RED: once its burn is made, the person can\'t change the receipt', async () => {
+        const { receipt_id } = await w.make();
+        w.setLose(/publish$/);
+        expect(await code(w.publish(receipt_id))).toBe('RELAY_UNREACHABLE burned');
+        const held = await w.store.load(receipt_id);
         if (held === null) throw new Error('gone');
-        await w.store.save(setNames(held, { title: 'New title' }));
-        expect(await code(w.publish(second.receipt_id))).toBe('published');
-        expect([w.chain.prompts, w.chain.burns]).toEqual([3, 2]);
-        // The approval names a burn only when it makes one.
-        expect(w.chain.said).toEqual([FIVE, FIVE, null]);
+        expect(held.fixed).toBe(true);
+        expect(() => setNames(held, { title: 'New title' })).toThrow('receipt_fixed');
+        expect(() => setHidden(held, 1, true)).toThrow('receipt_fixed');
+        // Control: changed anyway, the relay's published receipt is no longer this one.
+        const { signed: _signed, ...changed } = held;
+        w.setLose(null);
+        await w.store.save({ ...changed, names: { title: 'New title' } });
+        expect(await code(w.publish(receipt_id))).toBe('ID_TAKEN burned');
     });
 
     it('two taps at once are one try', async () => {

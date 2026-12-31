@@ -76,7 +76,7 @@ export default function PublishedReceipt({ state, onBack }: { state: ReceiptStat
                     <View key={`${a.answered_at_ms}-${i}`} style={styles.card}>
                         <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: '600' }}>{t(`workReceipts.answer.${a.answer}`)}</Text>
                         <Text style={styles.small}>{[a.email, dayText(a.answered_at_ms), ...(a.lines.length > 0 ? [t('workReceipts.aboutLines', { lines: a.lines.join(', ') })] : [])].filter(Boolean).join(' · ')}</Text>
-                        {a.email === null ? <Text style={styles.small}>{t('workReceipts.sealedAnswer')}</Text> : a.text !== null && <Text style={styles.text}>{a.text}</Text>}
+                        {!a.opened ? <Text style={styles.small}>{t('workReceipts.sealedAnswer')}</Text> : a.text !== null && <Text style={styles.text}>{a.text}</Text>}
                     </View>
                 ))}
 

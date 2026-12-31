@@ -6173,7 +6173,7 @@
       "RECEIPT_CHANGED": "Provian n’a pas pu confirmer qui a vu une partie de ce travail : les lignes ont changé. Vérifiez-les, puis terminez. Il n’y a pas de seconde destruction.",
       "NOTHING_LEFT": "Provian n’a pas pu confirmer qui a vu ce travail : il ne reste rien à montrer. Votre destruction est enregistrée pour votre prochain reçu.",
       "ID_TAKEN": "Provian a déjà un autre reçu avec ce numéro. Créez un nouveau brouillon.",
-      "REFUSED": "Provian n’a pas accepté ce reçu. Votre destruction est enregistrée. Vérifiez le brouillon et réessayez."
+      "REFUSED": "Provian n’a pas accepté ce reçu. Votre destruction est enregistrée pour votre prochain reçu."
     },
     "linkTitle": "Lien pour votre client",
     "linkNote": "La partie après # ouvre les noms et les notes. Donnez le lien complet uniquement aux personnes qui peuvent les lire. Gardez-en une copie : Provian ne peut pas le récupérer.",

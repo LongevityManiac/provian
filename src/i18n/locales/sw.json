@@ -6173,7 +6173,7 @@
       "RECEIPT_CHANGED": "Provian haikuweza kuthibitisha nani aliona sehemu ya kazi hii, kwa hiyo mistari imebadilika. Ikague, kisha umalize. Hakuna uchomaji wa pili.",
       "NOTHING_LEFT": "Provian haikuweza kuthibitisha nani aliona kazi hii, kwa hiyo hakuna kilichobaki cha kuonyesha. Uchomaji wako umehifadhiwa kwa risiti yako ijayo.",
       "ID_TAKEN": "Provian tayari ina risiti tofauti yenye nambari hii. Tengeneza rasimu mpya.",
-      "REFUSED": "Provian haikukubali risiti hii. Uchomaji wako umehifadhiwa. Kagua rasimu na ujaribu tena."
+      "REFUSED": "Provian haikukubali risiti hii. Uchomaji wako umehifadhiwa kwa risiti yako ijayo."
     },
     "linkTitle": "Kiungo cha mteja wako",
     "linkNote": "Sehemu iliyo baada ya # hufungua majina na maelezo. Mpe kiungo kizima mtu anayeruhusiwa kuyasoma tu. Weka nakala: Provian haiwezi kukirejesha.",

@@ -6173,7 +6173,7 @@
       "RECEIPT_CHANGED": "Provian no pudo confirmar quién vio parte de este trabajo, así que las líneas cambiaron. Revísalas y termina. No hay una segunda quema.",
       "NOTHING_LEFT": "Provian no pudo confirmar quién vio este trabajo, así que no queda nada que mostrar. Tu quema está guardada para tu próximo recibo.",
       "ID_TAKEN": "Provian ya tiene un recibo distinto con este número. Crea un borrador nuevo.",
-      "REFUSED": "Provian no aceptó este recibo. Tu quema está guardada. Revisa el borrador e inténtalo de nuevo."
+      "REFUSED": "Provian no aceptó este recibo. Tu quema está guardada para tu próximo recibo."
     },
     "linkTitle": "Enlace para tu cliente",
     "linkNote": "La parte después de # abre los nombres y las notas. Da el enlace completo solo a quien pueda leerlos. Guarda una copia: Provian no puede recuperarlo.",

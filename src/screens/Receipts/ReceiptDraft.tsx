@@ -114,7 +114,8 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
             if (error instanceof ReceiptPublishError) {
                 // The card for a short wallet says it, with the balance.
                 const onCard = funded !== null && (error.code === 'NEEDS_ETH' || error.code === 'NOT_ENOUGH_PVT');
-                if (!onCard) setProblem(t(`workReceipts.error.${error.code}`));
+                // A receipt that is closed says so where the button was.
+                if (!onCard && !(error.code === 'REFUSED' && kept?.burn_free === true)) setProblem(t(`workReceipts.error.${error.code}`));
             }
             else if (error instanceof ReceiptBuildError) setProblem(t(`workReceipts.problem.${error.code}`));
             else if (!(error instanceof BiometricAuthError)) setProblem(errorDisplayCopy(error instanceof Error ? error.message : t('common.error')));
@@ -141,13 +142,14 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
     };
 
     const busy = stage !== null;
-    // Once it is signed for its burn the relay may already have it, so the words stay as signed.
-    const locked = busy || state.signed !== undefined;
+    // Once its burn is made the relay may already have it, so nothing on it changes.
+    const locked = busy || state.fixed === true;
+    const closed = state.burn_free === true;
     const hidden = hiddenCount(state);
     const waiting = actsNotAnchored(state);
     const burned = state.burn !== undefined;
     const amount = typeof floor === 'bigint' ? pvtText(floor) : '';
-    const short = burned || typeof floor !== 'bigint' || funds === null ? null : fundsProblem(funds, floor);
+    const short = burned || closed || typeof floor !== 'bigint' || funds === null ? null : fundsProblem(funds, floor);
 
     return (
         <ReceiptFrame title={t('workReceipts.draftTitle')} onBack={onBack}>
@@ -204,7 +206,8 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
             ))}
 
             <Text accessibilityRole="header" style={styles.section}>{t('workReceipts.publishTitle')}</Text>
-            {burned ? <Text style={styles.text}>{t('workReceipts.finishBody')}</Text>
+            {closed ? <Text style={styles.text}>{t(burned ? 'workReceipts.error.REFUSED' : 'workReceipts.problem.RECEIPT_INVALID')}</Text>
+                : burned ? <Text style={styles.text}>{t('workReceipts.finishBody')}</Text>
                 : floor === 'loading' ? <ActivityIndicator color={COLORS.primaryLight} />
                     : floor === null ? <>
                         <Text style={styles.text}>{t('workReceipts.error.FLOOR_UNKNOWN')}</Text>
@@ -231,7 +234,8 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
                     <ActivityIndicator color={COLORS.primaryLight} />
                     <Text style={[styles.text, styles.grow]}>{`${t(`workReceipts.stage.${stage}`)} ${t('workReceipts.keepOpen')}`}</Text>
                 </View>
-            ) : (burned || typeof floor === 'bigint') && short === null && (
+            ) : closed ? <PrimaryAction label={t('workReceipts.make')} stockIcon="add" onPress={() => navigation.navigate('MakeReceipt')} testID="make-another" />
+                : (burned || typeof floor === 'bigint') && short === null && (
                 <PrimaryAction label={burned ? t('workReceipts.finishButton') : t('workReceipts.burnButton', { amount })} onPress={() => void publish()}
                     testID="publish-receipt" />
             )}

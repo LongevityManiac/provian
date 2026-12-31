@@ -6173,7 +6173,7 @@
       "RECEIPT_CHANGED": "Provian could not confirm who saw some of this work, so the lines changed. Check them, then finish. There is no second burn.",
       "NOTHING_LEFT": "Provian could not confirm who saw this work, so there is nothing left to show. Your burn is saved for your next receipt.",
       "ID_TAKEN": "Provian already has a different receipt with this number. Make a new draft.",
-      "REFUSED": "Provian did not accept this receipt. Your burn is saved. Check the draft and try again."
+      "REFUSED": "Provian did not accept this receipt. Your burn is saved for your next receipt."
     },
     "linkTitle": "Link for your client",
     "linkNote": "The part after # opens the names and notes. Give the whole link only to people who may read them. Keep a copy: Provian can't recover it.",

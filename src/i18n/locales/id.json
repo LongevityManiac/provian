@@ -6173,7 +6173,7 @@
       "RECEIPT_CHANGED": "Provian tidak bisa mengonfirmasi siapa yang melihat sebagian pekerjaan ini, jadi barisnya berubah. Periksa, lalu selesaikan. Tidak ada pembakaran kedua.",
       "NOTHING_LEFT": "Provian tidak bisa mengonfirmasi siapa yang melihat pekerjaan ini, jadi tidak ada yang tersisa untuk ditampilkan. Pembakaran Anda tersimpan untuk tanda terima berikutnya.",
       "ID_TAKEN": "Provian sudah punya tanda terima lain dengan nomor ini. Buat draf baru.",
-      "REFUSED": "Provian tidak menerima tanda terima ini. Pembakaran Anda tersimpan. Periksa draf dan coba lagi."
+      "REFUSED": "Provian tidak menerima tanda terima ini. Pembakaran Anda tersimpan untuk tanda terima berikutnya."
     },
     "linkTitle": "Tautan untuk klien Anda",
     "linkNote": "Bagian setelah # membuka nama dan catatan. Berikan tautan lengkap hanya kepada orang yang boleh membacanya. Simpan salinannya: Provian tidak bisa memulihkannya.",

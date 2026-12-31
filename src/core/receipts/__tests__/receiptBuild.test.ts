@@ -116,11 +116,14 @@ describe('hiding and names', () => {
         expect(() => sealDraft(setNames(s, { title: 'x'.repeat(201) }))).toThrow('TEXT_TOO_LONG');
     });
 
-    it('an edit drops the signature made for the older words', async () => {
-        const s: ReceiptState = { ...await draft(), burn: { tx_hash: '0x1', amount_atomic: '5' }, signed: { receipt: sealDraft(await draft()), burn_tx: '0x1', signature: '0x' } };
-        for (const next of [setNames(s, {}), setHidden(s, 1, true), addNote(s, 'hi')]) {
-            expect(next.signed).toBeUndefined();
-            expect(next.burn).toEqual(s.burn);
+    it('RED: nothing on a receipt changes once its burn is made', async () => {
+        const open = { ...await draft(), burn: { tx_hash: '0x1', amount_atomic: '5' } };
+        const fixed = { ...open, fixed: true };
+        const edits: ((s: ReceiptState) => ReceiptState)[] = [(s) => setNames(s, {}), (s) => setHidden(s, 1, true), (s) => addNote(s, 'hi')];
+        for (const edit of edits) {
+            expect(() => edit(fixed)).toThrow('receipt_fixed');
+            // Control: a draft that took over a saved burn is still open.
+            expect(edit(open).burn).toEqual(open.burn);
         }
     });
 

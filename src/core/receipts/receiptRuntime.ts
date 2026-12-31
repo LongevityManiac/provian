@@ -22,7 +22,7 @@ import { useWalletStore } from '../../store/walletStore';
 import { translate } from '../../i18n/translate';
 import { accountIn, draftReceipt, projectsIn, ReceiptBuildError, type DraftRequest, type OpenBatches, type ReceiptState } from './receiptBuild';
 import {
-    adoptFreeBurn, publishReceipt, pvtText, readReceipt, receiptRelay, type BurnFunds, type PublishedReceipt, type PublishedReceiptView, type PublishStage,
+    adoptFreeBurn, publishReceipt, pvtText, readReceipt, receiptRelay, RECEIPT_MIN_BURN_ATOMIC, type BurnFunds, type PublishedReceipt, type PublishedReceiptView, type PublishStage,
 } from './receiptPublish';
 import { receiptStore } from './receiptStore';
 
@@ -79,7 +79,9 @@ export async function makeDraft(collected: CollectedPes, request: DraftRequest):
 /** The least one receipt burns, from the relay. Null when it could not be read: a burn never runs at a guess. */
 export async function receiptFloor(): Promise<bigint | null> {
     const floor = await RelayAPIService.getPresentationFloor();
-    return floor === null ? null : ethers.parseUnits(String(floor.pe_fact), 18);
+    if (floor === null) return null;
+    const least = ethers.parseUnits(String(floor.pe_fact), 18);
+    return least > RECEIPT_MIN_BURN_ATOMIC ? least : RECEIPT_MIN_BURN_ATOMIC;
 }
 
 /** PVT held, ETH held on Base and the ETH one burn may cost. */
@@ -127,7 +129,7 @@ export function publishDraft(receiptId: string, shownFloorAtomic: bigint, onStag
                 sign: async (text) => new ActionWallet(await SeedManager.getEVMPrivateKey(action), action).signMessage(text),
             }),
         ),
-        funds: receiptFunds, burnOutcome, floorAtomic: receiptFloor, shownFloorAtomic, openBatches, relay: relay(), onStage,
+        funds: receiptFunds, burnOutcome, shownFloorAtomic, openBatches, relay: relay(), onStage,
     });
 }
 

@@ -2,9 +2,11 @@
  * Publish a drafted work receipt and read one back (docs/WORK_RECEIPTS.md).
  *
  * Publishing spends PVT, so every step can be repeated: the draft and the burn's hash are saved
- * before the burn is sent, and trying again takes up the same receipt and the same burn. Everything
- * that can be checked without the relay's private records is checked before the burn, with the
- * published verifier itself. One approval covers the burn and the owner's signature.
+ * before the burn is sent, and trying again takes up the same receipt and the same burn. Before the
+ * burn the relay is asked whether it takes this account, the proof of every open batch is asked for
+ * again, and the published verifier runs over the whole evidence. After it the person can't change
+ * the draft, and the relay is asked what it published before any refusal is believed. One approval
+ * covers the burn and the owner's signature.
  */
 import { ed25519 } from '@noble/curves/ed25519';
 import { verifyMessage } from 'ethers';
@@ -13,18 +15,21 @@ import {
     forgetPurposedBurn, listPurposedBurns, movePurposedBurn, obtainPurposedBurn, restartPurposedBurn, type BurnDeps,
 } from '../presentation/pendingBurns';
 import {
-    actPricingIsSealed, receiptAnswerAad, receiptDigestOf, receiptPrivateAad, receiptRedactedDigestOf, receiptSealedOk, receiptShapeError,
+    actPricingIsSealed, receiptAnswerAad, receiptDigestOf, receiptEmailCommitmentOf, receiptPrivateAad, receiptRedactedDigestOf, receiptSealedOk, receiptShapeError,
     receiptSigningText, redactAct, verifyReceiptEvidence, RECEIPT_EVIDENCE_SCHEMA, RECEIPT_ISS, RECEIPT_SPEC_URL, RECEIPT_STATEMENT_TYP,
     type Receipt, type ReceiptAct, type ReceiptAnswerEntry, type ReceiptBatch, type ReceiptCrypto, type ReceiptWitness,
 } from '../meter/receipt-wire';
 import { batchLeafOf } from '../meter/meter-wire';
 import {
-    byteLength, fromBase64Url, groupWork, openReceiptText, receiptLink, RECEIPT_PART_MAX_BYTES, replaceWork, sealDraft, toBase64Url,
+    byteLength, fromBase64Url, groupWork, openReceiptText, receiptAnchorOf, receiptLink, RECEIPT_PART_MAX_BYTES, replaceWork, sealDraft, toBase64Url,
     type OpenBatches, type ReceiptState,
 } from './receiptBuild';
 
 const MAX_PARTS = 120;
-const MAX_EVIDENCE_BYTES = 24 * 1024 * 1024;
+/** 24 MB, less the 2 MB the relay keeps free for answers. */
+const MAX_EVIDENCE_BYTES = 22 * 1024 * 1024;
+/** The most ciphertext one answer may hold. */
+const ANSWER_MAX_SEALED_CHARS = 8_000;
 const NO_BURN = `0x${'0'.repeat(64)}`;
 /** The least a receipt may burn, by its published format. The relay may ask for more. */
 export const RECEIPT_MIN_BURN_ATOMIC = 5_000_000_000_000_000_000n;
@@ -68,9 +73,7 @@ export interface PublishDeps {
     readonly approve: <T>(run: (wallet: ApprovedWallet) => Promise<T>, burning: bigint | null) => Promise<T>;
     readonly funds: (amountAtomic: bigint) => Promise<BurnFunds>;
     readonly burnOutcome: (txHash: string) => Promise<'mined' | 'reverted' | 'pending' | 'unknown'>;
-    /** `GET /v1/present/floor`, tier `pe_fact`, or null when it could not be read. */
-    readonly floorAtomic: () => Promise<bigint | null>;
-    /** The floor the person was shown. A different one is never burned without asking again. */
+    /** The burn the person was shown. A different one is never made without asking again. */
     readonly shownFloorAtomic: bigint;
     readonly openBatches: (batchHashes: readonly string[]) => Promise<OpenBatches | null>;
     readonly relay: ReceiptRelay;
@@ -220,13 +223,27 @@ export async function rehearse(state: ReceiptState, receipt: Receipt): Promise<{
     return null;
 }
 
-/** Every visible batch still waiting for Base has to be one the relay knows, exactly as it is here. */
-async function unknownBatch(state: ReceiptState, ask: PublishDeps['openBatches']): Promise<'unreachable' | 'unknown' | null> {
-    const waiting = [...new Set(uploadOf(state).map((a) => a.batch))].map((i) => state.batches[i]).filter((b) => b.anchor === undefined);
-    if (waiting.length === 0) return null;
+/**
+ * Ask again for the proof of every batch that has none, and take in those now on Base. `unknown` is
+ * true when a visible act's batch is not one the relay knows, exactly as it is here.
+ */
+async function refreshProofs(state: ReceiptState, ask: PublishDeps['openBatches']): Promise<{ readonly state: ReceiptState; readonly unknown: boolean } | null> {
+    const waiting = state.batches.filter((b) => b.anchor === undefined);
+    if (waiting.length === 0) return { state, unknown: false };
     const known = await ask(waiting.map((b) => b.batch_hash)).catch(() => null);
-    if (known === null) return 'unreachable';
-    return waiting.every((b) => known.found.get(b.batch_hash)?.batch_leaf === batchLeafOf(b)) ? null : 'unknown';
+    if (known === null) return null;
+    const recordOf = (b: ReceiptBatch) => {
+        const record = known.found.get(b.batch_hash);
+        return record?.batch_leaf === batchLeafOf(b) ? record : undefined;
+    };
+    const visible = new Set(uploadOf(state).map((a) => a.batch));
+    return {
+        unknown: state.batches.some((b, i) => b.anchor === undefined && visible.has(i) && recordOf(b) === undefined),
+        state: { ...state, batches: state.batches.map((b) => {
+            const anchor = b.anchor === undefined ? recordOf(b)?.anchor : undefined;
+            return anchor ? { ...b, anchor: receiptAnchorOf(anchor) } : b;
+        }) },
+    };
 }
 
 /** Whether this wallet can burn now. Checked before the button, and again before the burn. */
@@ -261,6 +278,10 @@ export async function adoptFreeBurn(state: ReceiptState, deps: Pick<PublishDeps,
         if (moved === null) continue;
         const next: ReceiptState = { ...state, burn: { tx_hash: moved.txHash.toLowerCase(), amount_atomic: moved.amountAtomic } };
         await deps.store.save(next);
+        if (owner !== null) {
+            const { burn: _moved, ...left } = owner;
+            await deps.store.save(left);
+        }
         return next;
     }
     return state;
@@ -315,7 +336,7 @@ async function publishNow(receiptId: string, deps: PublishDeps): Promise<Publish
         }
         if (there.status === 200) {
             const signed = state.signed?.receipt;
-            if (signed === undefined || there.body.digest !== receiptDigestOf(signed)) throw stop('ID_TAKEN');
+            if (signed === undefined || there.body.digest !== receiptDigestOf(signed)) throw state.burn === undefined ? stop('ID_TAKEN') : await giveUp('ID_TAKEN');
             return finish(there.body.status, signed);
         }
         if (there.body.error !== 'receipt_not_found') throw stop('RELAY_UNREACHABLE', reasonOf(there));
@@ -324,9 +345,17 @@ async function publishNow(receiptId: string, deps: PublishDeps): Promise<Publish
     /** This burn can never publish anything. The next try makes a new one, and says so first. */
     const dropBurn = async (code: PublishProblem): Promise<ReceiptPublishError> => {
         await restartPurposedBurn(deps.address, purpose, deps.burnStorage);
-        const { burn: _burn, signed: _signed, ...rest } = state;
+        const { burn: _burn, signed: _signed, fixed: _fixed, ...rest } = state;
         await keep(rest);
         return stop(code);
+    };
+
+    /** This receipt can never be published. Its burn is kept for the next one. */
+    const giveUp = async (code: PublishProblem, detail = ''): Promise<ReceiptPublishError> => {
+        const kept = (await listPurposedBurns(deps.address, deps.burnStorage)).find((b) => b.purpose === purpose && b.txHash);
+        const burn = state.burn ?? (kept === undefined ? undefined : { tx_hash: kept.txHash.toLowerCase(), amount_atomic: kept.amountAtomic });
+        await keep({ ...state, ...(burn === undefined ? {} : { burn }), fixed: true, burn_free: true });
+        return new ReceiptPublishError(code, true, detail);
     };
 
     deps.onStage?.('checking');
@@ -334,21 +363,26 @@ async function publishNow(receiptId: string, deps: PublishDeps): Promise<Publish
     // An earlier try may have finished without hearing so. This also shows the relay is there before any burn.
     const done = await published(state.burn === undefined ? 2 : 6);
     if (done !== null) return done;
+    if (state.burn_free === true) throw new ReceiptPublishError('REFUSED', true);
 
     if (state.signed === undefined || state.burn === undefined || state.signed.burn_tx !== state.burn.tx_hash) {
-        const receipt = sealDraft(state);
-        const wrong = await rehearse(state, receipt);
-        if (wrong !== null) throw stop(wrong.code, wrong.detail);
         const kept = (await listPurposedBurns(deps.address, deps.burnStorage)).find((b) => b.purpose === purpose && b.txHash);
+        const first = state.burn === undefined && kept === undefined;
         let amount = BigInt(state.burn?.amount_atomic ?? kept?.amountAtomic ?? 0);
-        if (state.burn === undefined && kept === undefined) {
+        if (first) {
             const account = await deps.accountId().catch(() => null);
             if (account === null || account !== state.actor_id) throw stop('ACCOUNT_NOT_READY');
-            const batches = await unknownBatch(state, deps.openBatches);
-            if (batches !== null) throw stop(batches === 'unknown' ? 'BATCH_UNKNOWN' : 'RELAY_UNREACHABLE');
-            const floor = await deps.floorAtomic().catch(() => null);
-            if (floor === null) throw stop('FLOOR_UNKNOWN');
-            amount = floor > RECEIPT_MIN_BURN_ATOMIC ? floor : RECEIPT_MIN_BURN_ATOMIC;
+            amount = await preflight(deps, state, sleep).catch((error: unknown) => { throw stop(error instanceof Refusal ? error.code : 'RELAY_UNREACHABLE'); });
+        }
+        const proofs = await refreshProofs(state, deps.openBatches);
+        if (proofs !== null && proofs.state.batches.some((b, i) => b !== state.batches[i])) await keep(proofs.state);
+        // With a burn already made the relay itself decides at publish.
+        if (first && proofs === null) throw stop('RELAY_UNREACHABLE');
+        if (first && proofs?.unknown === true) throw stop('BATCH_UNKNOWN');
+        const receipt = sealDraft(state);
+        const wrong = await rehearse(state, receipt);
+        if (wrong !== null) throw first ? stop(wrong.code, wrong.detail) : await giveUp('REFUSED', wrong.detail);
+        if (first) {
             if (amount !== deps.shownFloorAtomic) throw stop('FLOOR_CHANGED');
             const funds = await deps.funds(amount).catch(() => null);
             if (funds === null) throw stop('BALANCE_UNKNOWN');
@@ -378,10 +412,10 @@ async function publishNow(receiptId: string, deps: PublishDeps): Promise<Publish
                     // Its hash is saved once it is signed, so the next try finds it.
                     throw stop('BURN_NOT_FINISHED', error instanceof Error ? error.message : '');
                 }
-                await keep({ ...state, burn });
+                await keep({ ...state, burn, fixed: true });
             }
             const signature = await wallet.sign(receiptSigningText(receipt, burn.tx_hash));
-            await keep({ ...state, signed: { receipt, burn_tx: burn.tx_hash, signature } });
+            await keep({ ...state, fixed: true, signed: { receipt, burn_tx: burn.tx_hash, signature } });
         }, burning);
     }
 
@@ -393,22 +427,22 @@ async function publishNow(receiptId: string, deps: PublishDeps): Promise<Publish
         });
         if (reply.status === 200) return finish(reply.body.status, signed.receipt);
         const reason = reasonOf(reply);
+        // Another tab took over the upload, or the relay's day-long draft ran out: start the upload again.
+        if (['upload_token_invalid', 'part_missing', 'receipt_changed', 'draft_expired'].includes(reason) && restarts < 2) continue;
+        if (reply.status >= 500 || reply.status === 429 || typeof reply.body.error !== 'string') {
+            throw stop(reason === 'burn_not_mined_yet' ? 'BURN_WAITING' : 'RELAY_UNREACHABLE', reason);
+        }
+        if (reason === 'burn_not_available') throw stop('BURN_WAITING');
+        // A refusal can answer a repeat of a request that did publish, so ask what is there before believing it.
+        const mine = await published(6);
+        if (mine !== null) return mine;
         const refused = Array.isArray(reply.body.acts) ? reply.body.acts.filter((a): a is string => typeof a === 'string') : [];
         if (refused.length > 0 && (reason === 'act_witness_not_confirmed' || reason === 'hardware_report_not_confirmed')) {
             const next = correct(state, reason, new Set(refused));
-            if (next === null) throw stop('REFUSED', reason);
-            if (next.lines.every((l) => l.hidden)) {
-                await keep({ ...next, burn_free: true });
-                throw stop('NOTHING_LEFT');
-            }
+            if (next === null) throw await giveUp('REFUSED', reason);
+            if (next.lines.every((l) => l.hidden)) throw await giveUp('NOTHING_LEFT');
             await keep(next);
             throw stop('RECEIPT_CHANGED');
-        }
-        // Another tab took over the upload, or a draft expired in between: start the upload again.
-        if (['upload_token_invalid', 'part_missing', 'receipt_changed'].includes(reason) && restarts < 2) continue;
-        if (reason === 'receipt_already_published' || reason === 'burn_already_used') {
-            const mine = await published(2);
-            if (mine !== null) return mine;
         }
         if (reason === 'burn_already_used') throw await dropBurn('BURN_USED');
         if (reason === 'burn_revoked') throw await dropBurn('BURN_REVOKED');
@@ -417,14 +451,25 @@ async function publishNow(receiptId: string, deps: PublishDeps): Promise<Publish
             if (await deps.burnOutcome(burn.tx_hash).catch(() => 'pending' as const) === 'reverted') throw await dropBurn('BURN_REVERTED');
             throw stop('BURN_NOT_VERIFIED');
         }
-        if (reason === 'burn_not_mined_yet' || reason === 'burn_not_available') throw stop('BURN_WAITING');
-        if (reason === 'receipt_id_taken') throw stop('ID_TAKEN');
-        if (reply.status >= 500 || reply.status === 429) throw stop('RELAY_UNREACHABLE', reason);
-        // Refused for good as signed: open the draft for changes again. The burn stays with it.
-        const { signed: _signed, ...open } = state;
-        await keep(open);
-        throw stop('REFUSED', reason);
+        // Refused for good as signed. The draft stays as it is, and its burn goes to the next receipt.
+        throw await giveUp(reason === 'receipt_id_taken' ? 'ID_TAKEN' : 'REFUSED', reason);
     }
+}
+
+class Refusal extends Error {
+    constructor(readonly code: PublishProblem) {
+        super(code);
+    }
+}
+
+/** Whether the relay takes receipts from this wallet and account, and the least it asks to be burned. */
+async function preflight(deps: PublishDeps, state: ReceiptState, sleep: (ms: number) => Promise<void>): Promise<bigint> {
+    const reply = await settled(() => deps.relay('POST', '/preflight', { issuer: state.issuer, actor_id: state.actor_id }), sleep, 2);
+    if (reply.body.error === 'issuer_not_found' || reply.body.error === 'act_of_another_account') throw new Refusal('ACCOUNT_NOT_READY');
+    const least = reply.body.minimum_burn_atomic;
+    if (reply.status !== 200 || reply.body.ok !== true) throw new Refusal('RELAY_UNREACHABLE');
+    if (typeof least !== 'string' || !/^[1-9][0-9]{0,40}$/.test(least)) throw new Refusal('FLOOR_UNKNOWN');
+    return BigInt(least) > RECEIPT_MIN_BURN_ATOMIC ? BigInt(least) : RECEIPT_MIN_BURN_ATOMIC;
 }
 
 /** Start, upload and publish once. Returns the reply that ended it. */
@@ -478,7 +523,9 @@ export interface ReceiptAnswerView {
     readonly answer: 'approved' | 'milestone_accepted' | 'questioned';
     readonly lines: readonly number[];
     readonly answered_at_ms: number;
-    /** Null when this link key does not open the answer. */
+    /** Whether this link key opens the answer. */
+    readonly opened: boolean;
+    /** The address that confirmed the answer with a code. */
     readonly email: string | null;
     readonly text: string | null;
 }
@@ -495,11 +542,15 @@ function answerOf(entry: ReceiptAnswerEntry, id: string, digest: string, linkKey
         const said: unknown = JSON.parse(appReceiptCrypto.decodeBase64Url(entry.statement.split('.')[1]));
         if (!isRec(said) || said.receipt_id !== id || said.digest !== digest || typeof said.answered_at_ms !== 'number'
             || (said.answer !== 'approved' && said.answer !== 'milestone_accepted' && said.answer !== 'questioned')) return null;
-        const words = receiptSealedOk(entry.sealed) ? openReceiptText(linkKey, receiptAnswerAad(id), entry.sealed) : null;
+        const words = receiptSealedOk(entry.sealed) && entry.sealed.ciphertext.length <= ANSWER_MAX_SEALED_CHARS
+            ? openReceiptText(linkKey, receiptAnswerAad(id), entry.sealed) : null;
+        // The relay can't read the sealed words, so an address is shown only when it is the one it sent the code to.
+        const confirmed = typeof words?.email === 'string' && typeof words.email_salt === 'string'
+            && receiptEmailCommitmentOf(words.email, words.email_salt) === said.email_commitment;
         return {
             answer: said.answer, answered_at_ms: said.answered_at_ms,
             lines: Array.isArray(said.lines) ? said.lines.filter((n): n is number => typeof n === 'number') : [],
-            email: typeof words?.email === 'string' ? words.email : null, text: typeof words?.text === 'string' && words.text !== '' ? words.text : null,
+            opened: words !== null, email: confirmed ? words?.email as string : null, text: typeof words?.text === 'string' && words.text !== '' ? words.text : null,
         };
     } catch {
         return null;

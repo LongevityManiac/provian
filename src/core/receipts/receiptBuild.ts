@@ -84,9 +84,11 @@ export interface ReceiptState {
     readonly left_out: readonly LeftOut[];
     /** The burn that publishes this receipt, written before it is sent. */
     readonly burn?: { readonly tx_hash: string; readonly amount_atomic: string };
-    /** The receipt exactly as the owner signed it, for that burn. Editing the draft drops it. */
+    /** The receipt exactly as the owner signed it, for that burn. */
     readonly signed?: { readonly receipt: Receipt; readonly burn_tx: string; readonly signature: string };
-    /** Nothing on this receipt can be shown any more; its burn publishes the next one. */
+    /** Set once a burn was made for this receipt or it was signed. From then on the person can't change it. */
+    readonly fixed?: boolean;
+    /** This receipt can never be published; its burn publishes the next one. */
     readonly burn_free?: boolean;
     readonly published?: { readonly at_ms: number; readonly status: 'confirming' | 'confirmed'; readonly digest: string };
 }
@@ -231,6 +233,11 @@ export interface OpenBatches {
         readonly batch_leaf: string;
         readonly anchor: { readonly day: string; readonly segment?: number; readonly proof: readonly string[]; readonly merkle_root: string } | null;
     }>;
+}
+
+/** A batch's place on Base, as a receipt writes it. */
+export function receiptAnchorOf(a: { readonly day: string; readonly segment?: number; readonly proof: readonly string[]; readonly merkle_root: string }): NonNullable<ReceiptBatch['anchor']> {
+    return { day: a.day, ...(a.segment !== undefined ? { segment: a.segment } : {}), proof: a.proof.map((p) => p.toLowerCase()), merkle_root: a.merkle_root.toLowerCase() };
 }
 
 // ─── lines ──────────────────────────────────────────────────────────────────────
@@ -396,8 +403,7 @@ export function draftReceipt(input: {
                 continue;
             }
             if (record?.anchor) {
-                const { day, segment, proof, merkle_root } = record.anchor;
-                batch = { ...batch, anchor: { day, ...(segment !== undefined ? { segment } : {}), proof: proof.map((p) => p.toLowerCase()), merkle_root: merkle_root.toLowerCase() } };
+                batch = { ...batch, anchor: receiptAnchorOf(record.anchor) };
             }
         }
         const witness = receiptWitnessOf(act, batch.device_id);
@@ -441,10 +447,10 @@ export function draftReceipt(input: {
 
 // ─── editing ────────────────────────────────────────────────────────────────────
 
-/** Any change to the words or the lines makes an earlier signature worthless, so it goes. */
+/** A receipt the relay may already hold is never changed: an earlier try may have published it without the app hearing so. */
 function edited(state: ReceiptState, change: Partial<ReceiptState>): ReceiptState {
-    const { signed: _signed, ...rest } = state;
-    return { ...rest, ...change };
+    if (state.fixed === true) throw new Error('receipt_fixed');
+    return { ...state, ...change };
 }
 export function setNames(state: ReceiptState, names: ReceiptNames): ReceiptState {
     return edited(state, { names });
@@ -465,14 +471,16 @@ export function removeNote(state: ReceiptState, n: number): ReceiptState {
     if (state.lines[n - 1]?.kind !== 'note') throw new ReceiptBuildError('LINE_NOT_FOUND');
     return edited(state, { lines: state.lines.filter((_, i) => i !== n - 1) });
 }
-/** The same draft with other work lines, as when the relay could not confirm a witness. */
+/** The same draft with other work lines, after the relay refused a witness by name. It has to be signed again. */
 export function replaceWork(state: ReceiptState, work: readonly SavedWorkLine[], leftOut: number): ReceiptState {
     const before = state.left_out.find((l) => l.reason === 'relay_did_not_confirm')?.count ?? 0;
-    return edited(state, {
+    const { signed: _signed, ...rest } = state;
+    return {
+        ...rest,
         lines: [...work, ...state.lines.filter((l) => l.kind !== 'work' || l.hidden)],
         left_out: leftOut === 0 ? state.left_out
             : [...state.left_out.filter((l) => l.reason !== 'relay_did_not_confirm'), { reason: 'relay_did_not_confirm', count: before + leftOut }],
-    });
+    };
 }
 
 export const hiddenCount = (state: Pick<ReceiptState, 'lines'>): number => state.lines.filter((l) => l.hidden).length;

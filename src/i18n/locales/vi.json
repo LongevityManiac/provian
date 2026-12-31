@@ -6173,7 +6173,7 @@
       "RECEIPT_CHANGED": "Provian không xác nhận được ai đã chứng kiến một phần công việc này nên các dòng đã thay đổi. Hãy kiểm tra rồi hoàn tất. Không có lần đốt nào khác.",
       "NOTHING_LEFT": "Provian không xác nhận được ai đã chứng kiến công việc này nên không còn gì để hiển thị. Lần đốt của bạn được lưu cho biên nhận tiếp theo.",
       "ID_TAKEN": "Provian đã có một biên nhận khác với số này. Hãy tạo bản nháp mới.",
-      "REFUSED": "Provian không chấp nhận biên nhận này. Lần đốt của bạn đã được lưu. Hãy kiểm tra bản nháp và thử lại."
+      "REFUSED": "Provian không chấp nhận biên nhận này. Lần đốt của bạn được lưu cho biên nhận tiếp theo."
     },
     "linkTitle": "Liên kết cho khách hàng của bạn",
     "linkNote": "Phần sau dấu # mở tên và ghi chú. Chỉ đưa toàn bộ liên kết cho người được phép đọc. Hãy giữ một bản: Provian không thể khôi phục.",

@@ -6173,7 +6173,7 @@
       "RECEIPT_CHANGED": "Hindi makumpirma ng Provian kung sino ang nakakita sa ilang bahagi ng trabahong ito, kaya nagbago ang mga linya. Suriin ang mga ito, saka tapusin. Walang pangalawang burn.",
       "NOTHING_LEFT": "Hindi makumpirma ng Provian kung sino ang nakakita sa trabahong ito, kaya wala nang maipapakita. Naka-save ang burn mo para sa susunod mong resibo.",
       "ID_TAKEN": "May ibang resibo na ang Provian na may ganitong numero. Gumawa ng bagong draft.",
-      "REFUSED": "Hindi tinanggap ng Provian ang resibong ito. Naka-save ang burn mo. Suriin ang draft at subukan muli."
+      "REFUSED": "Hindi tinanggap ng Provian ang resibong ito. Naka-save ang burn mo para sa susunod mong resibo."
     },
     "linkTitle": "Link para sa kliyente mo",
     "linkNote": "Ang bahagi pagkatapos ng # ang nagbubukas sa mga pangalan at tala. Ibigay lang ang buong link sa mga taong puwedeng bumasa nito. Magtabi ng kopya: hindi ito mababawi ng Provian.",
