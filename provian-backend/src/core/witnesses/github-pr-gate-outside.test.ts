@@ -9,9 +9,9 @@ import { reputationDirective } from '../presentation/verify';
 import { loadPresentationSigningKey, signReputationPresentation } from '../presentation/signer';
 import { CHALLENGE_MINIMUM_BURN_MAX_ATOMIC, parseChallengeEnvelope, verifyChallengeEnvelope } from '../presentation/challenge';
 import { loadCommerceAttestationKeys } from '../presentation/jws-key-material';
-import { acceptPrGatePresentation, approvePrMerge, issuePrGateChallenge, mergeApprovedPr, prGateExemption, prGateId, PR_GATES_COLLECTION,
+import { acceptPrGatePresentation, approvePrMerge, PR_GATE_CHALLENGES_COLLECTION, PR_GATE_LATE_MS, issuePrGateChallenge, mergeApprovedPr, prGateExemption, prGateId, PR_GATES_COLLECTION,
   PR_GATE_SWEEP, readGitHubPr, sweepPrGates, syncPrGate, type PrGateDeps } from './github-pr-gate';
-import { applyPrGateInstallationEvent, findPrGateByName, parsePrGateBurn, prGateForDelivery, PR_GATE_CONFIGS_COLLECTION,
+import { applyPrGateInstallationEvent, findPrGateByName, parsePrGateBurn, recordPrGateFacts, prGateForDelivery, PR_GATE_CONFIGS_COLLECTION,
   PR_GATE_MAX_BURN_ATOMIC, savePrGateConfig, type PrGateConfig } from './github-pr-gate-config';
 import { GitHubPrApiError, isPrGateRepository, prGateKey, PR_GATE_REPOSITORIES, type PrGateApi, type PrGateRepository } from './github-pr-api';
 
@@ -28,9 +28,9 @@ type Row = Record<string, unknown>;
 
 /** GitHub as the gate sees it, one state per repository id. */
 function github() {
-  const repos = new Map<string, { prs: Map<number, Row>; comments: Row[]; runs: Row[]; writes: Array<{ method: string; suffix: string; body: unknown }>; access: Record<string, Row>; broken?: Error }>();
+  const repos = new Map<string, { prs: Map<number, Row>; comments: Row[]; runs: Row[]; writes: Array<{ method: string; suffix: string; body: unknown }>; access: Record<string, Row>; broken?: Error; private: boolean }>();
   const repo = (key: string) => {
-    if (!repos.has(key)) repos.set(key, { prs: new Map(), comments: [], runs: [], writes: [], access: {} });
+    if (!repos.has(key)) repos.set(key, { prs: new Map(), comments: [], runs: [], writes: [], access: {}, private: false });
     return repos.get(key)!;
   };
   const api: PrGateApi = { call: jest.fn(async (key: PrGateRepository, method: string, suffix: string, body?: unknown) => {
@@ -42,7 +42,12 @@ function github() {
       return at.access[login] ?? { permission: 'read', role_name: 'read', user: { id: AUTHOR, login } };
     }
     if (method === 'GET' && suffix.startsWith('/pulls?')) return [...at.prs.values()].filter((p) => p.state === 'open');
-    if (method === 'GET' && /^\/pulls\/\d+$/.test(suffix)) return at.prs.get(number);
+    const about = { full_name: `octo/repo${key}`, private: at.private };
+    if (method === 'GET' && suffix === '') return { id: Number(key), ...about };
+    if (method === 'GET' && /^\/pulls\/\d+$/.test(suffix)) {
+      const pr = at.prs.get(number); const base = pr?.base as { repo: Row } | undefined;
+      return { ...pr, base: { ...base, repo: { ...base?.repo, ...about } } };
+    }
     if (method === 'GET' && suffix.includes('/events?')) return at.prs.get(number)?.closed_by ? [{ id: 9, event: 'closed', actor: at.prs.get(number)!.closed_by }] : [];
     if (method === 'GET' && suffix.includes('/comments?')) return at.comments;
     if (method === 'GET' && suffix.includes('/check-runs?')) return { check_runs: at.runs };
@@ -86,8 +91,8 @@ async function setup(burn = 25n * PVT) {
   return { fake, db, hub, deps, turnOn, config, gate, paid };
 }
 
-async function tokenFor(deps: PrGateDeps, key: PrGateRepository, number: number): Promise<string> {
-  const challenge = await issuePrGateChallenge(deps, key, number); const at = Math.floor(deps.now!() / 1000);
+async function tokenFor(deps: PrGateDeps, key: PrGateRepository, number: number, signedAt = deps.now!()): Promise<string> {
+  const challenge = await issuePrGateChallenge(deps, key, number); const at = Math.floor(signedAt / 1000);
   const payload: PresentationPayload = { v: 2, tier: 'reputation', iss: 'https://provian.ai', sub: WALLET, presenter_address: ADDRESS,
     aud: challenge.audience, chal: challenge.challenge, iat: at, exp: at + 300, chal_exp: challenge.expiresAt,
     requester: { type: 'domain', id: 'provian.ai' }, jti: BURN, burn_id: BURN,
@@ -163,6 +168,37 @@ describe('the gate on a repository its maintainers turned it on for', () => {
     await expect(acceptPrGatePresentation(deps, OTHER_KEY, 1, token)).rejects.toThrow('challenge_mismatch');
     expect(gate(1, OTHER_KEY)?.cleared).toBeUndefined();
   });
+  it('RED: a burn spent in time still counts after we were down past its challenge, and nothing signed late does', async () => {
+    const { deps, hub, gate } = await setup(); hub.open(KEY, 1); hub.open(KEY, 2);
+    const token = await tokenFor(deps, KEY, 1);
+    const at = (ms: number): PrGateDeps => ({ ...deps, now: () => NOW + 60_000 + ms });
+    // GitHub is down while the contributor presents, and comes back after both the token and the challenge have ended.
+    hub.repo(KEY).broken = new GitHubPrApiError(502);
+    await expect(acceptPrGatePresentation(at(1000), KEY, 1, token)).rejects.toThrow('502');
+    hub.repo(KEY).broken = undefined;
+    await expect(acceptPrGatePresentation(at(900_000 + PR_GATE_LATE_MS + 1000), KEY, 1, token)).rejects.toThrow('expired');
+    await acceptPrGatePresentation(at(7_200_000), KEY, 1, token);
+    expect(gate()?.cleared).toMatchObject({ burn_id: BURN });
+    // Still one PR only.
+    await expect(acceptPrGatePresentation(at(7_200_000), KEY, 2, token)).rejects.toThrow('challenge_mismatch');
+    const late = await tokenFor(deps, KEY, 2, NOW + 60_000 + 1_800_000);
+    await expect(acceptPrGatePresentation(at(1_900_000), KEY, 2, late)).rejects.toThrow('challenge_expired');
+  });
+  it('keeps an outside challenge on file for as long as it may be answered, and ours as long as before', async () => {
+    const { deps, hub, fake } = await setup(); hub.open(KEY, 1); hub.repo('provian').prs.set(1, { ...hub.open('1', 1), base: { ref: 'master', sha: 'f'.repeat(40), repo: { id: PR_GATE_REPOSITORIES.provian.id } } });
+    const kept = async (key: PrGateRepository) => {
+      const { challenge } = await issuePrGateChallenge(deps, key, 1);
+      const row = fake.store.get(`${PR_GATE_CHALLENGES_COLLECTION}/${crypto.createHash('sha256').update(challenge).digest('hex')}`);
+      return (row?.expire_at as { toMillis(): number }).toMillis() - deps.now!();
+    };
+    expect(await kept(KEY)).toBe(900_000 + PR_GATE_LATE_MS); expect(await kept('provian')).toBe(900_000 + 3_600_000);
+  });
+  it('RED: a token Provian did not sign for this PR is refused without asking GitHub', async () => {
+    const { deps, hub } = await setup(); hub.open(KEY, 1); const token = await tokenFor(deps, KEY, 1);
+    const calls = (hub.api.call as jest.Mock).mock; const before = calls.calls.length;
+    for (const bad of ['x', token.slice(0, -9), token.replace(/.{6}$/, 'AAAAAA')]) await expect(acceptPrGatePresentation(deps, KEY, 1, bad)).rejects.toMatchObject({ status: 403 });
+    expect(calls.calls).toHaveLength(before);
+  });
   it('RED: a halted agent is refused', async () => {
     const { deps, hub, fake, gate } = await setup(); hub.open(KEY, 1); const token = await tokenFor(deps, KEY, 1);
     fake.store.set(`agent_owner_halts_v1/${WALLET}`, { schema: 'agent-owner-halt/v1', wallet_id: WALLET, halted: true, generation: 1, signed_at_ms: NOW, event_at_ms: NOW, epoch: 0 });
@@ -183,6 +219,12 @@ describe('the gate on a repository its maintainers turned it on for', () => {
     await syncPrGate(deps, KEY, 2); expect(bot.state).toBe('open');
     const stranger = hub.open(KEY, 3, { user: { id: 5, login: 'other[bot]', type: 'Bot' } });
     await syncPrGate(deps, KEY, 3); expect(stranger.state).toBe('closed');
+    await turnOn(REPO, 25n * PVT, NOW + 1, true, ['dependabot[bot]', 'copilot']);
+    const agent = hub.open(KEY, 5, { user: { id: 198982749, login: 'Copilot', type: 'Bot' } });
+    await syncPrGate(deps, KEY, 5); expect(agent.state).toBe('open');
+    const namesake = hub.open(KEY, 6, { user: { id: AUTHOR, login: 'copilot', type: 'User' } });
+    at.access.copilot = { permission: 'read', user: { id: AUTHOR, login: 'copilot' } };
+    await syncPrGate(deps, KEY, 6); expect(namesake.state).toBe('closed');
     // A person cannot take a listed bot's exemption by name alone.
     const person = hub.open(KEY, 4, { user: { id: AUTHOR, login: 'dependabot[bot]', type: 'User' } });
     at.access['dependabot[bot]'] = { permission: 'read', user: { id: AUTHOR, login: 'x' } };
@@ -238,10 +280,35 @@ describe('opting in, and leaving', () => {
     expect(config()).toMatchObject({ enabled: false, off_reason: 'transferred' });
   });
   it('a repository made private is left alone until it is public again', async () => {
-    const { db, deps, hub } = await setup(); hub.open(KEY, 1);
+    const { db, deps, hub } = await setup(); hub.open(KEY, 1); hub.repo(KEY).private = true;
     expect(await prGateForDelivery(db, delivery({}, { private: true }), NOW + 1)).toBeNull();
     await expect(issuePrGateChallenge(deps, KEY, 1)).rejects.toThrow('gate_not_found');
     expect(await prGateForDelivery(db, delivery(), NOW + 2)).toBe(KEY);
+  });
+  it('RED: GitHub’s own answer that it is private ends the look, is remembered, and an older delivery does not undo it', async () => {
+    const { db, deps, hub, config } = await setup(); hub.open(KEY, 1); hub.repo(KEY).private = true;
+    await expect(issuePrGateChallenge(deps, KEY, 1)).rejects.toThrow('gate_not_found');
+    await expect(syncPrGate(deps, KEY, 1)).rejects.toThrow('gate_not_found');
+    expect(hub.repo(KEY).writes).toHaveLength(0); expect(config().private).toBe(true);
+    // Sent while it was still public, delivered after.
+    expect(await prGateForDelivery(db, delivery({}, { full_name: 'octo/older' }), NOW + 59_000)).toBeNull();
+    expect(config()).toMatchObject({ private: true, full_name: `octo/repo${REPO}` });
+    expect(await prGateForDelivery(db, delivery(), NOW + 61_000)).toBe(KEY);
+  });
+  it('RED: a delivery that says nothing new still outdates the ones before it', async () => {
+    const { db, config } = await setup();
+    expect(await prGateForDelivery(db, delivery(), NOW + 10)).toBe(KEY);
+    expect(await prGateForDelivery(db, delivery({}, { private: true }), NOW + 5)).toBe(KEY);
+    expect(config().private).toBe(false);
+    expect((await recordPrGateFacts(db, REPO, { fullName: 'octo/new', private: false }, NOW + 9))?.full_name).toBe(`octo/repo${REPO}`);
+  });
+  it('the daily sweep skips a private repository and resumes once it is public again', async () => {
+    const { deps, hub, config } = await setup(); const pr = hub.open(KEY, 1); hub.repo(KEY).private = true;
+    await sweepPrGates(deps, jest.fn(async () => undefined));
+    expect(pr.state).toBe('open'); expect(config().private).toBe(true);
+    hub.repo(KEY).private = false;
+    await sweepPrGates({ ...deps, now: () => NOW + 180_000 }, jest.fn(async () => undefined));
+    expect(config().private).toBe(false); expect(pr.state).toBe('closed');
   });
 });
 
@@ -308,13 +375,46 @@ describe('the daily sweep', () => {
     expect(new Set(listed()).size).toBe(PR_GATE_SWEEP.repositories + 6);
   });
   it('finishes a burn whose task was lost, and stops looking where the App is gone', async () => {
-    const { deps, db, hub, gate, turnOn } = await setup(); const pr = hub.open(KEY, 1); await syncPrGate(deps, KEY, 1);
+    const { deps, db, hub, gate, turnOn, config } = await setup(); const pr = hub.open(KEY, 1); await syncPrGate(deps, KEY, 1);
     await acceptPrGatePresentation(deps, KEY, 1, await tokenFor(deps, KEY, 1));
     await applyPrGateInstallationEvent(db, 'installation', { action: 'deleted', installation: { id: INSTALL } }, NOW + 1);
     await sweepPrGates(deps, jest.fn(async () => undefined));
-    expect(gate()?.reopen_due).toBe(false); expect(pr.state).toBe('closed');
-    await turnOn(REPO, 25n * PVT, NOW + 62_000); gate()!.reopen_due = true;
+    expect(gate()?.reopen_due).toBe(false); expect(pr.state).toBe('closed'); expect(config().due_after).toBeNull();
+    await turnOn(REPO, 25n * PVT, NOW + 62_000); gate()!.reopen_due = true; config().due_after = NOW;
     await sweepPrGates(deps, jest.fn(async () => undefined));
     expect(pr.state).toBe('open');
+  });
+  it('RED: stuck burns on one repository keep neither its own later ones, nor another’s burn or open PRs, from being checked', async () => {
+    const { deps, fake, hub, turnOn, config } = await setup(); await turnOn(OTHER);
+    const stuck = PR_GATE_SWEEP.duePerRepository + 3; const cleared = { burn_id: BURN, presenter_id: WALLET, amount_atomic: '1', at: NOW, token_sha256: 'x', price_atomic: '1' };
+    const due = (key: PrGateRepository, n: number, last = false) => {
+      hub.open(key, n, { state: 'closed', closed_by: { type: 'Bot', login: 'provian-git-witness[bot]' }, ...(last ? {} : { head: { sha: 'zz' } }) });
+      fake.store.set(`${PR_GATES_COLLECTION}/${prGateId(key, n)}`, { repository: key, number: n, author_id: String(AUTHOR), cleared, reopen_due: true });
+    };
+    // The first repository's burns all fail; the very last one there would succeed.
+    for (let n = 1; n <= stuck; n++) due(KEY, n, n === stuck);
+    due(OTHER_KEY, 1, true); hub.open(OTHER_KEY, 2);
+    config().due_after = NOW - 2; config(OTHER).due_after = NOW - 1;
+    const enqueue = jest.fn(async () => undefined);
+    const swept = await sweepPrGates(deps, enqueue);
+    expect(swept.failed).toBe(PR_GATE_SWEEP.duePerRepository);
+    expect(hub.repo(OTHER_KEY).prs.get(1)?.state).toBe('open'); expect(hub.repo(OTHER_KEY).prs.get(2)?.state).toBe('closed');
+    expect(config(OTHER).due_after).toBeNull(); expect(config().due_after).toBe(deps.now!());
+    expect(hub.repo(KEY).prs.get(stuck)?.state).toBe('closed');
+    await sweepPrGates({ ...deps, now: () => NOW + 120_000 }, enqueue);
+    expect(hub.repo(KEY).prs.get(stuck)?.state).toBe('open');
+  });
+  it('RED: time spent on waiting burns is not taken from the check of open PRs', async () => {
+    const { deps, fake, hub, turnOn, config } = await setup(); await turnOn(OTHER); const pr = hub.open(OTHER_KEY, 1);
+    for (let n = 1; n <= 3; n++) fake.store.set(`${PR_GATES_COLLECTION}/${prGateId(KEY, n)}`, { repository: KEY, number: n, reopen_due: true, cleared: { at: NOW } });
+    config().due_after = NOW;
+    let clock = 1_000_000; const time = jest.spyOn(Date, 'now').mockImplementation(() => clock);
+    const call = hub.api.call; const tried: number[] = [];
+    const api: PrGateApi = { call: async (key, method, suffix, body) => {
+      if (key === KEY && /^\/pulls\/\d+$/.test(suffix)) { tried.push(1); clock += PR_GATE_SWEEP.dueBudgetMs + PR_GATE_SWEEP.budgetMs; throw new Error('slow'); }
+      return call(key, method, suffix, body);
+    } };
+    try { await sweepPrGates({ ...deps, api }, jest.fn(async () => undefined)); } finally { time.mockRestore(); }
+    expect(tried).toHaveLength(1); expect(pr.state).toBe('closed');
   });
 });

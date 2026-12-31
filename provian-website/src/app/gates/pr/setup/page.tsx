@@ -19,7 +19,7 @@ const ERRORS: Record<string, string> = {
   app_not_installed_or_not_a_maintainer: 'Either the app is not installed on this repository, or your GitHub account does not have the Admin or Maintain role there. Install the app in step 2, or ask someone who maintains the repository.',
   gate_is_fixed_here: 'This is one of Provian’s own repositories. Its burn is fixed at 50 PVT.',
   private_repository: 'The gate works on public repositories only.',
-  exempt_bots_invalid: 'Write each bot the way GitHub shows it, such as dependabot[bot]. You can list up to 20.',
+  exempt_bots_invalid: 'Write each bot the way GitHub shows it, such as dependabot[bot] or Copilot. You can list up to 20.',
   reviewers_invalid: 'List up to 5 GitHub usernames, separated by commas.',
   reviewer_needs_write_access: 'Every reviewer needs write access to the repository.',
   rate_limited: 'Too many requests. Wait a minute, then try again.',

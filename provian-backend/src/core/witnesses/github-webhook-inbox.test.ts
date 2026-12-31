@@ -156,11 +156,11 @@ it('RED: an install nobody links waits quietly, still counts when linked, and is
   expect(await processGitHubReceipt(deps, id(), config)).toBe(false);
   expect(row().status).toBe('awaiting_install'); expect(row().raw_body).toBeDefined();
   // It is not our fault, so it raises no alarm even when it is due again.
-  row().received_at = Date.now() - 2 * 86_400_000; row().available_at = 0;
+  row().received_at = Date.now() - 2 * 86_400_000; row().install_check_at = 0;
   const { publishGitHubWebhookInboxHealth } = await import('./github-webhook-inbox');
   expect(await publishGitHubWebhookInboxHealth(deps)).toEqual({ pending_sample: 0, alarm: false });
   expect(await processGitHubReceipt(deps, id(), config)).toBe(false);
-  row().received_at = Date.now() - 4 * 86_400_000; row().available_at = 0;
+  row().received_at = Date.now() - 4 * 86_400_000; row().install_check_at = 0;
   expect(await processGitHubReceipt(deps, id(), config)).toBe(true);
   expect(row().status).toBe('done');
 });
@@ -173,4 +173,40 @@ it('a receipt that is really failing still raises the alarm', async () => {
   fake.store.get(`${GITHUB_INBOX}/${id()}`)!.received_at = Date.now() - 11 * 60_000;
   const { publishGitHubWebhookInboxHealth } = await import('./github-webhook-inbox');
   expect(await publishGitHubWebhookInboxHealth(deps)).toEqual({ pending_sample: 1, alarm: true });
+});
+
+it('RED: many deliveries waiting for a link neither hide a stuck one from the alarm nor go before it', async () => {
+  const fake = createFakeFirestore(); const deps = { db: fake } as any;
+  jest.spyOn(handler, 'handleGitHubWebhook').mockResolvedValue({ status: 404, body: { error: 'install_not_found' } });
+  for (let n = 0; n < 120; n++) {
+    await acceptGitHubWebhook(deps, input({ ...payload, installation: { id: 1000 + (n % 4) } }, 'push', `w${n}`));
+    await processGitHubReceipt(deps, id(`w${n}`), config);
+  }
+  const waiting = [...fake.store.values()].filter((r) => r.status === 'awaiting_install');
+  expect(waiting).toHaveLength(120);
+  for (const row of waiting) { row.install_check_at = 1; row.received_at = Date.now() - 86_400_000; }
+  await acceptGitHubWebhook(deps, input(payload, 'push', 'stuck'));
+  Object.assign(fake.store.get(`${GITHUB_INBOX}/${id('stuck')}`)!, { received_at: Date.now() - 11 * 60_000, available_at: Date.now() - 1 });
+  const { publishGitHubWebhookInboxHealth } = await import('./github-webhook-inbox');
+  expect(await publishGitHubWebhookInboxHealth(deps)).toEqual({ pending_sample: 1, alarm: true });
+  const enqueue = jest.fn(async () => {});
+  expect(await redispatchGitHubWebhookInbox(deps, enqueue)).toBe(121);
+  expect(enqueue.mock.calls[0]).toEqual([{ kind: 'receipt', id: id('stuck') }]);
+});
+
+it('RED: one installation can keep only so many deliveries waiting, and takes no place from another', async () => {
+  const fake = createFakeFirestore(); const deps = { db: fake } as any;
+  jest.spyOn(handler, 'handleGitHubWebhook').mockResolvedValue({ status: 404, body: { error: 'install_not_found' } });
+  const send = async (n: string, installation: number) => {
+    await acceptGitHubWebhook(deps, input({ ...payload, installation: { id: installation } }, 'push', n));
+    await processGitHubReceipt(deps, id(n), config); return fake.store.get(`${GITHUB_INBOX}/${id(n)}`)!;
+  };
+  for (let n = 0; n < 50; n++) expect((await send(`a${n}`, 7)).status).toBe('awaiting_install');
+  const over = await send('a50', 7);
+  expect(over.status).toBe('done'); expect(over.raw_body).toBeUndefined();
+  expect((await send('b', 8)).status).toBe('awaiting_install');
+  // One that already waits keeps its place when it is looked at again.
+  fake.store.get(`${GITHUB_INBOX}/${id('a0')}`)!.install_check_at = 0;
+  await processGitHubReceipt(deps, id('a0'), config);
+  expect(fake.store.get(`${GITHUB_INBOX}/${id('a0')}`)!.status).toBe('awaiting_install');
 });

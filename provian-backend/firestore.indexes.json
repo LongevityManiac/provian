@@ -4379,6 +4379,16 @@
     },
     {
       "collectionGroup": "github_webhook_inbox_v1",
+      "fieldPath": "_provian_range.install_check_at",
+      "indexes": [
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "github_webhook_inbox_v1",
       "fieldPath": "expire_at",
       "ttl": true,
       "indexes": []
