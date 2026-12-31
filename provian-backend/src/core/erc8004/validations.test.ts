@@ -10,6 +10,7 @@ import { STANDING_ALWAYS_PRESENT_FIELDS } from '../presentation/vocabulary-field
 import { canonicalReputationDirective, type PredicateRequest } from '../presentation/disclosure';
 import { loadCommerceAttestationKeys } from '../presentation/jws-key-material';
 import { buildAgentPrincipal } from '../presentation/principal';
+import { burnIdFor } from '../presentation/burn-record';
 import { producePresentationFromRequest } from '../presentation/service';
 import { claimsDigest, encodePresentationToken, presentationBindingString } from '../presentation/types';
 import type { ChallengeEnvelope } from '../presentation/challenge';
@@ -18,7 +19,7 @@ import { VALIDATION_ANSWER_TYP, type SignedValidationAnswer } from './answer';
 import { ERC8004_VALIDATION_REGISTRY, VALIDATION_INTERFACE, type OnchainValidation, type ValidationAnswerCall, type ValidationRegistry } from './registry';
 import {
   acceptValidationPresentation, advanceValidation, challengeValidation, ERC8004_VALIDATIONS_COLLECTION, openValidation,
-  publicValidationStatus, readValidation, sweepValidations, type ValidationDeps, type ValidationRow,
+  publicValidationStatus, readValidation, sweepValidations, takeIssuedPresentation, type ValidationDeps, type ValidationRow,
 } from './validations';
 
 const VALIDATOR = '0x' + 'aa'.repeat(20);
@@ -47,7 +48,8 @@ class FakeRegistry implements ValidationRegistry {
   gas = true;
   down = false;
   mine = true;
-  validatorAddress(): string { return VALIDATOR; }
+  validator = VALIDATOR;
+  validatorAddress(): string { return this.validator; }
   async hasGas(): Promise<boolean> { return this.gas; }
   private up(): void { if (this.down) throw new Error('rpc down'); }
   async ownerOf(id: string): Promise<string | null> { this.up(); return this.owners.get(id) ?? null; }
@@ -82,8 +84,8 @@ type World = ReturnType<typeof setup>;
 let burns = 0;
 /** The agent's side after the challenge: burn, then the ordinary presentation of that burn. */
 async function present(w: World, who: ReturnType<typeof agent>, challenge: ChallengeEnvelope, over: { finality?: string; predicates?: PredicateRequest[]; share?: string[] } = {}) {
-  const burnId = crypto.createHash('sha256').update(`burn${burns += 1}`).digest('hex');
-  const burnTx = `0x${burnId}`;
+  const burnTx = `0x${crypto.createHash('sha256').update(`burn${burns += 1}`).digest('hex')}`;
+  const burnId = burnIdFor('base', burnTx);
   w.fake.store.set(`pvt_burn_records/${burnId}`, { wallet_id: who.wallet.id, burner_address: who.wallet.address, status: 'recorded', verified: true,
     finality: over.finality ?? 'final', amount_atomic: (15n * 10n ** 18n).toString(), tx_hash: burnTx, chain: 'base' });
   const directive = canonicalReputationDirective({ redact: [], predicates: over.predicates ?? challenge.predicates ?? [], share: over.share ?? [] });
@@ -97,7 +99,7 @@ async function present(w: World, who: ReturnType<typeof agent>, challenge: Chall
     pop: { scheme: 'ecdsa_sha256_secp256k1', signature: who.sign(binding), pubkey: who.pubkey }, disclosure: directive, challenge_envelope: challenge,
   });
   if (!out.ok) throw new Error(`presentation refused: ${out.error}`);
-  return { token: encodePresentationToken(out.presentation), burnId, burnTx };
+  return { token: encodePresentationToken(out.presentation), presentation: out.presentation, burnId, burnTx };
 }
 
 async function asked(w: World, question: unknown = QUESTION) {
@@ -191,6 +193,22 @@ describe('who may ask (RED controls)', () => {
     const w = setup(); const owner = '0x' + 'cc'.repeat(20);
     w.registry.owners.set(AGENT_ID, owner); link(w, owner, 'someone_else');
     await expect(openValidation(w.deps, w.atlas.wallet, { erc8004_agent_id: AGENT_ID, question: QUESTION })).rejects.toEqual(refused('agent_id_not_yours'));
+  });
+
+  it('issues no challenge once the ID has moved, so nothing burns', async () => {
+    const w = setup();
+    const opened = await openValidation(w.deps, w.atlas.wallet, { erc8004_agent_id: AGENT_ID, question: QUESTION });
+    w.registry.request(opened.call!);
+    w.registry.owners.set(AGENT_ID, '0x' + '99'.repeat(20));
+    await expect(challengeValidation(w.deps, w.atlas.wallet, opened.request_hash)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('refuses a presentation whose burn the ledger gave to something else', async () => {
+    const w = setup();
+    const { hash, challenge } = await asked(w);
+    const { token, burnId } = await present(w, w.atlas, challenge);
+    w.fake.store.set(`burn_consumptions/${burnId}`, { ...(w.fake.store.get(`burn_consumptions/${burnId}`) as object), product: 'vouch' });
+    await expect(acceptValidationPresentation(w.deps, w.atlas.wallet, hash, token)).rejects.toEqual(refused('burn_not_consumed_by_presentation'));
   });
 
   it('does not answer once the ID has moved to someone else', async () => {
@@ -315,8 +333,59 @@ describe('the presentation (RED controls)', () => {
     expect(await advanceValidation(w.deps, hash)).toMatchObject({ status: 'presented' });
     expect(w.registry.posts).toHaveLength(0);
     w.fake.store.get(`pvt_burn_records/${burnId}`)!.finality = 'failed';
-    expect(await advanceValidation(w.deps, hash)).toMatchObject({ status: 'open', presentation: null });
+    expect(await advanceValidation(w.deps, hash)).toMatchObject({ status: 'open', presentation: null, failed_burns: 1 });
     expect(w.registry.posts).toHaveLength(0);
+  });
+});
+
+describe('a burn spent on its presentation is never stranded', () => {
+  it('takes the presentation as it is issued; the agent handing it over too changes nothing', async () => {
+    const w = setup();
+    const { hash, challenge } = await asked(w);
+    const { presentation, token } = await present(w, w.atlas, challenge);
+    await takeIssuedPresentation(w.deps, w.atlas.wallet, presentation);
+    expect(await readValidation(w.deps.db, hash)).toMatchObject({ status: 'presented' });
+    await acceptValidationPresentation(w.deps, w.atlas.wallet, hash, token);
+    // Asked again with no memory of the first run: the same request, already presented, nothing to burn.
+    expect(await openValidation(w.deps, w.atlas.wallet, { erc8004_agent_id: AGENT_ID, question: QUESTION })).toMatchObject({ request_hash: hash, status: 'presented' });
+  });
+
+  it('leaves alone a presentation made for anyone else, or by another agent', async () => {
+    const w = setup(); const other = agent('other');
+    const { hash, challenge } = await asked(w);
+    const { presentation } = await present(w, w.atlas, challenge);
+    const elsewhere = { ...presentation, payload: { ...presentation.payload, aud: 'other.example' } };
+    await takeIssuedPresentation(w.deps, w.atlas.wallet, elsewhere);
+    await takeIssuedPresentation(w.deps, other.wallet, presentation);
+    expect((await readValidation(w.deps.db, hash))!.status).toBe('open');
+  });
+
+  it('finds the presentation by its burn hours later, for the agent that burned and for this request only', async () => {
+    const w = setup(); const other = agent('other');
+    const a = await asked(w);
+    const { burnTx } = await present(w, w.atlas, a.challenge);
+    const again = (who: typeof w.atlas, question: unknown, burn: unknown) => openValidation(w.deps, who.wallet, { erc8004_agent_id: AGENT_ID, question, burn_tx_hash: burn });
+    w.tick(3 * 3_600_000);
+    expect((await again(w.atlas, { ...QUESTION, threshold: 5 }, burnTx)).status).toBe('open');
+    expect((await again(w.atlas, QUESTION, `0x${'0'.repeat(64)}`)).status).toBe('open');
+    await expect(again(w.atlas, QUESTION, 'nope')).rejects.toEqual(refused('burn_tx_hash_invalid'));
+    w.registry.owners.set(AGENT_ID, other.wallet.address);
+    expect((await again(other, QUESTION, burnTx)).status).toBe('open');
+    w.registry.owners.set(AGENT_ID, w.atlas.wallet.address);
+    expect(await again(w.atlas, QUESTION, burnTx.toUpperCase().replace('0X', '0x'))).toMatchObject({ request_hash: a.hash, status: 'presented' });
+  });
+
+  it('counts a new attempt only once a burn has failed', async () => {
+    const w = setup();
+    const { hash, challenge } = await asked(w);
+    const open = () => openValidation(w.deps, w.atlas.wallet, { erc8004_agent_id: AGENT_ID, question: QUESTION });
+    expect((await open()).attempt).toBe(0);
+    const { token, burnId } = await present(w, w.atlas, challenge, { finality: 'provisional' });
+    await acceptValidationPresentation(w.deps, w.atlas.wallet, hash, token);
+    expect((await open()).attempt).toBe(0);
+    w.fake.store.get(`pvt_burn_records/${burnId}`)!.finality = 'failed';
+    await advanceValidation(w.deps, hash);
+    expect(await open()).toMatchObject({ request_hash: hash, status: 'open', attempt: 1 });
   });
 });
 
@@ -337,6 +406,48 @@ describe('posting', () => {
     await advanceValidation(w.deps, hash);
     expect(w.registry.posts).toHaveLength(2);
     expect(w.registry.posts[1]).toEqual(w.registry.posts[0]);
+    expect(await advanceValidation(w.deps, hash)).toMatchObject({ status: 'answered' });
+  });
+
+  it('an ID that moves before a lost answer is sent again gets no answer', async () => {
+    const w = setup(); w.registry.mine = false;
+    const hash = await accepted(w);
+    await advanceValidation(w.deps, hash);
+    w.registry.owners.set(AGENT_ID, '0x' + 'ee'.repeat(20));
+    // While the first post may still land, nothing is decided.
+    expect(await advanceValidation(w.deps, hash)).toMatchObject({ status: 'presented' });
+    w.tick(121_000);
+    expect(await advanceValidation(w.deps, hash)).toMatchObject({ status: 'refused', refusal: 'agent_id_not_yours' });
+    expect(w.registry.posts).toHaveLength(1);
+  });
+
+  it('an answer already in the registry stands, wherever the ID goes afterwards', async () => {
+    const w = setup();
+    const hash = await accepted(w);
+    await advanceValidation(w.deps, hash);
+    w.registry.owners.set(AGENT_ID, '0x' + 'ee'.repeat(20));
+    expect(await advanceValidation(w.deps, hash)).toMatchObject({ status: 'answered', response: 100 });
+  });
+
+  it('a request naming a replaced validator key is closed, not signed or sent', async () => {
+    const w = setup();
+    const hash = await accepted(w);
+    w.registry.validator = '0x' + 'cc'.repeat(20);
+    expect(await advanceValidation(w.deps, hash)).toMatchObject({ status: 'refused', refusal: 'validator_replaced' });
+    expect((await readValidation(w.deps.db, hash))!.answer_json).toBeUndefined();
+    expect(w.registry.posts).toHaveLength(0);
+  });
+
+  it('a run that saw an older state never overwrites a newer one', async () => {
+    const w = setup();
+    const hash = await accepted(w);
+    const key = `${ERC8004_VALIDATIONS_COLLECTION}/${hash}`;
+    const meanwhile = (change: object) => async () => { w.fake.store.set(key, { ...w.fake.store.get(key)!, ...change }); return '0x' + 'ee'.repeat(20); };
+    // This run finds the ID gone, but by the time it writes, another run is posting.
+    w.registry.ownerOf = meanwhile({ posting_until: Number.MAX_SAFE_INTEGER });
+    expect(await advanceValidation(w.deps, hash)).toMatchObject({ status: 'presented' });
+    w.fake.store.set(key, { ...w.fake.store.get(key)!, posting_until: 0 });
+    w.registry.ownerOf = meanwhile({ status: 'answered' });
     expect(await advanceValidation(w.deps, hash)).toMatchObject({ status: 'answered' });
   });
 

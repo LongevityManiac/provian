@@ -29,7 +29,7 @@ interface Status {
   readonly request_tx: string | null
   readonly response_tx: string | null
 }
-type Signature = 'checking' | 'valid' | 'invalid' | 'unsupported'
+type Signature = 'checking' | 'valid' | 'invalid' | 'replaced' | 'unsupported'
 type View =
   | { readonly kind: 'loading' | 'no-id' | 'missing' | 'unreachable' }
   | { readonly kind: 'waiting'; readonly status: Status }
@@ -45,8 +45,9 @@ async function checkSignature(document: { answer: Answer; provian_jws: string },
     const h = JSON.parse(new TextDecoder().decode(bytes(header))) as { alg?: string; kid?: string; typ?: string }
     const { keys } = (await (await fetch(`${API}/present/jwks`)).json()) as { keys: { kid: string; x: string }[] }
     const x = keys.find((k) => k.kid === h.kid)?.x
-    if (h.alg !== 'EdDSA' || h.typ !== 'provian-erc8004-answer+jwt' || !x || document.answer.request_hash !== id
+    if (h.alg !== 'EdDSA' || h.typ !== 'provian-erc8004-answer+jwt' || typeof h.kid !== 'string' || document.answer.request_hash !== id
       || new TextDecoder().decode(bytes(payload)) !== JSON.stringify(document.answer)) return 'invalid'
+    if (!x) return 'replaced'
     let key: CryptoKey
     try { key = await crypto.subtle.importKey('jwk', { kty: 'OKP', crv: 'Ed25519', x }, 'Ed25519', false, ['verify']) } catch { return 'unsupported' }
     return (await crypto.subtle.verify('Ed25519', key, bytes(signature), new TextEncoder().encode(`${header}.${payload}`))) ? 'valid' : 'invalid'
@@ -70,6 +71,7 @@ const SIGNATURE: Record<Signature, string> = {
   checking: 'Checking Provian’s signature…',
   valid: 'Provian’s signature checked in your browser. It covers everything on this page and does not expire.',
   invalid: 'Provian’s signature does not cover this answer. Do not rely on it.',
+  replaced: 'Provian has since replaced the key that signed this answer. The command below still proves it, by the fingerprint Provian posted to Base.',
   unsupported: 'This browser could not check the signature. The command below does.',
 }
 

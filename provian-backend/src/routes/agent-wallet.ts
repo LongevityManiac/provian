@@ -186,6 +186,7 @@ import { claimName, namesForWallet } from '../core/commons/name-registry';
 import { stakeVouch, readVouchPage } from '../core/commons/burn-vouch';
 import { readStandingPresentationPage } from '../core/commons/standing-export';
 import { producePresentationFromRequest, preflightPresentationFromRequest } from '../core/presentation/service';
+import { takeIssuedPresentation } from '../core/erc8004/validations';
 import { buildAgentPrincipal } from '../core/presentation/principal';
 import { computeActorVocabulary, isVocabularyUnavailableError, selfViewOfVocabulary, STANDING_FIELD_PREFIX } from '../core/presentation/vocabulary';
 import { encodePresentationToken } from '../core/presentation/types';
@@ -5216,6 +5217,10 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
         });
         return;
       }
+      // A question to Provian as an ERC-8004 validator is answered from here on even if this reply is lost.
+      await takeIssuedPresentation({ db }, aw, result.presentation).catch((error: unknown) => {
+        console.error('[AgentWallet] validation presentation not taken yet:', error instanceof Error ? error.message : 'unknown');
+      });
       res.json({
         tier: result.presentation.tier,
         presentation: result.presentation,

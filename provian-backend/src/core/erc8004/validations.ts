@@ -23,7 +23,8 @@ import { loadCommerceAttestationKeys } from '../presentation/jws-key-material';
 import { buildAgentPrincipal, type AgentPrincipalSource } from '../presentation/principal';
 import { gateMomentFacts } from '../presentation/service';
 import { loadPresentationSigningKey } from '../presentation/signer';
-import { decodePresentationToken } from '../presentation/types';
+import { burnIdFor } from '../presentation/burn-record';
+import { decodePresentationToken, encodePresentationToken, PRESENTATION_ISSUED_COLLECTION, type Presentation } from '../presentation/types';
 import { TRANSIENT_PRESENTATION_REFUSALS, verifyPresentation } from '../presentation/verify';
 import { computeActorVocabulary, VocabularyUnavailableError } from '../presentation/vocabulary';
 import { buildValidationAnswer, signValidationAnswer } from './answer';
@@ -80,6 +81,8 @@ export interface ValidationRow {
   readonly response_tx?: string | null;
   readonly answered_at?: number;
   readonly refusal?: string;
+  /** How many burns for this request failed on Base. The next one is a new burn, not a retry of those. */
+  readonly failed_burns?: number;
 }
 
 export interface ValidationDeps {
@@ -155,6 +158,8 @@ export interface OpenedValidation {
   readonly question: string;
   /** What the agent's own record says right now, or null for a fact that exists only when presenting. */
   readonly current_answer: boolean | null;
+  /** Counts up only when a burn failed on Base. An agent's burn for this request and attempt is always the same burn. */
+  readonly attempt: number;
   /** The document `request_hash` commits to, byte for byte. */
   readonly request_json: string;
   /** The registry call the ID's owner sends on Base, or null once it is there. */
@@ -186,7 +191,7 @@ export async function openValidation(deps: ValidationDeps, wallet: AgentPrincipa
   });
   const freshHash = ethers.keccak256(ethers.toUtf8Bytes(fresh));
   const pointer = openRef(deps.db, wallet.id, agentId, question);
-  const row = await deps.db.runTransaction(async (tx) => {
+  let row = await deps.db.runTransaction(async (tx) => {
     const current = (await tx.get(pointer)).data()?.request_hash as unknown;
     if (isRequestHash(current)) {
       const existing = (await tx.get(rowRef(deps.db, current))).data() as ValidationRow | undefined;
@@ -203,11 +208,14 @@ export async function openValidation(deps: ValidationDeps, wallet: AgentPrincipa
     tx.set(pointer, { request_hash: freshHash });
     return created;
   });
+  if (row.status === 'open' && input.burn_tx_hash !== undefined && await takeEarlierPresentation(deps, wallet, row, input.burn_tx_hash)) {
+    row = await readValidation(deps.db, row.request_hash) as ValidationRow;
+  }
   const sent = row.status !== 'open' || await onBase(registry.status(row.request_hash)) !== null;
   if (!sent) await requireAnswerable(registry);
   return {
     request_hash: row.request_hash, status: row.status, agent_id: agentId, agent_id_owner: owner,
-    question: questionText(question), current_answer: answer, request_json: row.request_json,
+    question: questionText(question), current_answer: answer, request_json: row.request_json, attempt: row.failed_burns ?? 0,
     call: sent ? null : {
       chain_id: ERC8004_CHAIN_ID, from: owner, to: ERC8004_VALIDATION_REGISTRY, value: '0',
       data: VALIDATION_INTERFACE.encodeFunctionData('validationRequest', [
@@ -233,8 +241,20 @@ function matches(onchain: OnchainValidation, validator: string, row: ValidationR
   return onchain.validator === validator.toLowerCase() && onchain.agentId === row.erc8004_agent_id;
 }
 
-async function refuse(deps: ValidationDeps, requestHash: string, refusal: string): Promise<void> {
-  await rowRef(deps.db, requestHash).update({ status: 'refused', refusal });
+/** Close a request unanswered, but only from the state the decision was made in. */
+async function refuse(deps: ValidationDeps, row: ValidationRow, refusal: string): Promise<void> {
+  await changeFrom(deps, row, { status: 'refused', refusal });
+}
+
+/** Write only if the request still holds the status and presentation this run read, and no post is in flight. */
+async function changeFrom(deps: ValidationDeps, seen: ValidationRow, change: Record<string, unknown>): Promise<void> {
+  const ref = rowRef(deps.db, seen.request_hash);
+  await deps.db.runTransaction(async (tx) => {
+    const live = (await tx.get(ref)).data() as ValidationRow;
+    if (live.status !== seen.status || live.presentation?.token_sha256 !== seen.presentation?.token_sha256
+      || (live.posting_until ?? 0) > nowMs(deps)) return;
+    tx.update(ref, change);
+  });
 }
 
 /** Sign the presentation challenge for a request that is on Base. The agent burns only against this. */
@@ -246,7 +266,7 @@ export async function challengeValidation(deps: ValidationDeps, wallet: AgentPri
   const onchain = await onBase(registry.status(requestHash));
   if (!onchain) throw new ValidationError(425, 'request_not_on_base', 'the validation request is not on Base yet; do not burn, retry shortly');
   if (!matches(onchain, validator, row)) {
-    await refuse(deps, requestHash, 'request_hash_taken');
+    await refuse(deps, row, 'request_hash_taken');
     throw new ValidationError(409, 'request_hash_taken', 'the registry holds a different request under this hash; do not burn, ask again for a new one');
   }
   await requireOwnedId(deps, registry, wallet, row.erc8004_agent_id);
@@ -269,6 +289,7 @@ export async function challengeValidation(deps: ValidationDeps, wallet: AgentPri
 }
 
 const challengePrefix = (requestHash: string): string => `erc8004-validation:${requestHash}:`;
+const CHALLENGE_RE = /^erc8004-validation:(0x[0-9a-f]{64}):/;
 
 /** Take the presentation. Verified with the same expectations any gate would set for its own challenge. */
 export async function acceptValidationPresentation(deps: ValidationDeps, wallet: AgentPrincipalSource, requestHash: string, token: unknown): Promise<void> {
@@ -278,7 +299,38 @@ export async function acceptValidationPresentation(deps: ValidationDeps, wallet:
   if (row.presentation?.token_sha256 === digest) return;
   if (row.status !== 'open') throw new ValidationError(409, `validation_${row.status}`);
   const presentation = decodePresentationToken(token);
-  if (!presentation || presentation.tier !== 'reputation') throw new ValidationError(403, 'reputation_presentation_required');
+  if (!presentation) throw new ValidationError(403, 'reputation_presentation_required');
+  await takePresentation(deps, wallet, row, presentation, Math.floor(nowMs(deps) / 1000));
+}
+
+/**
+ * The relay issued a presentation for one of its own validation challenges: take it now, so a reply
+ * the agent never receives does not strand its burn. The agent handing it over as well changes nothing.
+ */
+export async function takeIssuedPresentation(deps: ValidationDeps, wallet: AgentPrincipalSource, presentation: Presentation): Promise<void> {
+  const requestHash = CHALLENGE_RE.exec(String(presentation.payload.chal))?.[1];
+  if (presentation.payload.aud !== VALIDATION_DOMAIN || !requestHash) return;
+  const row = await readValidation(deps.db, requestHash);
+  if (!row || row.wallet_id !== wallet.id || row.status !== 'open') return;
+  await takePresentation(deps, wallet, row, presentation, Math.floor(nowMs(deps) / 1000));
+}
+
+/** The presentation this burn already bought for this request, when the agent never learned it was issued. */
+async function takeEarlierPresentation(deps: ValidationDeps, wallet: AgentPrincipalSource, row: ValidationRow, burnTx: unknown): Promise<boolean> {
+  if (typeof burnTx !== 'string' || !/^0x[0-9a-f]{64}$/i.test(burnTx)) throw new ValidationError(400, 'burn_tx_hash_invalid');
+  const issued = (await deps.db.collection(PRESENTATION_ISSUED_COLLECTION).doc(burnIdFor('base', burnTx)).get()).data();
+  if (issued?.wallet_id !== wallet.id || typeof issued.presentation_json !== 'string') return false;
+  const presentation = JSON.parse(issued.presentation_json) as Presentation;
+  if (!String(presentation.payload.chal).startsWith(challengePrefix(row.request_hash))) return false;
+  // The relay's own copy, judged at the moment it was issued: only the reply was late.
+  await takePresentation(deps, wallet, row, presentation, presentation.payload.iat);
+  return true;
+}
+
+async function takePresentation(deps: ValidationDeps, wallet: AgentPrincipalSource, row: ValidationRow, presentation: Presentation, atSeconds: number): Promise<void> {
+  const requestHash = row.request_hash;
+  const digest = sha256(encodePresentationToken(presentation));
+  if (presentation.tier !== 'reputation') throw new ValidationError(403, 'reputation_presentation_required');
   const challenge: unknown = presentation.payload?.chal;
   // The relay co-signs a presentation naming provian.ai only after verifying provian.ai's own signature
   // over this challenge, and the prefix ties that challenge to this one request.
@@ -290,7 +342,7 @@ export async function acceptValidationPresentation(deps: ValidationDeps, wallet:
     publicKeys: keys.keys, expectedAudience: VALIDATION_DOMAIN, expectedChallenge: challenge,
     expectedPredicates: [question], expectedPresenter: wallet.id,
     expectedRequester: { type: 'domain', id: VALIDATION_DOMAIN },
-    nowSeconds: Math.floor(nowMs(deps) / 1000),
+    nowSeconds: atSeconds,
   });
   if (!checked.valid) throw new ValidationError(TRANSIENT_PRESENTATION_REFUSALS.has(checked.reason) ? 503 : 403, checked.reason);
   const result = checked.predicates?.find((p) => predicateMatchesRequest(p, question));
@@ -328,62 +380,68 @@ export async function advanceValidation(deps: ValidationDeps, requestHash: strin
   if (!row || row.status !== 'presented' || !row.presentation) return row;
   const ref = rowRef(deps.db, requestHash);
   const registry = registryOf(deps);
-  let signed = row.answer_json && row.answer_hash ? { json: row.answer_json, hash: row.answer_hash, response: row.response as 0 | 100 } : null;
 
-  if (!signed) {
+  if (row.answer_hash) {
+    const onchain = await onBase(registry.status(requestHash));
+    if (onchain && onchain.responseHash === row.answer_hash && onchain.response === row.response) {
+      const tx = await registry.findTransaction('ValidationResponse', requestHash, onchain.lastUpdate).catch(() => null);
+      await ref.update({ status: 'answered', answered_at: onchain.lastUpdate, response_tx: tx ?? row.response_tx ?? null });
+      return readValidation(deps.db, requestHash);
+    }
+    // A post is in flight. Only once it has had its time is there anything else to decide.
+    if ((row.posting_until ?? 0) > nowMs(deps)) return row;
+  } else {
     const burn = (await deps.db.collection(PVT_BURN_RECORDS_COLLECTION).doc(row.presentation.burn_id).get()).data();
     const finality = burnFinalityOf(burn);
     if (finality === 'failed') {
       // The burn never settled, so nothing was presented. The same request can take another.
-      await ref.update({ status: 'open', presentation: null });
+      await changeFrom(deps, row, { status: 'open', presentation: null, failed_burns: (row.failed_burns ?? 0) + 1 });
       return readValidation(deps.db, requestHash);
     }
     if (finality !== 'final') return row;
-    const wallet = (await deps.db.collection('agent_wallets').doc(row.wallet_id).get()).data() as AgentPrincipalSource | undefined;
-    if (!wallet) throw new ValidationError(503, 'wallet_unavailable');
-    let owned: { own: boolean };
-    try {
-      owned = await requireOwnedId(deps, registry, wallet, row.erc8004_agent_id);
-    } catch (error) {
-      if (!(error instanceof ValidationError) || error.status === 503) throw error;
-      await refuse(deps, requestHash, error.code);
-      return readValidation(deps.db, requestHash);
-    }
-    const signing = loadPresentationSigningKey(deps.env);
-    if (!signing.ok) throw new ValidationError(503, 'validator_unavailable');
-    const { met, standing, burn_tx, burn_amount_atomic } = row.presentation;
-    const answer = buildValidationAnswer({
-      validator: validatorOf(registry), agent_id: row.erc8004_agent_id, request_hash: requestHash,
-      question: { ...row.question, text: questionText(row.question) }, met, standing,
-      answered_at: Math.floor(nowMs(deps) / 1000),
-      // A linked wallet's ID never leads to the agent's Provian wallet through the burn.
-      burn: { token: 'PVT', chain_id: ERC8004_CHAIN_ID, amount_atomic: burn_amount_atomic, ...(owned.own ? { tx_hash: burn_tx } : {}) },
-    });
-    const built = { ...signValidationAnswer(answer, signing.key), response: answer.response };
-    signed = await deps.db.runTransaction(async (tx) => {
-      const live = (await tx.get(ref)).data() as ValidationRow;
-      if (live.answer_json && live.answer_hash) return { json: live.answer_json, hash: live.answer_hash, response: live.response as 0 | 100 };
-      tx.update(ref, { answer_json: built.json, answer_hash: built.hash, response: built.response });
-      return built;
-    });
   }
 
-  const onchain = await onBase(registry.status(requestHash));
-  if (onchain && onchain.responseHash === signed.hash && onchain.response === signed.response) {
-    const live = await readValidation(deps.db, requestHash);
-    const tx = await registry.findTransaction('ValidationResponse', requestHash, onchain.lastUpdate).catch(() => null);
-    await ref.update({ status: 'answered', answered_at: onchain.lastUpdate, response_tx: tx ?? live?.response_tx ?? null });
+  // Asked again before every post, not only the first: an answer that could not be sent for a while
+  // must not land on an ID that has moved.
+  const validator = validatorOf(registry);
+  if (requestValidator(row).toLowerCase() !== validator.toLowerCase()) {
+    // Only the address the request names can answer it, and that key is gone. Drain before replacing a key.
+    await refuse(deps, row, 'validator_replaced');
     return readValidation(deps.db, requestHash);
   }
-  const mayPost = await deps.db.runTransaction(async (tx) => {
-    const live = (await tx.get(ref)).data() as ValidationRow;
-    if (live.status !== 'presented' || (live.posting_until ?? 0) > nowMs(deps)) return false;
-    tx.update(ref, { posting_until: nowMs(deps) + POST_RETRY_MS });
-    return true;
+  const wallet = (await deps.db.collection('agent_wallets').doc(row.wallet_id).get()).data() as AgentPrincipalSource | undefined;
+  if (!wallet) throw new ValidationError(503, 'wallet_unavailable');
+  let owned: { own: boolean };
+  try {
+    owned = await requireOwnedId(deps, registry, wallet, row.erc8004_agent_id);
+  } catch (error) {
+    if (!(error instanceof ValidationError) || error.status === 503) throw error;
+    await refuse(deps, row, error.code);
+    return readValidation(deps.db, requestHash);
+  }
+
+  const signing = loadPresentationSigningKey(deps.env);
+  if (!signing.ok) throw new ValidationError(503, 'validator_unavailable');
+  const { met, standing, burn_tx, burn_amount_atomic } = row.presentation;
+  const answer = buildValidationAnswer({
+    validator, agent_id: row.erc8004_agent_id, request_hash: requestHash,
+    question: { ...row.question, text: questionText(row.question) }, met, standing,
+    answered_at: Math.floor(nowMs(deps) / 1000),
+    // A linked wallet's ID never leads to the agent's Provian wallet through the burn.
+    burn: { token: 'PVT', chain_id: ERC8004_CHAIN_ID, amount_atomic: burn_amount_atomic, ...(owned.own ? { tx_hash: burn_tx } : {}) },
   });
-  if (mayPost) {
+  const built = { ...signValidationAnswer(answer, signing.key), response: answer.response };
+  // The first run to get here signs the answer for good and takes the turn to post it.
+  const post = await deps.db.runTransaction(async (tx) => {
+    const live = (await tx.get(ref)).data() as ValidationRow;
+    if (live.status !== 'presented' || live.presentation?.token_sha256 !== row.presentation?.token_sha256 || (live.posting_until ?? 0) > nowMs(deps)) return null;
+    const signed = live.answer_hash ? { hash: live.answer_hash, response: live.response as 0 | 100 } : { hash: built.hash, response: built.response };
+    tx.update(ref, { posting_until: nowMs(deps) + POST_RETRY_MS, ...(live.answer_hash ? {} : { answer_json: built.json, answer_hash: built.hash, response: built.response }) });
+    return signed;
+  });
+  if (post) {
     const tx = await registry.respond({
-      requestHash, response: signed.response, responseHash: signed.hash,
+      requestHash, response: post.response, responseHash: post.hash,
       responseUri: `${VALIDATION_API_BASE}/${requestHash}`, tag: VALIDATION_TAG,
     });
     await ref.update({ response_tx: tx });

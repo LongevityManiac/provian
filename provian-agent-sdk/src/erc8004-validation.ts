@@ -7,7 +7,8 @@
  *
  * `runValidationRequest` is the whole act: the registry request (the agent's gas), the burn and
  * presentation (the existing `respondToChallenge`), and the wait for the answer. It is safe to run
- * again after any failure: the relay resumes the same unanswered request instead of a second one.
+ * again after any failure: the relay resumes the same unanswered request instead of a second one,
+ * and the signer's journal returns the transaction it already signed for a step instead of another.
  * `verifyValidationAnswer` is the other side: anyone checks a published answer, free, with no account.
  */
 import { createPublicKey, verify as verifySignature } from 'crypto';
@@ -23,6 +24,8 @@ import { waitForReceipt } from './evm-bond';
 import { deriveAddressFromPrivateKey } from './wallet';
 
 export const PROVIAN_VALIDATIONS_URL = 'https://api.provian.ai/v1/validations';
+/** The one address Provian answers from. The registry lets no other address write an answer under it. */
+export const PROVIAN_VALIDATOR_ADDRESS = '0xb106cC87dbDCD64EA88A410D804ceAeC6d0A0358';
 const PROVIAN_JWKS_URL = 'https://api.provian.ai/v1/present/jwks';
 const DEFAULT_BASE_RPC_URL = 'https://mainnet.base.org';
 const ANSWER_TYP = 'provian-erc8004-answer+jwt';
@@ -89,7 +92,8 @@ export interface ValidationRequestDeps {
   readonly walletId: string;
   request(path: string, init: { method: 'GET' | 'POST'; body?: unknown }): Promise<Record<string, unknown>>;
   floorAtomic(): Promise<bigint>;
-  respond(challenge: ChallengeEnvelope): Promise<{ token: string; txHash: string; burnAmountAtomic: string }>;
+  /** Burn and present. The same `burnOperationId` is the same burn, however often it is asked for. */
+  respond(challenge: ChallengeEnvelope, burnOperationId: string): Promise<{ token: string; txHash: string; burnAmountAtomic: string }>;
   readonly send?: typeof sendTransaction;
   readonly waitForReceipt?: typeof waitForReceipt;
   readonly sleep?: (ms: number) => Promise<void>;
@@ -100,6 +104,24 @@ export interface ValidationRequestDeps {
 function transient(error: unknown): boolean {
   const status = (error as { httpStatus?: unknown } | null)?.httpStatus;
   return status === null || status === 425 || status === 429 || (typeof status === 'number' && status >= 500);
+}
+
+const codeOf = (error: unknown): unknown => (error as { code?: unknown } | null)?.code;
+
+/** This exact transaction can never have an effect: another took its nonce, or Base ran it and it reverted. */
+function neverHappened(error: unknown): boolean {
+  if (codeOf(error) === 'NONCE_CONFLICT' || codeOf(error) === 'REQUEST_REVERTED') return true;
+  const cause = (error as { cause?: { httpStatus?: unknown; relayCode?: unknown } } | null)?.cause;
+  return codeOf(error) === 'BURN_NOT_PRESENTED' && cause?.httpStatus === 400 && cause.relayCode === 'tx_failed';
+}
+
+/** One step's transaction. It is signed again, under the next name, only when the last one never happened. */
+async function sendOnce<T>(name: string, send: (operationId: string) => Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) {
+    try { return await send(`${name}-${i}`); } catch (error) {
+      if (i >= 4 || !neverHappened(error)) throw error;
+    }
+  }
 }
 
 export async function runValidationRequest(deps: ValidationRequestDeps, opts: AskValidatorOptions): Promise<ValidationResult> {
@@ -115,7 +137,9 @@ export async function runValidationRequest(deps: ValidationRequestDeps, opts: As
   };
   const agentId = String(opts.agentId);
   const base = `/v1/agent/wallet/${encodeURIComponent(deps.walletId)}/validations`;
-  const opened = await persist(3, () => deps.request(base, { method: 'POST', body: { erc8004_agent_id: agentId, question: opts.question } }));
+  const open = (attempts: number, burnTx?: string) => persist(attempts, () => deps.request(base, { method: 'POST',
+    body: { erc8004_agent_id: agentId, question: opts.question, ...(burnTx ? { burn_tx_hash: burnTx } : {}) } }));
+  const opened = await open(3, opts.burnTx?.txHash);
 
   // The relay wrote the document; this agent commits to it only after checking that it asks exactly this.
   const requestHash = String(opened.request_hash);
@@ -147,12 +171,14 @@ export async function runValidationRequest(deps: ValidationRequestDeps, opts: As
           `ERC-8004 ID ${agentId} belongs to your linked wallet ${owner}, so that wallet sends the registry request. Send \`call\` from it on Base, then run this again. Nothing was sent or burned.`,
           'REQUEST_FROM_ID_OWNER', { requestHash, call: { chain_id: 8453, from: owner, to: ERC8004_VALIDATION_REGISTRY, value: '0', data } });
       }
-      const sent = await (deps.send ?? sendTransaction)({ privateKeyHex: opts.privateKeyHex, address }, {
-        to: ERC8004_VALIDATION_REGISTRY, data, chain: 'base', rpcUrl: opts.rpcUrl, operationId: `erc8004-request-${requestHash}`,
+      await sendOnce(`erc8004-request-${requestHash}`, async (operationId) => {
+        const sent = await (deps.send ?? sendTransaction)({ privateKeyHex: opts.privateKeyHex, address }, {
+          to: ERC8004_VALIDATION_REGISTRY, data, chain: 'base', rpcUrl: opts.rpcUrl, operationId,
+        });
+        if (await (deps.waitForReceipt ?? waitForReceipt)({ chain: 'base', hash: sent.hash as Hex, rpcUrl: opts.rpcUrl }) !== 'success') {
+          throw new ValidationRequestError(`the registry request ${sent.hash} reverted on Base; nothing was burned`, 'REQUEST_REVERTED', { requestHash });
+        }
       });
-      if (await (deps.waitForReceipt ?? waitForReceipt)({ chain: 'base', hash: sent.hash as Hex, rpcUrl: opts.rpcUrl }) !== 'success') {
-        throw new ValidationRequestError(`the registry request ${sent.hash} reverted on Base; nothing was burned`, 'REQUEST_REVERTED', { requestHash });
-      }
     }
     // The relay signs a challenge only once it sees this request on Base and can pay for the answer.
     const challenge = await persist(20, () => deps.request(`${base}/${requestHash}/challenge`, { method: 'POST' })) as unknown as ChallengeEnvelope;
@@ -160,15 +186,35 @@ export async function runValidationRequest(deps: ValidationRequestDeps, opts: As
       || challenge.predicates?.length !== 1 || !sameQuestion(challenge.predicates[0] as unknown as Record<string, unknown>, opts.question)) {
       throw new ValidationRequestError('the relay returned a challenge that does not match this request; nothing was burned', 'CHALLENGE_MISMATCH', { requestHash });
     }
-    const presented = await deps.respond(challenge);
-    burn = presented;
-    // The burn is spent on this one presentation, so it is offered for as long as the presentation lives.
+    // The relay takes a presentation as it issues it. When a reply is lost, or an earlier run already
+    // presented this burn, it says so here, and the burn is not needed twice.
+    const alreadyTaken = async (txHash: string): Promise<boolean> => {
+      const again = await open(5, txHash).catch(() => null);
+      return again?.request_hash === requestHash && again.status !== 'open';
+    };
+    let presented: Awaited<ReturnType<ValidationRequestDeps['respond']>> | undefined;
     try {
-      await persist(90, () => deps.request(`${base}/${requestHash}/presentation`, { method: 'POST', body: { token: presented.token } }));
+      presented = await sendOnce(`erc8004-burn-${requestHash}-${Number(opened.attempt ?? 0)}`, (operationId) => deps.respond(challenge, operationId));
+      burn = presented;
     } catch (error) {
-      throw new ValidationRequestError(
-        `burn ${presented.txHash} was presented, but Provian did not take the presentation for this request (${error instanceof Error ? error.message : 'unknown'})`,
-        'PRESENTATION_NOT_ACCEPTED', { requestHash });
+      if (codeOf(error) === 'OPERATION_MISMATCH') {
+        throw new ValidationRequestError('a different amount was already burned for this request; run this again without changing the amount. Nothing more was burned.', 'BURN_AMOUNT_CHANGED', { requestHash });
+      }
+      const sent = error as { txHash?: string; amountAtomic?: string };
+      if (codeOf(error) !== 'BURN_NOT_PRESENTED' || !sent.txHash || !await alreadyTaken(sent.txHash)) throw error;
+      burn = { txHash: sent.txHash, burnAmountAtomic: String(sent.amountAtomic) };
+    }
+    if (presented) {
+      const { token, txHash } = presented;
+      try {
+        await persist(10, () => deps.request(`${base}/${requestHash}/presentation`, { method: 'POST', body: { token } }));
+      } catch (error) {
+        if (!await alreadyTaken(txHash)) {
+          throw new ValidationRequestError(
+            `burn ${txHash} was presented, but Provian has not taken the presentation for this request (${error instanceof Error ? error.message : 'unknown'}). Run this again: it uses the same burn and sends no other.`,
+            'PRESENTATION_NOT_ACCEPTED', { requestHash });
+        }
+      }
     }
   }
 
@@ -214,7 +260,9 @@ export interface PublishedValidationAnswer {
 }
 
 export type ValidationCheck =
-  | { readonly valid: true; readonly answer: PublishedValidationAnswer }
+  | { readonly valid: true; readonly answer: PublishedValidationAnswer;
+      /** `registry`: Provian has since replaced the key that signed this, so its fingerprint in the registry, posted by Provian's own address, is the proof. */
+      readonly proof: 'signature' | 'registry' }
   | { readonly valid: false; readonly reason: 'not_found' | 'bad_signature' | 'registry_mismatch' };
 
 export interface VerifyValidationOptions {
@@ -225,17 +273,21 @@ export interface VerifyValidationOptions {
   readonly jwks?: readonly { kid: string; x?: string }[];
 }
 
-/** The answer inside the signature, or null unless Provian signed exactly this. An answer never expires. */
-function signedAnswer(json: string, keys: readonly { kid: string; x?: string }[]): PublishedValidationAnswer | null {
+/**
+ * The answer inside the signature, or null unless Provian signed exactly this. An answer never
+ * expires, but a signing key can be replaced: `signed` is false when its key is no longer published.
+ */
+function readAnswer(json: string, keys: readonly { kid: string; x?: string }[]): { answer: PublishedValidationAnswer; signed: boolean } | null {
   try {
     const { answer, provian_jws } = JSON.parse(json) as { answer: PublishedValidationAnswer; provian_jws: string };
     const [header, payload, signature, extra] = provian_jws.split('.');
     const h = JSON.parse(Buffer.from(header, 'base64url').toString('utf8')) as { alg?: unknown; kid?: unknown; typ?: unknown };
+    if (extra !== undefined || h.alg !== 'EdDSA' || h.typ !== ANSWER_TYP || typeof h.kid !== 'string'
+      || Buffer.from(payload, 'base64url').toString('utf8') !== JSON.stringify(answer)) return null;
     const x = keys.find((k) => k.kid === h.kid)?.x;
-    if (extra !== undefined || h.alg !== 'EdDSA' || h.typ !== ANSWER_TYP || !x) return null;
+    if (!x) return { answer, signed: false };
     const key = createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x }, format: 'jwk' });
-    if (!verifySignature(null, Buffer.from(`${header}.${payload}`), key, Buffer.from(signature, 'base64url'))) return null;
-    return Buffer.from(payload, 'base64url').toString('utf8') === JSON.stringify(answer) ? answer : null;
+    return verifySignature(null, Buffer.from(`${header}.${payload}`), key, Buffer.from(signature, 'base64url')) ? { answer, signed: true } : null;
   } catch { return null; }
 }
 
@@ -259,8 +311,10 @@ export async function verifyValidationAnswer(requestHash: string, opts: VerifyVa
     if (!res.ok) throw new ProvianError(`Provian's public keys could not be read (HTTP ${res.status})`, 'KEYS_UNAVAILABLE');
     keys = ((await res.json()) as { keys: { kid: string; x?: string }[] }).keys;
   }
-  const answer = signedAnswer(json, keys);
-  if (!answer || answer.request_hash !== requestHash || answer.response !== (answer.met ? 100 : 0)) return { valid: false, reason: 'bad_signature' };
+  const read = readAnswer(json, keys);
+  const answer = read?.answer;
+  if (!answer || (!read.signed && String(answer.validator).toLowerCase() !== PROVIAN_VALIDATOR_ADDRESS.toLowerCase())
+    || answer.request_hash !== requestHash || answer.response !== (answer.met ? 100 : 0)) return { valid: false, reason: 'bad_signature' };
 
   const res = await fetchFn(opts.rpcUrl ?? DEFAULT_BASE_RPC_URL, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15_000),
@@ -275,7 +329,7 @@ export async function verifyValidationAnswer(requestHash: string, opts: VerifyVa
   const [validator, agentId, response, responseHash] = decodeFunctionResult({ abi: VALIDATION_ABI, functionName: 'getValidationStatus', data: body.result as Hex });
   const same = validator.toLowerCase() === answer.validator.toLowerCase() && agentId.toString() === answer.agent_id
     && response === answer.response && responseHash.toLowerCase() === hashOf(json);
-  return same ? { valid: true, answer } : { valid: false, reason: 'registry_mismatch' };
+  return same ? { valid: true, answer, proof: read.signed ? 'signature' : 'registry' } : { valid: false, reason: 'registry_mismatch' };
 }
 
 /** One run of `ask-validator` as JSON, the same for both command lines. */
@@ -302,7 +356,7 @@ export function validationCheckJson(check: ValidationCheck): Record<string, unkn
   if (!check.valid) return { status: 'error', valid: false, reason: check.reason, error: CHECK_FAILURE[check.reason] };
   const a = check.answer;
   return {
-    status: 'ok', valid: true, question: a.question.text, answer: a.met ? 'yes' : 'no', response: a.response, erc8004_agent_id: a.agent_id,
+    status: 'ok', valid: true, proof: check.proof, question: a.question.text, answer: a.met ? 'yes' : 'no', response: a.response, erc8004_agent_id: a.agent_id,
     answered_at: new Date(a.answered_at * 1000).toISOString(), standing: a.standing, burn: a.burn,
   };
 }

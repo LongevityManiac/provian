@@ -3919,6 +3919,8 @@ export class CommonsInstitutions {
        * present it instead of burning again. Its amount must meet the tier floor.
        */
       burnTx?: { txHash: string; amountAtomic: string | bigint; chain?: SupportedChain };
+      /** Names this burn for the signer's journal: calling again with the same name returns the same burn, never another. */
+      burnOperationId?: string;
       /** 2026-10-10: which of the challenge's disclosure requests to answer. Default: every one declined. */
       disclose?: DisclosurePolicy;
       /** The PE store the elected records come from (required to disclose anything). */
@@ -4037,11 +4039,11 @@ export class CommonsInstitutions {
       burnTx = { txHash: burn.txHash, amountAtomic: burn.amountAtomic, chain };
     } else if (opts.confirmations !== undefined) {
       const recorded = await this.burnPvt({
-        privateKeyHex: opts.privateKeyHex, amountAtomic: amount, chain: opts.chain, rpcUrl: opts.rpcUrl, confirmations: opts.confirmations, beforeCommit,
+        privateKeyHex: opts.privateKeyHex, amountAtomic: amount, chain: opts.chain, rpcUrl: opts.rpcUrl, confirmations: opts.confirmations, operationId: opts.burnOperationId, beforeCommit,
       });
       burn = { txHash: recorded.txHash, burnId: recorded.burnId, amountAtomic: amount.toString(), chain: opts.chain ?? 'base' };
     } else {
-      burn = await this.sendBurn({ privateKeyHex: opts.privateKeyHex, amountAtomic: amount, chain: opts.chain, rpcUrl: opts.rpcUrl, beforeCommit });
+      burn = await this.sendBurn({ privateKeyHex: opts.privateKeyHex, amountAtomic: amount, chain: opts.chain, rpcUrl: opts.rpcUrl, operationId: opts.burnOperationId, beforeCommit });
       burnTx = { txHash: burn.txHash, amountAtomic: burn.amountAtomic, chain: burn.chain };
     }
 
@@ -4083,8 +4085,8 @@ export class CommonsInstitutions {
       walletId: this.config.walletId,
       request: (path, init) => requestJSON(this.config, path, init),
       floorAtomic: () => this.presentationFloorAtomic('reputation'),
-      respond: (challenge) => this.respondToChallenge(challenge, {
-        privateKeyHex: opts.privateKeyHex, rpcUrl: opts.rpcUrl, tier: 'reputation', share: [], deliver: false,
+      respond: (challenge, burnOperationId) => this.respondToChallenge(challenge, {
+        burnOperationId, privateKeyHex: opts.privateKeyHex, rpcUrl: opts.rpcUrl, tier: 'reputation', share: [], deliver: false,
         ...(opts.burnTx ? { burnTx: opts.burnTx } : {}),
         ...(!opts.burnTx && opts.burnAmountAtomic !== undefined ? { burnAmountAtomic: opts.burnAmountAtomic } : {}),
         // Burn only for Provian's own signature, never for an unsigned or unverifiable challenge.

@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { decodeFunctionData, encodeAbiParameters, encodeErrorResult, parseAbi, type Hex } from 'viem';
 import { runValidationRequest, verifyValidationAnswer, ValidationRequestError, type AskValidatorOptions, type ValidationRequestDeps } from './erc8004-validation';
 import { ERC8004_VALIDATION_REGISTRY } from './evm-allowlist';
-import { ProvianNetworkError } from './commons-institutions';
+import { BurnNotPresentedError, ProvianNetworkError } from './commons-institutions';
+import { ChainNonceError } from './chain-nonce';
 import { keccak256 } from './keccak256';
 import { deriveAddressFromPrivateKey } from './wallet';
 
@@ -26,7 +27,7 @@ const down = (status: number | null) => new ProvianNetworkError('down', status a
 /** A relay that behaves like the real one, with each step overridable. */
 function world(over: {
   json?: string; hash?: string; owner?: string; status?: string; callNeeded?: boolean;
-  challenge?: Record<string, unknown>; states?: unknown[]; fail?: Record<string, unknown[]>; receipt?: 'success' | 'reverted';
+  attempt?: number; taken?: boolean; challenge?: Record<string, unknown>; states?: unknown[]; fail?: Record<string, unknown[]>; receipt?: 'success' | 'reverted';
 } = {}) {
   const json = over.json ?? documentFor();
   const hash = over.hash ?? keccak(json);
@@ -38,14 +39,15 @@ function world(over: {
     log.push(step);
     const failure = fail[step]?.shift();
     if (failure) throw failure;
-    if (step === 'open') return { request_hash: hash, request_json: json, question: 'Witnessed acts on record: at least 10,000', status: over.status ?? 'open',
+    const known = (init.body as { burn_tx_hash?: string } | undefined)?.burn_tx_hash;
+    if (step === 'open') return { request_hash: hash, request_json: json, question: 'Witnessed acts on record: at least 10,000', status: known && over.taken ? 'presented' : over.status ?? 'open', attempt: over.attempt ?? 0,
       current_answer: true, agent_id_owner: over.owner ?? ME, ...(over.callNeeded === false ? {} : { call: {} }) };
     if (step === 'challenge') return { audience: 'provian.ai', challenge: `erc8004-validation:${hash}:r`, predicates: [QUESTION], ...over.challenge };
     if (step === 'presentation') return { status: 'presented' };
     return (states.length > 1 ? states.shift() : states[0]) as Record<string, unknown>;
   });
   const send = vi.fn(async () => { log.push('send'); return { hash: REQUEST_TX }; });
-  const respond = vi.fn(async () => { log.push('burn'); return { token: 'tok', txHash: BURN_TX, burnAmountAtomic: FLOOR.toString() }; });
+  const respond = vi.fn(async (_challenge: unknown, _operationId: string) => { log.push('burn'); return { token: 'tok', txHash: BURN_TX, burnAmountAtomic: FLOOR.toString() }; });
   const deps: ValidationRequestDeps = {
     walletId: 'wallet_aw_me', request: request as never, floorAtomic: async () => FLOOR, respond,
     send: send as never, waitForReceipt: (async () => over.receipt ?? 'success') as never, sleep: async () => undefined,
@@ -98,7 +100,7 @@ describe('RED: it stops before the burn', () => {
     ['the hash is not the document’s', { hash: `0x${'0'.repeat(64)}` }, {}, 'REQUEST_MISMATCH', ['open']],
     ['the person says no to the quote', {}, { onQuote: () => false }, 'DECLINED', ['open']],
     ['a linked wallet holds the ID', { owner: VALIDATOR }, {}, 'REQUEST_FROM_ID_OWNER', ['open']],
-    ['the registry request reverts', { receipt: 'reverted' }, {}, 'REQUEST_REVERTED', ['open', 'send']],
+    ['the registry request keeps reverting', { receipt: 'reverted' }, {}, 'REQUEST_REVERTED', ['open', 'send', 'send', 'send', 'send', 'send']],
     ['the challenge is for another request', { challenge: { challenge: `erc8004-validation:0x${'0'.repeat(64)}:r` } }, {}, 'CHALLENGE_MISMATCH', ['open', 'send', 'challenge']],
     ['the challenge asks more than the question', { challenge: { predicates: [QUESTION, QUESTION] } }, {}, 'CHALLENGE_MISMATCH', ['open', 'send', 'challenge']],
     ['the challenge is for another audience', { challenge: { audience: 'other.example' } }, {}, 'CHALLENGE_MISMATCH', ['open', 'send', 'challenge']],
@@ -123,10 +125,72 @@ describe('RED: it stops before the burn', () => {
 });
 
 describe('after the burn', () => {
+  const lost = (cause: unknown = down(409)) => new BurnNotPresentedError({ txHash: BURN_TX, burnId: 'b', amountAtomic: FLOOR.toString(), chain: 'base' }, cause);
+  const ids = (w: ReturnType<typeof world>) => w.respond.mock.calls.map(([, id]) => id);
+
   it('a presentation Provian refuses names the burn and is not reported as an answer', async () => {
     const w = world({ fail: { presentation: [down(403)] } });
     await expect(w.run()).rejects.toMatchObject({ code: 'PRESENTATION_NOT_ACCEPTED', message: expect.stringContaining(BURN_TX) });
+    expect(w.respond).toHaveBeenCalledTimes(1);
   });
+
+  it('every run of one request asks the signer for the same burn; only a burn that failed on Base makes a new one', async () => {
+    const [first, second, afterFailure] = [world(), world(), world({ attempt: 1 })];
+    for (const w of [first, second, afterFailure]) await w.run();
+    expect(ids(first)).toEqual([`erc8004-burn-${first.hash}-0-0`]);
+    expect(ids(second)).toEqual(ids(first));
+    expect(ids(afterFailure)).not.toEqual(ids(first));
+    for (const id of [...ids(first), ...ids(afterFailure)]) expect(id).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
+  });
+
+  it('a lost reply, or a burn an earlier run presented, is found and answered without another burn', async () => {
+    const w = world({ taken: true });
+    w.respond.mockRejectedValueOnce(lost());
+    expect(await w.run()).toMatchObject({ status: 'answered', burnTx: BURN_TX, burnAmountAtomic: FLOOR.toString() });
+    expect(w.respond).toHaveBeenCalledTimes(1);
+    expect(w.log).not.toContain('presentation');
+    const handedOver = world({ taken: true, fail: { presentation: [down(409)] } });
+    expect(await handedOver.run()).toMatchObject({ status: 'answered', burnTx: BURN_TX });
+  });
+
+  it('RED: a burn that is on Base and not presented is reported, never replaced', async () => {
+    for (const cause of [down(409), down(null), down(503), new ProvianNetworkError('x', 400, 'amount_mismatch')]) {
+      const w = world();
+      w.respond.mockRejectedValue(lost(cause));
+      await expect(w.run()).rejects.toMatchObject({ code: 'BURN_NOT_PRESENTED', txHash: BURN_TX });
+      expect(w.respond).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('a burn that reverted, or lost its nonce to another transaction, is signed again under a new name', async () => {
+    const w = world();
+    w.respond.mockRejectedValueOnce(lost(new ProvianNetworkError('burn verification failed', 400, 'tx_failed')));
+    w.respond.mockRejectedValueOnce(new ChainNonceError('NONCE_CONFLICT', 'x'));
+    expect((await w.run()).status).toBe('answered');
+    expect(ids(w).map((id) => id.slice(-3))).toEqual(['0-0', '0-1', '0-2']);
+    for (const code of ['SUBMISSION_UNCERTAIN', 'NONCE_BUSY'] as const) {
+      const unsure = world();
+      unsure.respond.mockRejectedValue(new ChainNonceError(code, 'x'));
+      await expect(unsure.run()).rejects.toMatchObject({ code });
+      expect(unsure.respond).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('a changed amount is not a second burn', async () => {
+    const w = world();
+    w.respond.mockRejectedValue(new ChainNonceError('OPERATION_MISMATCH', 'x'));
+    await expect(w.run()).rejects.toMatchObject({ code: 'BURN_AMOUNT_CHANGED' });
+    expect(w.respond).toHaveBeenCalledTimes(1);
+  });
+
+  it('a reverted registry request is sent again under a new name', async () => {
+    const w = world();
+    w.send.mockRejectedValueOnce(new ChainNonceError('NONCE_CONFLICT', 'x'));
+    await w.run();
+    const names = (w.send.mock.calls as unknown as [unknown, { operationId: string }][]).map(([, t]) => t.operationId);
+    expect(names).toEqual([`erc8004-request-${w.hash}-0`, `erc8004-request-${w.hash}-1`]);
+  });
+
   it('a burn that never settles, and a refused request, are errors', async () => {
     await expect(world({ states: [{ status: 'open' }] }).run()).rejects.toMatchObject({ code: 'BURN_NOT_FINAL' });
     await expect(world({ states: [{ status: 'refused', reason: 'agent_id_moved' }] }).run()).rejects.toMatchObject({ code: 'VALIDATION_REFUSED' });
@@ -158,6 +222,20 @@ describe('checking a published answer', () => {
     const other = generateKeyPairSync('ed25519').privateKey;
     for (const json of [edited, publish(base, undefined, other), publish(base, 'provian-presentation+jwt'), publish({ ...base, request_hash: `0x${'d'.repeat(64)}` }), publish({ ...base, response: 50 }), '{}']) {
       expect(await verifyValidationAnswer(HASH, { json, jwks, fetch: registry(json) })).toEqual({ valid: false, reason: 'bad_signature' });
+    }
+  });
+
+  it('outlives its signing key: once that key is replaced, the registry fingerprint from Provian’s own address proves it', async () => {
+    const json = publish();
+    const later = [{ kid: 'k2', x: jwks[0].x }];
+    expect(await verifyValidationAnswer(HASH, { json, jwks, fetch: registry(json) })).toMatchObject({ valid: true, proof: 'signature' });
+    expect(await verifyValidationAnswer(HASH, { json, jwks: later, fetch: registry(json) })).toMatchObject({ valid: true, proof: 'registry' });
+    // RED: anyone can name themselves as the validator in a document of their own and answer it on Base.
+    const theirs = publish({ ...base, validator: ME });
+    expect(await verifyValidationAnswer(HASH, { json: theirs, jwks: later, fetch: registry(theirs, { validator: ME }) })).toEqual({ valid: false, reason: 'bad_signature' });
+    // RED: and a document under an unknown key that Provian never posted is refused.
+    for (const over of [{ validator: ME }, { hash: HASH }]) {
+      expect(await verifyValidationAnswer(HASH, { json, jwks: later, fetch: registry(json, over) })).toEqual({ valid: false, reason: 'registry_mismatch' });
     }
   });
 

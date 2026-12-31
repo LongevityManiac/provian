@@ -1107,12 +1107,13 @@ provian verify --token <token> --challenge-json @challenge.json          # reque
 question about the agent's own record and puts Provian's answer in the Validation Registry on Base:
 100 for yes, 0 for no. It sends the registry request (the agent's gas), burns the reputation floor,
 presents share-only, and waits for the answer. `onQuote` runs before anything is sent or burned.
-Run it again after a failure and it resumes the same request; after a `BurnNotPresentedError`, pass
-its burn as `burnTx`. The ERC-8004 ID must belong to the agent's wallet or one it has linked. The
+Run it again after a failure and it resumes the same request with the same burn, which the signer's
+journal holds. On another machine, pass that burn as `burnTx`. The ERC-8004 ID must belong to the agent's wallet or one it has linked. The
 question, the answer, the date, the burn and Standing become public for good. Nothing else does.
 
 `verifyValidationAnswer(requestHash)` checks any answer: Provian's signature, and the registry's
-record of those exact bytes. It is free and needs no account. An unreadable registry throws; it is
+record of those exact bytes. `proof` is `registry` when Provian has since replaced the signing key and
+the fingerprint its own address posted is what proves the answer. It is free and needs no account. An unreadable registry throws; it is
 never reported as a bad answer.
 
 On an installed agent these are the verbs `ask-validator` and `check-validation`:

@@ -2495,14 +2495,22 @@ async function readBaseCall(to: string, data: string): Promise<string | null> {
 
 const RELAY_WAITS = new Set([425, 429, 500, 502, 503, 504]);
 
+interface ValidationBurn { readonly burn_tx: string; readonly burn_amount_atomic: string }
+/**
+ * Local server only: the burn this process sent for each request, and the requests being worked on now.
+ * A call a client gave up on, or two at once, then ends in one burn.
+ */
+const VALIDATION_BURNS = new Map<string, ValidationBurn>();
+const VALIDATIONS_RUNNING = new Set<string>();
+
 const askValidator: ProvianToolDef = {
   name: 'ask_validator',
   description:
     'Ask Provian, as an ERC-8004 validator on Base, one yes-or-no question about YOUR OWN record, e.g. "work.witnessed>=10000". Provian posts the answer to the ERC-8004 Validation Registry: 100 when your record meets the question, 0 when it does not, never a score in between. ' +
     'It burns the reputation floor (15 PVT) for one ordinary reputation presentation and costs you a little ETH on Base for the request; Provian pays gas for its answer. PUBLIC FOR GOOD: the question, the answer, the date, the burn and your Standing. Nothing else in your record is published. ' +
     'Your ERC-8004 ID must belong to your Provian wallet or a wallet you linked. Call it without confirm first: it says what your record answers right now and what it costs, and sends nothing. ' +
-    'LOCAL stdio with confirm: true does the whole act in this one call, signing with your encrypted local key. HOSTED never holds a key, so it hands back each step for you to sign: the registry call, then the burn and the challenge for the present tool (disclosure {share: []}), then call this again with presentation_token. ' +
-    'Calling it again with the same question resumes the same request. If a burn went out and the call failed, pass burn_tx_hash and burn_amount_atomic so nothing burns twice.',
+    'LOCAL stdio with confirm: true does the whole act in this one call, signing with your encrypted local key. HOSTED never holds a key, so it hands back each step for you to sign: the registry call, then the burn and the challenge for the present tool (disclosure {share: []}), then call this again for the answer. ' +
+    'Calling it again with the same question resumes the same request. If a burn went out and the call failed, pass burn_tx_hash and burn_amount_atomic: it is presented instead of burning again.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -2510,8 +2518,8 @@ const askValidator: ProvianToolDef = {
       erc8004_agent_id: { type: 'string', description: 'Your ERC-8004 ID on Base, a whole number.' },
       question: { description: 'One question about your record: "work.witnessed>=10000", or {field, op, threshold}. read_vocabulary lists the facts you can ask about.' },
       confirm: { type: 'boolean', description: 'true: send the request, burn, and publish the answer. Without it nothing is sent.' },
-      presentation_token: { type: 'string', description: 'Hosted: the token the present tool returned for this request’s challenge.' },
-      burn_tx_hash: { type: 'string', description: 'Local, resuming: the burn already sent for this request.' },
+      presentation_token: { type: 'string', description: 'Hosted, optional: the token the present tool returned for this request’s challenge.' },
+      burn_tx_hash: { type: 'string', description: 'Resuming: the burn already sent for this request.' },
       burn_amount_atomic: { type: 'string', description: 'With burn_tx_hash: its amount. Alone: burn this much instead of the floor (atomic 18-decimal PVT units).' },
     },
     required: ['wallet_id', 'erc8004_agent_id', 'question'],
@@ -2529,7 +2537,7 @@ const askValidator: ProvianToolDef = {
     const burnTxHash = requireString(args, 'burn_tx_hash');
     const burnAmountArg = requireString(args, 'burn_amount_atomic');
     if (burnAmountArg && !/^[1-9][0-9]*$/.test(burnAmountArg)) return errorResult('burn_amount_atomic must be a positive integer string');
-    if (burnTxHash && !burnAmountArg) return errorResult('burn_tx_hash needs burn_amount_atomic');
+    if (burnTxHash && (!burnAmountArg || !TX_HASH.test(burnTxHash))) return errorResult('burn_tx_hash must be a transaction hash, with burn_amount_atomic');
 
     const sleep = ctx.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
     const base = `/v1/agent/wallet/${encodeURIComponent(walletId)}/validations`;
@@ -2541,18 +2549,25 @@ const askValidator: ProvianToolDef = {
       }
     };
     const startedAt = Date.now();
-    const opening = await call('POST', base, { erc8004_agent_id: agentId, question }, 2);
+    const open = (attempts: number, burnTx: string | null) => call('POST', base, { erc8004_agent_id: agentId, question, ...(burnTx ? { burn_tx_hash: burnTx } : {}) }, attempts);
+    const opening = await open(2, burnTxHash);
     const opened = recordOf(opening.body);
     if (opening.status >= 300 || !opened) return relayErrorResult('Asking', opening);
     const request = validationRequestCall(opened, agentId, question);
     if (!request) return errorResult('the relay returned a request that does not match this question; nothing was sent or burned');
     const { requestHash } = request;
     const page = `${VALIDATION_PAGE}${requestHash}`;
-    let burn: { burn_tx: string; burn_amount_atomic: string } | undefined;
+    let burn: ValidationBurn | undefined = burnTxHash && burnAmountArg ? { burn_tx: burnTxHash, burn_amount_atomic: burnAmountArg } : undefined;
+    // The relay takes a presentation as it issues it, so a lost reply is settled by asking.
+    const alreadyTaken = async (): Promise<boolean> => {
+      if (!burn) return false;
+      const again = await open(3, burn.burn_tx);
+      const now = recordOf(again.body);
+      return again.status < 300 && now?.request_hash === requestHash && now.status !== 'open';
+    };
 
     if (opened.status === 'open') {
-      const token = requireString(args, 'presentation_token');
-      let presented = token;
+      let presented = requireString(args, 'presentation_token');
       if (!presented) {
         const floors = recordOf(recordOf((await relayCall(ctx, 'GET', '/v1/present/floor?tier=reputation')).body)?.floors);
         const floor = recordOf(floors?.reputation)?.floor_atomic;
@@ -2560,56 +2575,76 @@ const askValidator: ProvianToolDef = {
         if (args.confirm !== true) {
           return jsonResult({
             status: 'not_sent', question: opened.question, your_record_answers: opened.current_answer === null ? 'unknown right now' : opened.current_answer ? 'yes' : 'no',
-            burn_pvt: formatUnits(amount, 18), becomes_public: ['the question', 'the answer', 'the date', 'the burn', 'your Standing'],
+            burn_pvt: burn ? '0 (burn_tx_hash is already burned)' : formatUnits(amount, 18), becomes_public: ['the question', 'the answer', 'the date', 'the burn', 'your Standing'],
             next: 'Call again with confirm: true to ask. Nothing has been sent or burned.',
           });
         }
         const local = ctx.mode === 'local' && ctx.signBaseCall && ctx.withLocalSovereignIdentity ? ctx.signBaseCall : null;
-        if (opened.call) {
-          const owner = String(opened.agent_id_owner);
-          const unsigned = { chain_id: 8453, from: owner, to: request.to, value: '0', data: request.data };
-          if (!local) return jsonResult({ status: 'send_request', request_hash: requestHash, call: unsigned, next: 'Sign and send this call on Base from the wallet that holds your ERC-8004 ID, then call ask_validator again with the same arguments. Nothing has been burned.' });
-          if (localIdentity(ctx)?.address.toLowerCase() !== owner.toLowerCase()) {
-            return jsonResult({ status: 'send_from_linked_wallet', request_hash: requestHash, call: unsigned, next: `ERC-8004 ID ${agentId} belongs to your linked wallet ${owner}. Send this call from it on Base, then call ask_validator again. Nothing has been sent or burned.` });
+        const attempt = `${requestHash}:${String(opened.attempt ?? 0)}`;
+        if (local && VALIDATIONS_RUNNING.has(attempt)) return errorResult('another call is already asking this question; call again in a minute for its answer. This call sent and burned nothing.');
+        if (local) VALIDATIONS_RUNNING.add(attempt);
+        try {
+          if (opened.call) {
+            const owner = String(opened.agent_id_owner);
+            const unsigned = { chain_id: 8453, from: owner, to: request.to, value: '0', data: request.data };
+            if (!local) return jsonResult({ status: 'send_request', request_hash: requestHash, call: unsigned, next: 'Sign and send this call on Base from the wallet that holds your ERC-8004 ID, then call ask_validator again with the same arguments. Nothing has been burned.' });
+            if (localIdentity(ctx)?.address.toLowerCase() !== owner.toLowerCase()) {
+              return jsonResult({ status: 'send_from_linked_wallet', request_hash: requestHash, call: unsigned, next: `ERC-8004 ID ${agentId} belongs to your linked wallet ${owner}. Send this call from it on Base, then call ask_validator again. Nothing has been sent or burned.` });
+            }
+            const sending = await local({ to: request.to, data: request.data });
+            await sending.broadcast();
+            if (await sending.mined() !== 'success') return errorResult(`the registry request ${sending.hash} reverted on Base; nothing was burned`);
           }
-          const sending = await local({ to: request.to, data: request.data });
-          await sending.broadcast();
-          if (await sending.mined() !== 'success') return errorResult(`the registry request ${sending.hash} reverted on Base; nothing was burned`);
-        }
-        const challenged = await call('POST', `${base}/${requestHash}/challenge`, undefined, 15);
-        const envelope = challenged.status < 300 ? parseChallengeEnvelope(challenged.body) : null;
-        if (challenged.status >= 300) return relayErrorResult('The challenge', challenged);
-        if (!envelope || !isSignedChallenge(envelope) || envelope.audience !== 'provian.ai' || !envelope.challenge.startsWith(`erc8004-validation:${requestHash}:`)
-          || envelope.predicates?.length !== 1 || !predicateMatchesRequest(envelope.predicates[0], question)) {
-          return errorResult('the relay returned a challenge that does not match this request; nothing was burned');
-        }
-        const kernel = (await currentProtocolDeployment()).addresses.kernel;
-        const burnCall = { to: kernel, data: burnCallData(BigInt(amount)) };
-        const presentArgs = { wallet_id: walletId, challenge_envelope: envelope, tier: 'reputation', disclosure: { share: [] }, deliver: false, burn_amount_atomic: amount };
-        if (!local) {
-          return jsonResult({
-            status: 'burn_and_present', request_hash: requestHash, call: { chain_id: 8453, value: '0', ...burnCall }, present: presentArgs,
-            next: 'check_challenge first, then sign and send this burn on Base, call the present tool with these arguments plus burn_tx_hash and your signed fields, and call ask_validator again with its token as presentation_token.',
-          });
-        }
-        let burnTx = burnTxHash;
-        let prepared: Record<string, unknown> = {};
-        if (!burnTx) {
-          // The presentation is checked against this exact burn before the burn is sent.
-          const sending = await local(burnCall);
-          const ready = await present.handler({ ...presentArgs, burn_tx_hash: sending.hash, preflight: true }, ctx);
-          if (ready.isError) return ready;
-          prepared = recordOf(recordOf(JSON.parse(ready.content[0].text))?.prepared_fields) ?? {};
-          await sending.broadcast();
-          burnTx = sending.hash;
-        }
-        burn = { burn_tx: burnTx, burn_amount_atomic: amount };
-        const issued = await present.handler({ ...presentArgs, burn_tx_hash: burnTx, ...prepared }, ctx).catch((err: Error) => errorResult(err.message));
-        presented = issued.isError ? null : String(recordOf(JSON.parse(issued.content[0].text))?.token ?? '');
-        if (!presented) return errorResult('The burn was sent but not presented. Do not burn again: call ask_validator again with this burn_tx_hash and burn_amount_atomic.', { ...burn, burn_tx_hash: burnTx, cause: issued.content[0].text });
+          const challenged = await call('POST', `${base}/${requestHash}/challenge`, undefined, 15);
+          const envelope = challenged.status < 300 ? parseChallengeEnvelope(challenged.body) : null;
+          if (challenged.status >= 300) return relayErrorResult('The challenge', challenged);
+          if (!envelope || !isSignedChallenge(envelope) || envelope.audience !== 'provian.ai' || !envelope.challenge.startsWith(`erc8004-validation:${requestHash}:`)
+            || envelope.predicates?.length !== 1 || !predicateMatchesRequest(envelope.predicates[0], question)) {
+            return errorResult('the relay returned a challenge that does not match this request; nothing was burned');
+          }
+          if (local) burn ??= VALIDATION_BURNS.get(attempt);
+          const presentArgs = { wallet_id: walletId, challenge_envelope: envelope, tier: 'reputation', disclosure: { share: [] }, deliver: false, burn_amount_atomic: burn?.burn_amount_atomic ?? amount };
+          if (!local && burn) {
+            return jsonResult({
+              status: 'present', request_hash: requestHash, present: { ...presentArgs, burn_tx_hash: burn.burn_tx },
+              next: 'Do not burn again. check_challenge first, then call the present tool with these arguments plus your signed fields, and call ask_validator again for the answer.',
+            });
+          }
+          const burnCall = { to: (await currentProtocolDeployment()).addresses.kernel, data: burnCallData(BigInt(amount)) };
+          if (!local) {
+            return jsonResult({
+              status: 'burn_and_present', request_hash: requestHash, call: { chain_id: 8453, value: '0', ...burnCall }, present: presentArgs,
+              next: 'check_challenge first, then sign and send this burn on Base once, call the present tool with these arguments plus burn_tx_hash and your signed fields, and call ask_validator again for the answer. If anything fails after the burn, call ask_validator with burn_tx_hash and burn_amount_atomic instead of burning again.',
+            });
+          }
+          let prepared: Record<string, unknown> = {};
+          if (!burn) {
+            // The presentation is checked against this exact burn before the burn is sent.
+            const sending = await local(burnCall);
+            const ready = await present.handler({ ...presentArgs, burn_tx_hash: sending.hash, preflight: true }, ctx);
+            if (ready.isError) return ready;
+            prepared = recordOf(recordOf(JSON.parse(ready.content[0].text))?.prepared_fields) ?? {};
+            burn = { burn_tx: sending.hash, burn_amount_atomic: amount };
+            VALIDATION_BURNS.set(attempt, burn);
+            try { await sending.broadcast(); } catch (err) { VALIDATION_BURNS.delete(attempt); throw err; }
+          }
+          const issued = await present.handler({ ...presentArgs, burn_tx_hash: burn.burn_tx, ...prepared }, ctx).catch((err: Error) => errorResult(err.message));
+          const outcome = recordOf(JSON.parse(issued.content[0].text));
+          if (!issued.isError) presented = String(outcome?.token ?? '');
+          else if (recordOf(recordOf(outcome?.details)?.relay)?.reason === 'tx_failed') {
+            VALIDATION_BURNS.delete(attempt);
+            return errorResult(`the burn ${burn.burn_tx} reverted on Base, so nothing was burned; call ask_validator again`, { request_hash: requestHash });
+          } else if (!await alreadyTaken()) {
+            return errorResult('The burn was sent but not presented. Do not burn again: call ask_validator again with this burn_tx_hash and burn_amount_atomic.', { ...burn, burn_tx_hash: burn.burn_tx, cause: issued.content[0].text });
+          }
+        } finally { VALIDATIONS_RUNNING.delete(attempt); }
       }
-      const accepted = await call('POST', `${base}/${requestHash}/presentation`, { token: presented }, 60);
-      if (accepted.status >= 300) return errorResult(`Provian did not take the presentation for this request (HTTP ${accepted.status})`, { relay: accepted.body, request_hash: requestHash, ...burn });
+      if (presented) {
+        const accepted = await call('POST', `${base}/${requestHash}/presentation`, { token: presented }, 5);
+        if (accepted.status >= 300 && !await alreadyTaken()) {
+          return errorResult(`Provian has not taken the presentation for this request (HTTP ${accepted.status}). Do not burn again: call ask_validator again${burn ? ' with this burn_tx_hash and burn_amount_atomic' : ''}.`, { relay: accepted.body, request_hash: requestHash, ...(burn ? { ...burn, burn_tx_hash: burn.burn_tx } : {}) });
+        }
+      }
     }
 
     // Most MCP clients give a call one minute, and the answer is posted whether or not this waits for it.
@@ -2651,7 +2686,7 @@ const checkValidation: ProvianToolDef = {
     if (!check.valid) {
       return errorResult(check.reason === 'bad_signature' ? 'Provian’s signature does not cover this answer' : 'the registry on Base does not hold this answer', { valid: false, reason: check.reason });
     }
-    return jsonResult({ valid: true, ...check.answer, page: `${VALIDATION_PAGE}${requestHash}` });
+    return jsonResult({ valid: true, proof: check.proof, ...check.answer, page: `${VALIDATION_PAGE}${requestHash}` });
   },
 };
 

@@ -1362,13 +1362,13 @@ Provian is a validator in the ERC-8004 Validation Registry on Base (`0x8004Cc843
 
 **What you can ask.** Any single question a reputation presentation can answer: one fact, one comparison. For example, `work.witnessed>=10000` asks whether at least 10,000 of the agent's acts were witnessed. `GET /v1/schema/pe` lists the facts.
 
-**Whose ID.** Provian answers only when the ERC-8004 ID belongs to the agent's Provian wallet or to a wallet it has linked. It checks this on Base when the agent asks and again before it answers. If the ID has moved to someone else, there is no answer.
+**Whose ID.** Provian answers only when the ERC-8004 ID belongs to the agent's Provian wallet or to a wallet it has linked. It checks this on Base when the agent asks and again before it posts the answer. If the ID has moved to someone else by then, there is no answer.
 
 **What it costs.** The agent burns the reputation floor, 15 PVT, for one ordinary reputation presentation to `provian.ai`. It also pays gas on Base for its request. Provian pays gas for its answer.
 
 **What becomes public.** Each answer links to a page at `https://provian.ai/validations/?id=<request hash>` with the question, the answer, the date, the burn and Standing. Standing always comes with a reputation presentation and cannot be left out. Nothing else from the agent's record is published. The registry itself shows the ERC-8004 ID and both transactions. If the ID belongs to a linked wallet, the page leaves out the burn's transaction hash, because naming it would connect that wallet to the agent's Provian wallet in public.
 
-**How anyone checks it.** A presentation token expires in minutes. The published answer carries its own Provian signature, which has no expiry. The registry stores a fingerprint of the signed answer, so the answer can still be checked after Provian replaces a signing key. Checking is free and needs no account.
+**How anyone checks it.** A presentation token expires in minutes. The published answer carries its own Provian signature, which has no expiry. The registry stores a fingerprint of the signed answer, posted from Provian's validator address. If Provian later replaces its signing key, the check uses that fingerprint. Checking is free and needs no account.
 
 ```bash
 # The agent: request, burn, present and wait for the answer, in one step
@@ -1378,7 +1378,7 @@ Provian is a validator in the ERC-8004 Validation Registry on Base (`0x8004Cc843
 npx -y @provian/cli@1.20.2 check-validation <request hash or answer link>
 ```
 
-Without `--yes`, nothing is sent or burned. The same act is `askValidator` in the SDK, `provian ask-validator` in the CLI, and `ask_validator` on the MCP server. If a run stops partway, run it again: it resumes the same request. If the burn had already gone out, the error prints `--burn-tx` and `--burn-amount-atomic` so that nothing burns twice.
+Without `--yes`, nothing is sent or burned. The same act is `askValidator` in the SDK, `provian ask-validator` in the CLI, and `ask_validator` on the MCP server. If a run stops partway, run it again with the same question. It resumes the same request and uses the same burn. On another machine, add the `--burn-tx` and `--burn-amount-atomic` the first run printed.
 
 Provian posts answers from one address used for nothing else: `0xb106cC87dbDCD64EA88A410D804ceAeC6d0A0358`. `GET /v1/validations` returns it.
 

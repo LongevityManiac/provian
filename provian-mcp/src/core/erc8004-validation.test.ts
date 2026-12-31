@@ -31,8 +31,9 @@ function envelope(hash: string, over: Record<string, unknown> = {}) {
   return { ...base, sig: edSign(null, Buffer.from(challengeSigningString(base as never)), pair.privateKey).toString('base64url') };
 }
 
-function world(over: { document?: Record<string, unknown>; owner?: string; status?: string; sent?: boolean; challenge?: (hash: string) => unknown; preflight?: Response; present?: () => Response; states?: unknown[]; ctx?: Partial<ToolContext> } = {}) {
-  const document = JSON.stringify({ validation_registry: `eip155:8453:${VALIDATION_REGISTRY}`, validator: VALIDATOR, agent_id: '1234720', question: { ...QUESTION, text: 'q' }, ...over.document });
+let nonce = 0;
+function world(over: { nonce?: number; taken?: boolean; document?: Record<string, unknown>; owner?: string; status?: string; sent?: boolean; challenge?: (hash: string) => unknown; preflight?: Response; present?: () => Response; states?: unknown[]; ctx?: Partial<ToolContext> } = {}) {
+  const document = JSON.stringify({ validation_registry: `eip155:8453:${VALIDATION_REGISTRY}`, validator: VALIDATOR, agent_id: '1234720', question: { ...QUESTION, text: 'q' }, nonce: over.nonce ?? (nonce += 1), ...over.document });
   const hash = keccak(document);
   const log: string[] = [];
   const bodies: Record<string, Record<string, unknown>> = {};
@@ -44,7 +45,7 @@ function world(over: { document?: Record<string, unknown>; owner?: string; statu
     log.push(step);
     if (init?.body) bodies[step] = JSON.parse(String(init.body)) as Record<string, unknown>;
     switch (step) {
-      case 'open': return json(200, { request_hash: hash, request_json: document, question: 'Witnessed acts on record: at least 10,000', status: over.status ?? 'open', current_answer: true, agent_id_owner: over.owner ?? ME, call: over.sent ? null : {} });
+      case 'open': return json(200, { request_hash: hash, request_json: document, question: 'Witnessed acts on record: at least 10,000', status: over.taken && bodies.open.burn_tx_hash ? 'presented' : over.status ?? 'open', current_answer: true, agent_id_owner: over.owner ?? ME, call: over.sent ? null : {} });
       case 'floor': return json(200, { floors: { reputation: { floor_atomic: FLOOR } } });
       case 'challenge': return json(200, over.challenge ? over.challenge(hash) : envelope(hash));
       case 'preflight': return over.preflight ?? json(200, { ok: true });
@@ -115,13 +116,43 @@ describe('ask_validator, local', () => {
     expect(w.log).not.toContain('send burn');
   });
 
-  it('a burn that was not presented comes back with its handle, and that handle burns nothing more', async () => {
-    const failed = await world({ present: () => json(500, { error: 'x' }) }).ask({ confirm: true });
+  it('a burn that was not presented comes back with its handle, and the next call presents that burn', async () => {
+    const failed = await world({ nonce: -1, present: () => json(500, { error: 'x' }) }).ask({ confirm: true });
     expect(failed.isError).toBe(true);
     expect((parse(failed).details as Record<string, unknown>)).toMatchObject({ burn_tx_hash: TX(4), burn_amount_atomic: FLOOR });
-    const again = world({ sent: true });
-    expect(parse(await again.ask({ confirm: true, burn_tx_hash: TX(4), burn_amount_atomic: FLOOR }))).toMatchObject({ status: 'answered' });
-    expect(again.signBaseCall).not.toHaveBeenCalled();
+    // With the handle, and just as well without it.
+    for (const extra of [{ burn_tx_hash: TX(4), burn_amount_atomic: FLOOR }, {}]) {
+      const again = world({ nonce: -1, sent: true });
+      expect(parse(await again.ask({ confirm: true, ...extra }))).toMatchObject({ status: 'answered', burn_tx: TX(4) });
+      expect(again.signBaseCall).not.toHaveBeenCalled();
+      expect(again.bodies.present).toMatchObject({ burn: { tx_hash: TX(4) } });
+    }
+  });
+
+  it('a presentation the relay issued but never got back to us is found, not repeated', async () => {
+    const w = world({ taken: true, present: () => json(502, { error: 'x' }) });
+    expect(parse(await w.ask({ confirm: true }))).toMatchObject({ status: 'answered', burn_tx: TX(4) });
+    expect(w.log.filter((l) => l === 'send burn')).toHaveLength(1);
+    expect(w.bodies.open).toMatchObject({ burn_tx_hash: TX(4) });
+  });
+
+  it('two calls at once burn once', async () => {
+    const [a, b] = [world({ nonce: -2 }), world({ nonce: -2 })];
+    const [one, two] = await Promise.all([a.ask({ confirm: true }), b.ask({ confirm: true })]);
+    expect([one, two].filter((r) => r.isError)).toHaveLength(1);
+    expect([...a.log, ...b.log].filter((l) => l === 'send burn')).toHaveLength(1);
+  });
+
+  it('a burn that was never sent, or that reverted, is not held against the next call', async () => {
+    const reverted = world({ nonce: -3, present: () => json(400, { error: 'burn verification failed', reason: 'tx_failed' }) });
+    expect((await reverted.ask({ confirm: true })).isError).toBe(true);
+    const next = world({ nonce: -3, sent: true });
+    expect(parse(await next.ask({ confirm: true }))).toMatchObject({ status: 'answered' });
+    expect(next.log).toContain('send burn');
+    const unsent = world({ nonce: -4, sent: true });
+    unsent.signBaseCall.mockResolvedValueOnce({ hash: TX(8), broadcast: async () => { throw new Error('Base did not take the transaction; nothing was sent'); }, mined: async () => 'success' as const });
+    expect(await unsent.ask({ confirm: true }).then((r) => r.isError, () => true)).toBe(true);
+    expect(parse(await unsent.ask({ confirm: true }))).toMatchObject({ status: 'answered' });
   });
 
   it('a linked wallet’s ID gets the call to send from that wallet; a presented request only waits', async () => {
@@ -145,6 +176,15 @@ describe('ask_validator, hosted', () => {
     expect(parse(await third.ask({ presentation_token: 'TOKEN' }))).toMatchObject({ status: 'answered', answer: 'yes' });
     expect(third.log).toEqual(['open', 'presentation', 'status', 'status']);
   });
+  it('with a burn already sent, it asks for the presentation of that burn and never for another', async () => {
+    const w = world({ ctx: hosted, sent: true });
+    const out = parse(await w.ask({ confirm: true, burn_tx_hash: TX(4), burn_amount_atomic: FLOOR }));
+    expect(out).toMatchObject({ status: 'present', present: { burn_tx_hash: TX(4), burn_amount_atomic: FLOOR } });
+    expect(out).not.toHaveProperty('call');
+    const settled = world({ ctx: hosted, sent: true, taken: true });
+    expect(parse(await settled.ask({ burn_tx_hash: TX(4), burn_amount_atomic: FLOOR }))).toMatchObject({ status: 'answered' });
+    expect((await w.ask({ confirm: true, burn_tx_hash: 'nope', burn_amount_atomic: FLOOR })).isError).toBe(true);
+  });
 });
 
 describe('check_validation', () => {
@@ -157,15 +197,24 @@ describe('check_validation', () => {
   };
   const onBase = (text: string, over: { response?: number; hash?: string } = {}) => AbiCoder.defaultAbiCoder().encode(['address', 'uint256', 'uint8', 'bytes32', 'string', 'uint256'],
     [VALIDATOR, 1234720, over.response ?? 100, over.hash ?? keccak(text), 'provian:record', 5]);
-  const check = (published: string | null, status: string | null, request = HASH) => callProvianTool('check_validation', { request }, {
+  const check = (published: string | null, status: string | null, request = HASH, keys = KEYS) => callProvianTool('check_validation', { request }, {
     baseUrl: 'https://relay.test', auth: null, mode: 'remote', baseCall: async () => status,
-    fetchImpl: (async (url: string) => (String(url).endsWith('/jwks') ? json(200, { keys: KEYS }) : published === null ? json(404, {}) : json(200, published))) as unknown as typeof fetch,
+    fetchImpl: (async (url: string) => (String(url).endsWith('/jwks') ? json(200, { keys }) : published === null ? json(404, {}) : json(200, published))) as unknown as typeof fetch,
   });
 
   it('needs no account, and takes a hash or an answer link', async () => {
     const text = publish();
     expect(parse(await check(text, onBase(text), `https://provian.ai/validations/?id=${HASH}`))).toMatchObject({ valid: true, met: true, response: 100 });
     expect(requestHashOf(`${HASH}ff`)).toBeNull();
+  });
+
+  it('outlives its signing key, for an answer Provian’s own address posted', async () => {
+    const text = publish(); const later = [{ ...KEYS[0], kid: 'k2' }];
+    expect(parse(await check(text, onBase(text)))).toMatchObject({ valid: true, proof: 'signature' });
+    expect(parse(await check(text, onBase(text), HASH, later))).toMatchObject({ valid: true, proof: 'registry' });
+    expect(parse(await check(text, onBase(text, { hash: HASH }), HASH, later))).toMatchObject({ details: { reason: 'registry_mismatch' } });
+    const theirs = publish({ ...answer, validator: ME });
+    expect(parse(await check(theirs, onBase(theirs), HASH, later))).toMatchObject({ details: { reason: 'bad_signature' } });
   });
 
   it('RED: a changed answer, another token type, and an answer the registry does not hold are all refused', async () => {

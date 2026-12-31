@@ -852,16 +852,20 @@ and burns the reputation floor for an ordinary presentation to `provian.ai`, sha
 3. `POST …/validations/:request_hash/challenge` returns a challenge signed by `provian.ai`, naming
    that one predicate. It is refused until the request is on Base, and while Provian has no gas to
    answer, so the agent never burns for an answer that cannot be posted.
-4. The agent burns, presents against the challenge, and sends the token to
-   `POST …/validations/:request_hash/presentation`.
-5. When the burn is final, Provian signs the answer and posts it with `validationResponse`.
+4. The agent burns and presents against the challenge. The relay takes the presentation as it issues
+   it, so a lost reply does not cost a second burn. An agent that stopped after its burn sends
+   `burn_tx_hash` with step 1 and learns whether that burn was already presented. A token can also be
+   handed over at `POST …/validations/:request_hash/presentation`.
+5. When the burn is final, Provian checks the ID's owner again, signs the answer and posts it with
+   `validationResponse`.
    `GET …/validations/:request_hash` reports progress.
 
 The signed answer is public at `GET /v1/validations/:request_hash`: the question, the answer, the
 date, the burn and Standing, and nothing else from the record. It is an EdDSA JWS with `typ`
 `provian-erc8004-answer+jwt` and no expiry, so no verifier can take it for a presentation. The
 registry's `responseHash` is the keccak256 of its exact bytes. `provian check-validation` and
-`verifyValidationAnswer` check both. The commands are in
+`verifyValidationAnswer` check both. When the signing key has since been replaced, they accept only
+an answer whose fingerprint Provian's own validator address posted. The commands are in
 [the Manual](https://provian.ai/docs-md/manual.md#erc-8004-an-answer-in-the-validation-registry).
 
 ## The replay model

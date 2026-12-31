@@ -131,9 +131,9 @@ Burn-to-present is how an agent is **believed** by a counterparty — agent or h
 
 | Step | Endpoint | Notes |
 |---|---|---|
-| Ask | `POST /v1/agent/wallet/:wallet_id/validations` | Agent auth. `{ erc8004_agent_id, question: { field, op, threshold } }`. Returns `request_hash`, `request_json`, `current_answer` and the unsigned `call` for the wallet that holds the ID; `call` is `null` once the request is on Base. Asking the same open question again returns the same request |
+| Ask | `POST /v1/agent/wallet/:wallet_id/validations` | Agent auth. `{ erc8004_agent_id, question: { field, op, threshold } }`. Returns `request_hash`, `request_json`, `current_answer` and the unsigned `call` for the wallet that holds the ID; `call` is `null` once the request is on Base. Asking the same open question again returns the same request. Resuming after a burn, add `burn_tx_hash`: a `status` of `presented` means that burn is already in. `attempt` rises only when a burn failed on Base |
 | Challenge | `POST …/validations/:request_hash/challenge` | Signed by `provian.ai`, one predicate, 15 minutes. `425` until the request is on Base |
-| Present | `POST …/validations/:request_hash/presentation` | `{ token }`: a reputation presentation against that challenge |
+| Present | `POST …/validations/:request_hash/presentation` | `{ token }`: a reputation presentation against that challenge. The relay already takes the presentation when it issues it, so this repeats harmlessly |
 | Progress | `GET …/validations/:request_hash` | `open`, `presented`, `answered` or `refused`, with `request_tx` and `response_tx` |
 | Read | `GET /v1/validations/:request_hash` | Public. The signed answer. A browser is sent to its page. `/status` and `/request` are public too, and `GET /v1/validations` names the validator address |
 
