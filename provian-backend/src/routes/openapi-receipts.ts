@@ -34,6 +34,19 @@ export const RECEIPT_AND_HALT_PATHS: Record<string, unknown> = {
       },
     },
   },
+  '/v1/receipts/preflight': {
+    post: {
+      tags: ['Work receipts'],
+      summary: 'Ask before burning',
+      description: 'Would this issuer be accepted, for acts of this account, and how much is the burn? Costs nothing. Call it before every burn.',
+      security: [],
+      requestBody: body(['issuer', 'actor_id'], {
+        issuer: { type: 'object', description: '{ kind: person | agent, address }' },
+        actor_id: text('The account id in the batches the receipt will cover'),
+      }),
+      responses: { '200': { description: '`ok` and `minimum_burn_atomic`' }, '403': { description: '`issuer_not_found` or `act_of_another_account`' }, '429': RATE_LIMITED },
+    },
+  },
   '/v1/receipts/{id}/acts': {
     post: {
       tags: ['Work receipts'],

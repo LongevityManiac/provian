@@ -173,20 +173,26 @@ export async function deleteChunkSet(db: Firestore, receiptId: string, set: stri
   await deleteWhere(db, WORK_RECEIPT_CHUNKS_COLLECTION, receiptId, (id) => !id.startsWith(`${set}.`));
 }
 
-/** Delete drafts past their time with every piece kept for them. A receipt published meanwhile stays. */
+/** Longer than any request runs, so a publish that began before the draft's time was up has ended. */
+const SWEEP_AFTER_MS = 3_600_000;
+
+/** Delete drafts past their time with every piece kept for them. */
 export async function deleteExpiredDrafts(db: Firestore, now: number): Promise<number> {
   const drafts = await db.collection(WORK_RECEIPTS_COLLECTION).where('status', '==', 'draft').get();
   let deleted = 0;
+  const expired = (row: ReceiptRow | undefined): boolean => row?.status === 'draft' && (row.draft_until_ms ?? 0) + SWEEP_AFTER_MS <= now;
   for (const doc of drafts.docs) {
-    const gone = await db.runTransaction(async (txn) => {
-      const row = (await txn.get(doc.ref)).data() as unknown as ReceiptRow | undefined;
-      if (row?.status !== 'draft' || (row.draft_until_ms ?? 0) > now) return false;
+    const row = doc.data() as unknown as ReceiptRow;
+    if (!expired(row)) continue;
+    // It takes no more parts and can't publish, so its pieces go first and the row last: a stop in
+    // between leaves the row for the next sweep to find them by.
+    for (const c of [WORK_RECEIPT_PARTS_COLLECTION, WORK_RECEIPT_CHUNKS_COLLECTION]) await deleteWhere(db, c, doc.id);
+    deleted += await db.runTransaction(async (txn) => {
+      const current = (await txn.get(doc.ref)).data() as unknown as ReceiptRow | undefined;
+      if (!expired(current) || current?.token_sha256 !== row.token_sha256) return 0;
       txn.delete(doc.ref);
-      return true;
+      return 1;
     });
-    if (!gone) continue;
-    await deleteReceipt(db, doc.id);
-    deleted += 1;
   }
   return deleted;
 }

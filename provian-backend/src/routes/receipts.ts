@@ -12,7 +12,7 @@ import { Router, type Request, type Response } from 'express';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { PeGenerationDeps } from '../core/agent-bank/pe-utils';
 import { confirmAnswer, parseAnswerRequest, startAnswer, type AnswerDeps } from '../core/receipts/answers';
-import { evidenceText, publishReceipt, putActs, startReceipt, type ReceiptDeps } from '../core/receipts/publish';
+import { evidenceText, preflightReceipt, publishReceipt, putActs, startReceipt, type ReceiptDeps } from '../core/receipts/publish';
 import { readAnswers, readPublished, ReceiptError } from '../core/receipts/store';
 import { rateLimitIpKey } from '../rate-limit-bucket';
 
@@ -79,6 +79,10 @@ export function createReceiptsRouter(deps: ReceiptsRouterDeps): Router {
   router.post('/', route(async (req) => {
     await limit(req, 'start', 10);
     return startReceipt(deps, req.body);
+  }));
+  router.post('/preflight', route(async (req) => {
+    await limit(req, 'preflight', 30);
+    return preflightReceipt(db, req.body);
   }));
   router.post('/:id/acts', route(async (req) => {
     await limit(req, 'acts', 240);

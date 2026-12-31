@@ -102,7 +102,7 @@ function setup() {
   const mail: { to: string; code: string }[] = [];
   const baseReads: string[] = [];
   let clock = NOW;
-  const burn = { ok: true, finality: 'final' as 'final' | 'provisional', reason: '' };
+  const burn = { ok: true, finality: 'final' as 'final' | 'provisional', reason: '', recorded: null as string | null, then: (): void => undefined };
   const app = express();
   app.use(express.json({ limit: '300kb' }));
   app.use('/v1/receipts', createReceiptsRouter({
@@ -112,7 +112,8 @@ function setup() {
     sendCode: async (to, code) => { mail.push({ to, code }); return true; },
     recordBurn: (async (_d: unknown, p: { walletId: string; amountAtomic: string }) => {
       if (!burn.ok) return { ok: false, status: 400, error: 'x', reason: burn.reason };
-      fake.store.set(`pvt_burn_records/${BURN_ID}`, { status: 'recorded', verified: true, wallet_id: p.walletId, amount_atomic: p.amountAtomic, token_address: TOKEN, finality: burn.finality });
+      fake.store.set(`pvt_burn_records/${BURN_ID}`, { status: 'recorded', verified: true, wallet_id: p.walletId, amount_atomic: burn.recorded ?? p.amountAtomic, token_address: TOKEN, finality: burn.finality });
+      burn.then();
       return { ok: true, burnId: BURN_ID, verified: true };
     }) as never,
   }));
@@ -165,6 +166,25 @@ describe('publishing a receipt', () => {
     expect(u.baseReads.length).toBeLessThanOrEqual(8);
   });
 
+  it('says before the burn whether an issuer would be accepted, and signs only the amount that was burned', async () => {
+    const t = setup();
+    const ask = (issuer: object, actor: string) => request(t.app).post('/v1/receipts/preflight').send({ issuer, actor_id: actor });
+    expect((await ask({ kind: 'agent', address: ISSUER }, ACTOR)).body).toEqual({ ok: true, minimum_burn_atomic: FIVE });
+    expect((await ask({ kind: 'agent', address: ISSUER }, 'agent_other')).body).toEqual({ error: 'act_of_another_account' });
+    expect((await ask({ kind: 'person', address: ISSUER }, ACTOR)).body).toEqual({ error: 'issuer_not_found' });
+    t.burn.recorded = FIVE;
+    expect((await t.start(receiptOf(), owner, { burn_atomic: '5000000000000000000000' })).body).toEqual({ error: 'burn_amount_mismatch' });
+  });
+
+  it('a start that finds its burn spent by this same receipt answers with the published receipt', async () => {
+    const t = setup();
+    const { id } = await t.publish();
+    const row = t.fake.store.get(`work_receipts_v1/${id}`);
+    t.fake.store.delete(`work_receipts_v1/${id}`);
+    t.burn.then = () => t.fake.store.set(`work_receipts_v1/${id}`, row as Record<string, unknown>);
+    expect((await t.start()).body).toEqual({ receipt_id: id, status: 'confirmed', upload_token: null });
+  });
+
   it('a publish that loses its burn leaves no pieces, and an expired draft goes with its parts', async () => {
     const t = setup();
     const receipt = receiptOf();
@@ -175,10 +195,10 @@ describe('publishing a receipt', () => {
     const lost = () => request(t.app).post(`/v1/receipts/${receipt.receipt_id}/publish`).set(auth).send({ parts: 1 });
     expect((await lost()).body).toEqual({ error: 'burn_already_used' });
     expect([...t.fake.store.keys()].filter((k) => k.startsWith('work_receipt_chunks'))).toEqual([]);
-    expect(await deleteExpiredDrafts(t.db, NOW)).toBe(0);
+    expect(await deleteExpiredDrafts(t.db, NOW + 24 * 3_600_000 + 1)).toBe(0);
     t.tick(24 * 3_600_000 + 1);
     expect((await lost()).body).toEqual({ error: 'draft_expired' });
-    expect(await deleteExpiredDrafts(t.db, NOW + 24 * 3_600_000 + 1)).toBe(1);
+    expect(await deleteExpiredDrafts(t.db, NOW + 25 * 3_600_000)).toBe(1);
     expect([...t.fake.store.keys()].filter((k) => k.startsWith('work_receipt'))).toEqual([]);
   });
 

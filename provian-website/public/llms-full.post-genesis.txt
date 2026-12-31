@@ -7780,7 +7780,8 @@ Base URL `https://api.provian.ai`. These routes accept any origin and use no coo
 
 | Route | Who | What it does |
 |---|---|---|
-| `POST /v1/receipts` | The issuer's signature and burn. No account. | Start publishing: `{ receipt, signature, burn_tx_hash, burn_atomic? }`. `burn_atomic` is the amount burned, 5 PVT when left out. Returns `{ receipt_id, status, upload_token }`. |
+| `POST /v1/receipts/preflight` | Anyone | `{ issuer, actor_id }`. Returns `{ ok, minimum_burn_atomic }`, or refuses with `issuer_not_found` or `act_of_another_account`. Call it before you burn: `actor_id` is the one in the batches. |
+| `POST /v1/receipts` | The issuer's signature and burn. No account. | Start publishing: `{ receipt, signature, burn_tx_hash, burn_atomic? }`. `burn_atomic` is the exact amount burned, 5 PVT when left out (`burn_amount_mismatch`). Returns `{ receipt_id, status, upload_token }`. |
 | `POST /v1/receipts/{id}/acts` | `Authorization: Bearer <upload_token>` | Send the acts in parts of at most 200 kB: `{ part, batches, acts }`, with `part` counted from 0, at most 120 parts, each act whole and `batch` an index into that part's `batches`. The same part again replaces it. |
 | `POST /v1/receipts/{id}/publish` | `Authorization: Bearer <upload_token>` | `{ parts }`. Checks everything, spends the burn and publishes. |
 | `GET /v1/receipts/{id}` | Anyone | `{ receipt_id, status, digest, published_at_ms, receipt, answers, evidence_url }`, where `status` is `confirming` or `confirmed` |
