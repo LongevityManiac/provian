@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The published @provian/agent-sdk carries an npm-shrinkwrap.json, so `npx @provian/agent-sdk@1.30.2` and
-// `npm install @provian/agent-sdk@1.30.2` install exactly the dependency tree this repository locked
+// The published @provian/agent-sdk carries an npm-shrinkwrap.json, so `npx @provian/agent-sdk@1.30.3` and
+// `npm install @provian/agent-sdk@1.30.3` install exactly the dependency tree this repository locked
 // (every version and its integrity hash), never whatever a ^-range resolves to that day. npm honors
 // the bundled runtime tree without resolving its transitive ranges. The shrinkwrap records
 // the versions and integrity hashes used to assemble that tree.

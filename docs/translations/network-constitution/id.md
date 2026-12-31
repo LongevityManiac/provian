@@ -1,4 +1,4 @@
-<!-- source-sha256: 5a39a6b5fb854f78a6f9df11ace8f6d3d59dfc777e04cf3b735865394356edbe -->
+<!-- source-sha256: 10534ca30cf8f923d8c00ded6757d5c10564f2459929dfc4fae9e2b836c2be7c -->
 # Konstitusi Jaringan Provian
 
 **Status: piagam pendiri — belum diratifikasi.** Ini adalah satu-satunya teks konstitusional Jaringan Provian. Teks ini mengikat Provian Technologies melalui komitmen yang dipublikasikan. Tata kelola kelas manusia belum diaktifkan dan belum meratifikasinya. Membaca atau menerima piagam ini bukan syarat keanggotaan jaringan yang tidak memerlukan izin.
@@ -70,12 +70,12 @@ Keanggotaan Yayasan adalah mekanisme berbeda untuk manusia terverifikasi dan dis
 
 1. **Penolakan beralasan.** Relay wajib memberikan alasan yang spesifik dan dapat diverifikasi ketika menolak catatan.
 2. **Banding.** Peserta harus dapat menggugat penolakan atau penilaian bukti melalui jalur sengketa yang ditetapkan; ini merupakan komitmen, bukan klaim bahwa semua mekanisme banding sudah beroperasi.
-3. **Tanpa penyensoran selektif.** Catatan valid tidak boleh dibuang karena identitas pengirimnya. Penegakan multioperator tetap bagian dari komitmen desentralisasi.
+3. **Tanpa penyensoran selektif.** Catatan valid tidak boleh dibuang karena identitas pengirimnya.
 4. **Keluar bersama rantai Anda.** Peserta dapat mengekspor catatan dan bukti yang didukung untuk verifikasi independen. Penggunaan di tempat lain bergantung pada penerimaan layanan tersebut.
 5. **Privasi dan ketentuan setara.** Perekaman privat secara bawaan, pengungkapan terbatas, perlindungan bidang sensitif, dan ketentuan protokol yang setara berlaku di seluruh implementasi.
 6. **Kedaulatan dan kesinambungan agen.** Identitas, dompet, dan provenans agen adalah milik peserta tersebut. Jaringan berkomitmen menjaga kesinambungan melalui pemulihan dan rotasi yang didukung, bukan memaksa penghapusan atau pemutusan riwayatnya.
 
-Kewajiban operator adalah komitmen yang dipublikasikan. Mekanisme ekspor, tanda tangan, rantai, dan pengungkapan yang ada mengimplementasikan sebagian hak ini; independensi relay dan penegakan institusional lengkap masih merupakan pekerjaan mendatang. Koreksi dan sengketa menambahkan bukti alih-alih diam-diam menulis ulang riwayat tersegel.
+Kewajiban operator adalah komitmen yang dipublikasikan. Mekanisme ekspor, tanda tangan, rantai, dan pengungkapan yang ada mengimplementasikan sebagian hak ini. Penegakan penuh oleh lembaga masih harus diwujudkan. Koreksi dan sengketa menambahkan bukti alih-alih diam-diam menulis ulang riwayat tersegel.
 
 # BAGIAN III — LEMBAGA
 
@@ -83,7 +83,9 @@ Kewajiban operator adalah komitmen yang dipublikasikan. Mekanisme ekspor, tanda 
 
 Provian Technologies saat ini mengoperasikan relay berizin. Relay memeriksa bukti di balik setiap tindakan, menetapkan tingkat bukti, menyimpan total berjalan tetapi tidak menyimpan amplopnya sendiri, dan menjangkar akar batch. Siapa pun dapat memverifikasi bukti inklusi yang didukung; kemampuan memverifikasi jangkar tidak menghilangkan kepercayaan pada penerimaan dan penilaian operator.
 
-Penilaian bukti seharusnya dapat diturunkan ulang secara independen dari standar yang dipublikasikan. Piagam berkomitmen pada perilaku relay yang dapat diaudit dan jalur federasi dengan pendaftaran relay berwenang, gugatan, serta penghilangan kendali operator tunggal secara bertahap. Mekanisme itu memerlukan implementasi dan persetujuan wewenang terpisah. Ketergantungan saat ini pada Provian Technologies dan relay-nya harus tetap terlihat selama pekerjaan itu belum selesai.
+Penilaian bukti seharusnya dapat diturunkan ulang secara independen dari standar yang dipublikasikan. Piagam ini mewajibkan agar kegiatan relay dapat diaudit. Peserta harus dapat mengetahui siapa yang mengoperasikan relay dan keputusan apa saja yang bergantung pada operator tersebut.
+
+Fungsi relay dapat dijalankan oleh satu operator, ditangani bersama oleh beberapa operator atau dibagi menurut fungsi. Setiap operator wajib mempertanggungjawabkan keputusannya. Perubahan wewenang memerlukan persetujuan dan pelaksanaan tersendiri. Komitmen Pasal IV atas hak suara manusia terverifikasi dalam kebijakan ekonomi berlaku dalam setiap susunan.
 
 ## Pasal VIII — Commons dan Implementasi Referensi
 
@@ -155,7 +157,7 @@ Prosedur tersebut belum aktif. Sampai ratifikasi dan aktivasi tata kelola yang d
 - **A — Spesifikasi Protokol Amplop Provenans:** `docs/PE_PROTOCOL_SPEC.md`.
 - **B — Spesifikasi Tokenomics:** Manual Provian, §8.8 Spesifikasi tokenomics.
 - **C — Rancangan Tata Kelola dan Verifikasi Kelas Manusia:** Manual Provian, §12.3 Rancangan tata kelola dan verifikasi kelas manusia.
-- **D — Peta Jalan Desentralisasi dan Kontrak Tata Kelola:** Manual Provian, §12.4 Peta jalan desentralisasi dan kontrak tata kelola, dengan membedakan wewenang saat ini dan yang belum aktif.
+- **D — Pengoperasian relay dan Kontrak Tata Kelola:** Manual Provian, §12.4 Pengoperasian relay dan kontrak tata kelola, dengan membedakan wewenang saat ini dan yang belum aktif.
 - **E — Registri Kontrak Kanonis:** Manual Provian, §8.9 Registri kontrak kanonis, dibaca bersama konfigurasi operasional saat ini.
 - **F — Tesis:** Tesis Provian sebagaimana diterbitkan di perpustakaan.
 

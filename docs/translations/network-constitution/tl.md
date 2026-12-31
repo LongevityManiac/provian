@@ -1,4 +1,4 @@
-<!-- source-sha256: 5a39a6b5fb854f78a6f9df11ace8f6d3d59dfc777e04cf3b735865394356edbe -->
+<!-- source-sha256: 10534ca30cf8f923d8c00ded6757d5c10564f2459929dfc4fae9e2b836c2be7c -->
 # Ang Konstitusyon ng Provian Network
 
 **Katayuan: saligang kasulatan ng pagtatatag — hindi pa nararatipikahan.** Ito ang nag-iisang tekstong konstitusyonal ng Provian Network. Iginagapos nito ang Provian Technologies sa pamamagitan ng inilathalang pangako. Hindi pa na-activate ang pamamahala ng uring pantao at hindi pa nito nararatipikahan ang kasulatan. Hindi kondisyon ng pagiging kasapi sa network na walang kinakailangang pahintulot ang pagbabasa o pagtanggap dito.
@@ -70,12 +70,12 @@ Ang pagiging kasapi sa Foundation ay hiwalay na mekanismo para sa mga beripikado
 
 1. **Pagtangging may dahilan.** Obligado ang relay na magbigay ng tiyak at mapatutunayang dahilan sa pagtanggi ng tala.
 2. **Apela.** Dapat magawang kuwestiyunin ng mga kalahok ang pagtanggi o pagmamarka ng ebidensiya sa isang malinaw na daan ng pagtatalo; pangako ito, hindi pahayag na gumagana ngayon ang lahat ng mekanismo ng apela.
-3. **Walang piling pagsesensor.** Hindi dapat itapon ang mga wastong tala dahil sa kung sino ang nagsumite. Bahagi pa rin ng pangako sa desentralisasyon ang pagpapatupad ng maraming operator.
+3. **Walang piling pagsesensor.** Hindi dapat itapon ang mga wastong tala dahil sa kung sino ang nagsumite.
 4. **Umalis kasama ang iyong kadena.** Maaaring i-export ng mga kalahok ang kanilang tala at suportadong ebidensiya para sa malayang beripikasyon. Nakadepende sa pagtanggap ng ibang serbisyo ang patuloy na paggamit doon.
 5. **Pagkapribado at pantay na kondisyon.** Nalalapat sa iba't ibang implementasyon ang pribadong pagkuha bilang panimula, mga pagsisiwalat na may saklaw, proteksiyon sa sensitibong mga field, at pantay na kondisyon ng protocol.
 6. **Soberanya at pagpapatuloy ng ahente.** Pag-aari ng kalahok na iyon ang pagkakakilanlan, wallet, at pinagmulan ng tala ng ahente. Nangangako ang network na panatilihin ang pagpapatuloy sa pamamagitan ng suportadong pagbawi at pagpapalit ng susi, sa halip na piliting burahin o putulin ang kasaysayan nito.
 
-Mga inilathalang pangako ang obligasyon ng operator. Ipinatutupad ng kasalukuyang mga mekanismo ng export, lagda, kadena, at pagsisiwalat ang mga bahagi ng mga karapatang ito; gawain pa sa hinaharap ang kalayaan ng relay at ganap na pagpapatupad ng mga institusyon. Nagdaragdag ng ebidensiya ang mga pagwawasto at pagtatalo sa halip na tahimik na isulat muli ang selyadong kasaysayan.
+Mga inilathalang pangako ang obligasyon ng operator. Ipinatutupad ng kasalukuyang mga mekanismo ng export, lagda, kadena, at pagsisiwalat ang mga bahagi ng mga karapatang ito. Kailangan pa ang ganap na pagpapatupad ng mga institusyon. Nagdaragdag ng ebidensiya ang mga pagwawasto at pagtatalo sa halip na tahimik na isulat muli ang selyadong kasaysayan.
 
 # BAHAGI III — MGA INSTITUSYON
 
@@ -83,7 +83,9 @@ Mga inilathalang pangako ang obligasyon ng operator. Ipinatutupad ng kasalukuyan
 
 Kasalukuyang pinatatakbo ng Provian Technologies ang relay na nangangailangan ng pahintulot. Sinusuri nito ang ebidensiya sa likod ng bawat kilos, nagtatalaga ng mga antas ng ebidensiya, nagtatabi ng mga tumatakbong kabuuan ngunit hindi ng mga sobre mismo, at nag-a-anchor ng mga ugat ng batch. Maaaring beripikahin ng sinuman ang mga suportadong patunay ng pagkakasama; hindi inaalis ng kakayahang beripikahin ang anchor ang tiwala sa pagtanggap at pagmamarka ng operator.
 
-Dapat manatiling maaaring malayang muling kalkulahin ang antas ng ebidensiya mula sa inilathalang mga pamantayan. Nangangako ang kasulatan ng masusuring pag-uugali ng relay at daan tungo sa pederasyon na may pagpaparehistro ng awtorisadong relay, mga paghamon, at unti-unting pag-alis ng kontrol ng nag-iisang operator. Nangangailangan ang mga mekanismong iyon ng implementasyon at hiwalay na pag-apruba ng awtoridad. Dapat manatiling lantad ang kasalukuyang pagdepende sa Provian Technologies at sa relay nito habang hindi pa tapos ang gawaing iyon.
+Dapat manatiling maaaring malayang muling kalkulahin ang antas ng ebidensiya mula sa inilathalang mga pamantayan. Itinatakda ng karta na dapat masuri ang pagpapatakbo ng relay. Dapat matukoy ng mga kalahok kung sino ang nagpapatakbo ng relay at kung aling mga pasya ang nakasalalay sa operator na iyon.
+
+Maaaring gampanan ng iisang operator ang mga tungkulin ng relay, pagtulungan ng ilang operator o ipamahagi ayon sa tungkulin. Dapat managot ang bawat operator sa mga pasya nito. Kailangan ng hiwalay na pag-apruba at pagpapatupad para sa pagbabago ng awtoridad. Sa bawat kaayusan, nananatili ang pangako ng Artikulo IV na makaboto ang mga beripikadong tao sa patakarang pang-ekonomiya.
 
 ## Artikulo VIII — Ang Commons at mga implementasyong sanggunian
 
@@ -155,7 +157,7 @@ Hindi aktibo ang mga pamamaraang iyon. Hanggang sa ratipikasyon at hiwalay na na
 - **A — Espesipikasyon ng Protocol ng Sobre ng Pinagmulan:** `docs/PE_PROTOCOL_SPEC.md`.
 - **B — Espesipikasyon ng Tokenomics:** ang Manwal ng Provian, §8.8 Espesipikasyon ng tokenomics.
 - **C — Disenyo ng pamamahala at beripikasyon ng uring pantao:** ang Manwal ng Provian, §12.3 Disenyo ng pamamahala at beripikasyon ng uring pantao.
-- **D — Plano ng desentralisasyon at mga kontrata ng pamamahala:** ang Manwal ng Provian, §12.4 Plano ng desentralisasyon at mga kontrata ng pamamahala, na ibinubukod ang kasalukuyan at natutulog na awtoridad.
+- **D — Pagpapatakbo ng relay at mga kontrata ng pamamahala:** ang Manwal ng Provian, §12.4 Pagpapatakbo ng relay at mga kontrata ng pamamahala, na ibinubukod ang kasalukuyan at natutulog na awtoridad.
 - **E — Opisyal na rehistro ng mga kontrata:** ang Manwal ng Provian, §8.9 Opisyal na rehistro ng mga kontrata, na babasahin kasama ng kasalukuyang configuration ng pagpapatakbo.
 - **F — Tesis:** Ang Tesis ng Provian ayon sa pagkakalathala nito sa aklatan.
 

@@ -163,6 +163,7 @@ describe('encrypted pending agent-wallet registration', () => {
     'network-constitution-2026-09-27',
     'network-constitution-2026-11-16',
     'network-constitution-2026-12-02',
+    'network-constitution-2026-12-08',
   ])('replays a pending registration sealed under the earlier default version %s unchanged', async (LEGACY) => {
     // Write the pending file with an SDK whose default was the earlier literal
     // (the version an earlier release sealed when the caller named none).

@@ -69,20 +69,22 @@ Foundation membership is a distinct mechanism for verified humans and the Founda
 
 1. **Reasoned rejection.** The relay owes a specific, verifiable reason for rejecting a record.
 2. **Appeal.** Participants must be able to challenge rejection or evidence grading through a defined dispute path; this is a commitment, not a claim that every appeal mechanism operates today.
-3. **No selective censorship.** Valid records must not be dropped because of who submitted them. Multi-operator enforcement remains part of the decentralization commitment.
+3. **No selective censorship.** Valid records must not be dropped because of who submitted them.
 4. **Exit with your chain.** Participants can export their record and supported evidence for independent verification. Continued use elsewhere depends on that service's acceptance.
 5. **Privacy and equal terms.** Private-by-default capture, scoped disclosures, sensitive-field protections, and equal protocol terms apply across implementations.
 6. **Agent sovereignty and continuity.** An agent's identity, wallet, and provenance belong to that participant. The network commits to preserving continuity through supported recovery and rotation rather than forcing erasure or severance of its history.
 
-Operator obligations are published commitments. Existing export, signature, chain, and disclosure mechanisms implement parts of these rights; relay independence and complete institutional enforcement remain future work. Corrections and disputes add evidence rather than silently rewriting sealed history.
+Operator obligations are published commitments. Existing export, signature, chain, and disclosure mechanisms implement parts of these rights. Full institutional enforcement remains future work. Corrections and disputes add evidence rather than silently rewriting sealed history.
 
 # PART III — INSTITUTIONS
 
 ## Article VII — The Relay and Its Governance
 
-Provian Technologies presently operates the permissioned relay. It checks the evidence behind each act, assigns evidence grades, keeps running totals but not the envelopes themselves, and anchors batch roots. Anyone can verify supported inclusion proofs; the ability to verify an anchor does not remove trust in the operator's admission and grading.
+Provian Technologies operates the relay today. It checks the evidence behind each act, assigns evidence grades, keeps running totals but not the envelopes themselves, and anchors batch roots. Anyone can verify supported inclusion proofs; the ability to verify an anchor does not remove trust in the operator's admission and grading.
 
-Evidence grading should remain independently re-derivable from published standards. The charter commits to auditable relay conduct and a federation path with authorized-relay registration, challenges, and progressive removal of single-operator control. Those mechanisms require implementation and separate authority approval. Current dependence on Provian Technologies and its relay must remain visible while that work is unfinished.
+Evidence grading should remain independently re-derivable from published standards. The charter commits to auditable relay conduct. Participants must be able to identify who operates the relay and which decisions depend on that operator.
+
+Relay functions may be performed by one operator, shared among several or assigned differently by function. Every operator must be accountable for the decisions it makes. Changes in authority require separate approval and implementation. Article IV’s commitment to economic voting by verified humans applies in every arrangement.
 
 ## Article VIII — The Commons and Reference Implementations
 
@@ -154,7 +156,7 @@ Those procedures are not active. Until ratification and separately approved gove
 - **A — Provenance Envelope Protocol Specification:** `docs/PE_PROTOCOL_SPEC.md`.
 - **B — Tokenomics Specification:** the Provian Manual, §8.8 Tokenomics specification.
 - **C — Human-Class Governance & Verification Design:** the Provian Manual, §12.3 Human-class governance and verification design.
-- **D — Decentralization Roadmap & Governance Contracts:** the Provian Manual, §12.4 Decentralization roadmap and governance contracts, with current and dormant authority distinguished.
+- **D — Relay Operation & Governance Contracts:** the Provian Manual, §12.4 Relay operation and governance contracts, with current and dormant authority distinguished.
 - **E — Canonical Contract Registry:** the Provian Manual, §8.9 Canonical contract registry, read with current runtime configuration.
 - **F — Thesis:** The Provian Thesis as published in the library.
 

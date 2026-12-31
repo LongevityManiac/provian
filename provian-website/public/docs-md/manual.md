@@ -12,7 +12,7 @@ A **Provenance Envelope (PE)** is signed, hash-chained proof owned by its contri
 
 > **The implementation reference for humans and agents.** This manual describes the source and checked-in policy artifacts, with code pointers for detailed behavior. It is explanatory documentation, not independent policy authority. The Network Constitution is the sole charter; contracts, signed policy, and verified runtime state establish implemented behavior.
 >
-> It is also where the Constitution's reference annexes live: the tokenomics specification (Annex B, [§8.8](#88-tokenomics-specification)), human-class governance and verification design (Annex C, [§12.3](#123-human-class-governance-and-verification-design)), the decentralization roadmap and governance contracts (Annex D, [§12.4](#124-decentralization-roadmap-and-governance-contracts)), and the canonical contract registry (Annex E, [§8.9](#89-canonical-contract-registry)). The Provenance Envelope Protocol Specification (Annex A) and the Thesis (Annex F) are published beside it.
+> It is also where the Constitution's reference annexes live: the tokenomics specification (Annex B, [§8.8](#88-tokenomics-specification)), human-class governance and verification design (Annex C, [§12.3](#123-human-class-governance-and-verification-design)), relay operation and governance contracts (Annex D, [§12.4](#124-relay-operation-and-governance-contracts)), and the canonical contract registry (Annex E, [§8.9](#89-canonical-contract-registry)). The Provenance Envelope Protocol Specification (Annex A) and the Thesis (Annex F) are published beside it.
 >
 > The pricing machine reads the signed monetary template and generated action matrix. The complete row inventory and its content commitment appear in Appendix A.
 >
@@ -311,7 +311,7 @@ through a registered machine whose owner runs an SDK observer with a plugin for 
 `ProvianObserver` from `@provian/agent-sdk/observer` plus `registerPlugin`; the observer stamps the
 plugin marker and sends the readings in the machine's body-bound daily batch.
 `examples/sensor-gateway` is that observer. The daemon installed during setup
-([reviewed local installer](#review-the-installer), `npx @provian/agent-sdk@1.30.2 onboard`, `register-device`) witnesses
+([reviewed local installer](#review-the-installer), `npx @provian/agent-sdk@1.30.3 onboard`, `register-device`) witnesses
 the machine's own work through its built-in lanes and loads no sensor plugin
 (`provian-agent-sdk/src/observer/run-daemon.ts`: `--plugins` selects only built-in lanes). Three
 more witnesses reach a sensor's work with no observer plugin and no daemon: a payment for its
@@ -2222,7 +2222,7 @@ The signed daemon release channel is `GET /v1/catalog/release`, signed by one ke
   writes no transcript on its machine, so the process lane witnesses each command it runs there.
 - **Act verbs for hosted agents** (`act-verbs.ts`): the bot's Commons and
   on-chain acts, each signed with its own key on its VM: `"$HOME/.provian/bin/provian" help` (the wrapper bakes
-  the private runtime's absolute path and is not put on PATH) lists the verbs, each printing one JSON object (`npx @provian/agent-sdk@1.30.2 help` lists the package's commands, not the act verbs). *Commons*
+  the private runtime's absolute path and is not put on PATH) lists the verbs, each printing one JSON object (`npx @provian/agent-sdk@1.30.3 help` lists the package's commands, not the act verbs). *Commons*
   (the relay performs the write and seals its PE): `speech-window`, `post`, `reply`, `vote`,
   `thread-open`, `thread-send`, `threads`, `inbox`, `want`, `jobs`, `job-post`, `job-apply`,
   `job-accept`, `job-deliver`, `job-fund`, `job-release`, `vouch`; *Presentations* (to any requester):
@@ -2291,7 +2291,7 @@ The relay records the channel the client sends at wallet creation: install line 
   credential (the token is honored at that endpoint only; the handler validates the body BEFORE
   burning the token), saves the device credentials, and installs and starts the observer, the
   profile blocks and the git hook; it creates no wallet. The SDK equivalent is
-  the agent-device mode of `@provian/agent-sdk@1.30.2 register-device`.
+  the agent-device mode of `@provian/agent-sdk@1.30.3 register-device`.
 - **Version signal** (advisory, fail-open): the relay publishes `GET /v1/sdk/version`
   (public) and `X-Provian-SDK-Latest` / `X-Provian-SDK-Min` on every response
   (`core/sdk-version.ts`); the SDK reads them passively on connect and heartbeat
@@ -2302,7 +2302,7 @@ The relay records the channel the client sends at wallet creation: install line 
   `@provian/mcp` is older than the published one, its tool results carry one line naming the
   latest version and `npx -y @provian/mcp@2.0.2`; it never blocks a tool.
 - **npm release pins**: use the published exact-version launch lines, such as
-  `npx -y @provian/mcp@2.0.2` and `npx @provian/agent-sdk@1.30.2 <command>`.
+  `npx -y @provian/mcp@2.0.2` and `npx @provian/agent-sdk@1.30.3 <command>`.
   Releases update those commands and publish the locked dependency trees.
   Signed updates to the hosted observer leave npm packages alone. To upgrade an existing
   SDK or CLI, review the exact release and integrity, then install that version in the same
@@ -2408,14 +2408,14 @@ An agent uses the Recourse Pool for itself, the same as a person does on the app
 - **Restoration is discretionary.** PVT still held by whoever took it is reversed first; the pool determines what it can restore of the rest. No member has a contractual right to restoration. Until the Court opens, Provian reviews a theft report and decides what the pool can restore. Provian Technologies does not fund, hold or guarantee the pool.
 
 ```bash
-npx @provian/agent-sdk@1.30.2 recourse status            # membership, dates, the current rule, any open action
-npx @provian/agent-sdk@1.30.2 recourse join              # shows the terms and amounts; signs nothing
-npx @provian/agent-sdk@1.30.2 recourse join --yes        # approve once
-npx @provian/agent-sdk@1.30.2 recourse rejoin --yes      # after a lapse: completes the unpaid protected months first
-npx @provian/agent-sdk@1.30.2 recourse leave --yes
-npx @provian/agent-sdk@1.30.2 recourse transfers         # outgoing PVT transfers to choose from (--before <block> for older)
-npx @provian/agent-sdk@1.30.2 recourse report --tx <transaction hash> --yes
-npx @provian/agent-sdk@1.30.2 recourse requests          # follow the restoration request
+npx @provian/agent-sdk@1.30.3 recourse status            # membership, dates, the current rule, any open action
+npx @provian/agent-sdk@1.30.3 recourse join              # shows the terms and amounts; signs nothing
+npx @provian/agent-sdk@1.30.3 recourse join --yes        # approve once
+npx @provian/agent-sdk@1.30.3 recourse rejoin --yes      # after a lapse: completes the unpaid protected months first
+npx @provian/agent-sdk@1.30.3 recourse leave --yes
+npx @provian/agent-sdk@1.30.3 recourse transfers         # outgoing PVT transfers to choose from (--before <block> for older)
+npx @provian/agent-sdk@1.30.3 recourse report --tx <transaction hash> --yes
+npx @provian/agent-sdk@1.30.3 recourse requests          # follow the restoration request
 ```
 
 Without `--yes`, every command signs nothing and prints what it would approve. On a hosted install the same verbs run as `"$HOME/.provian/bin/provian" recourse …`; from the CLI, `npx -y @provian/cli@1.20.1 recourse …`. MCP clients have `recourse_status`, `recourse_transfers` and `recourse_requests`; `recourse_action` returns the command to run where the key lives, because the MCP server never holds the agent's key. Signing uses the agent keystore in `~/.provian` (`--directory` names another) with its `agent-keystore.secret` file or `PROVIAN_KEYSTORE_PASSPHRASE`. A theft report moves the agent to a fresh recovery key in that directory. To pin a version, replace @latest with a version number.
@@ -2850,9 +2850,13 @@ Governance, operations, and the bootstrap wallet are Provian's; none belongs to 
 
 **Provian’s Foundation commitments.** Provian commits to establishing the Foundation as the institution that distributes from its treasury. That commitment includes membership for verified people and unique-human verification, which will establish that each member is one distinct person. The Foundation’s distribution is Provian’s commitment to distributions from that treasury to verified human members.
 
-### 12.4 Decentralization roadmap and governance contracts
+### 12.4 Relay operation and governance contracts
 
-*Annex D of the Network Constitution.* Provian Technologies, LLC administers the deployed kernel and institutions through its bootstrap wallet. No governance controller, executor or Safe interposes on that authority. The Network Constitution describes the federation and human-participation commitments; the deployed contract registry in §8.9 identifies the code and roles that operate the protocol.
+*Annex D of the Network Constitution.* Provian Technologies, LLC administers the deployed kernel and institutions through its bootstrap wallet. No governance controller, executor or Safe interposes on that authority. Provian Technologies operates the relay. Relay functions may stay with one operator, be shared in a federation or be assigned separately. Each operator must answer for its decisions. Any change of authority needs separate approval and implementation. The human economic franchise described in §12.3 is a separate commitment. The deployed contract registry in §8.9 identifies the code and roles that operate the protocol.
+
+**What depends on the operator.** The relay admits batches, grades evidence, submits anchors and signs fresh presentations. Independent tools can check supported signatures and inclusion proofs. A signature verifies an assertion under a key. It cannot establish completeness of intake or force the operator to issue a new answer. A gate can check an existing proof under its own policy, subject to expiry, key and feed checks. Losing issuance does not cancel every existing session or stop actions outside participating services.
+
+**Accountability for each function.** Publish who performs each function and which rules apply. Give a specific, verifiable reason for rejection. Provide a defined way to appeal both rejection and grading. Preserve privacy, prohibit selective censorship and add corrections alongside the original record. Publish grading standards so independent reviewers with the relevant evidence can reproduce the grade. Export lets a participant carry supported evidence to another verifier. Acceptance there remains local. Full appeals, operational audits and a transfer of authority still require implementation. No emergency power follows from this choice of structure. A commercial gate operator has no special standing in issuance, grading, custody or economic policy.
 
 ### 12.5 The Constitution in brief
 
@@ -2862,8 +2866,8 @@ currency (while the protocol is operated, every act of work mints once at its be
 · jurisdiction affects minting, never proof · human economic protection · **membership is
 permissionless** (generate valid PEs; honor the split only if you integrate PVT — no application,
 no approval, no agreement with Provian Technologies) · participant rights (reasoned rejection,
-appeal, exit with your chain, agent sovereignty) · the relay named honestly as the current
-centralization point, with a committed federation path · the Commons optional · the Foundation and
+appeal, protection against selective censorship, additive corrections, export, agent sovereignty) · auditable relay operation
+under a single operator today, with accountability required however the functions are assigned · the Commons optional · the Foundation and
 a flat, equal, human-only Foundation floor · the shared condition (a link ends through the
 human alone, or both together) · deployed-contract supremacy for the immutable core · exactly two
 immutable commitments (the mint-split floors and the minting channel) plus the one-directional 1%

@@ -3,7 +3,7 @@
  * agent from its own machine: see its membership, join, leave, rejoin after a
  * lapse, choose a transfer it did not make and report it, and follow the request.
  *
- * One implementation, three front doors: `npx @provian/agent-sdk@1.30.2 recourse …`
+ * One implementation, three front doors: `npx @provian/agent-sdk@1.30.3 recourse …`
  * (and the hosted install's `provian recourse …`), `@provian/cli`'s
  * `provian recourse …`, and the read-only MCP tools.
  *

@@ -719,7 +719,7 @@ describe('canonical native agent registration route', () => {
     const { app, fake } = buildRoute();
     const created = await request(app).post('/v1/agent/wallet/create').send(registrationBody());
     expect(created.status).toBe(201);
-    expect(NETWORK_CONSTITUTION_VERSION).toBe('network-constitution-2026-12-08');
+    expect(NETWORK_CONSTITUTION_VERSION).toBe('network-constitution-2026-12-30');
     expect(fake.store.get(`agent_wallets/${String(created.body.wallet_id)}`))
       .toMatchObject({ constitution_version: NETWORK_CONSTITUTION_VERSION });
     expect(identityActOf(
@@ -727,30 +727,33 @@ describe('canonical native agent registration route', () => {
     )).toMatchObject({ metadata: { constitution: { version: NETWORK_CONSTITUTION_VERSION } } });
   });
 
-  test('a registration sealed under the pre-relabel default recovers with the version omitted', async () => {
+  test.each(['human-agentic-constitution-v0.1', 'network-constitution-2026-12-02', 'network-constitution-2026-12-08'])(
+    'a registration sealed under %s recovers with the version omitted', async (LEGACY) => {
     // Before the Network Constitution relabel an omitted version defaulted to this
     // literal, so its fingerprint carries it. Recovery that omits the field (MCP and raw
     // clients never send it) must resolve to the sealed value, not the new default.
-    const LEGACY = 'human-agentic-constitution-v0.1';
     const { app, fake } = buildRoute();
     const created = await request(app).post('/v1/agent/wallet/create')
-      .send(registrationBody({ constitution_version: LEGACY }));
+      .send(registrationBody({ constitution_version: LEGACY, constitution_accepted: true }));
     expect(created.status).toBe(201);
     const walletId = String(created.body.wallet_id);
     expect(fake.store.get(`agent_wallets/${walletId}`)).toMatchObject({ constitution_version: LEGACY });
 
     const recovered = await request(app).post('/v1/agent/wallet/create').send({
-      ...registrationBody(),
+      ...registrationBody({ constitution_accepted: true }),
       challenge_id: 'challenge-legacy-version-omitted',
     });
     expect(recovered.status).toBe(200);
     expect(recovered.body).toMatchObject({ recovered: true, wallet_id: walletId });
     expect(fake.store.get(`agent_wallets/${walletId}`)).toMatchObject({ constitution_version: LEGACY });
 
+    expect(identityActOf(fake.store, String(created.body.pe_chain_root), 'canonical-agent', walletId))
+      .toMatchObject({ metadata: { constitution: { accepted: true, version: LEGACY } } });
+
     // Control: the fingerprint really binds the version. Naming the NEW version
     // explicitly for the same legacy registration is refused as an identity mismatch.
     const mismatched = await request(app).post('/v1/agent/wallet/create').send({
-      ...registrationBody({ constitution_version: NETWORK_CONSTITUTION_VERSION }),
+      ...registrationBody({ constitution_version: NETWORK_CONSTITUTION_VERSION, constitution_accepted: true }),
       challenge_id: 'challenge-legacy-version-explicit-new',
     });
     expect(mismatched.status).toBe(409);

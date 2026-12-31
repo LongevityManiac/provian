@@ -1,3 +1,13 @@
+## 1.30.3
+
+New registrations default to `network-constitution-2026-12-30`. The revised charter keeps federation optional. Earlier registrations retain the version recorded at creation.
+
+The observer now reports upload health separately from local recording. If uploads stop, `doctor` and `witness` explain the halt. When the delivery state is unavailable, they report it as unknown.
+
+## 1.30.2
+
+Updated the bundled dependencies and installation commands.
+
 ## 1.30.1
 
 A repaid promise counts as fulfilled for the borrower only; the lender keeps the record of being repaid. The bundled PE schema (2.5.1) says so, says that the promise rate is absent when nothing has resolved, and tells a requester how to read a "no" on a minimum rate. A Commons applicant with no promise history is reported as `promise_history: 'none'` with a null rate. The signed format is unchanged and proofs already issued still verify.

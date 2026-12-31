@@ -171,7 +171,7 @@ const chapters: Chapter[] = [
     title: 'An open standard with a present implementation.',
     paragraphs: [
       'The Provenance Envelope is an open standard. The developer tools and contracts are MIT-licensed. Anyone can build a witness, a wallet or a gate. A better wallet, marketplace or court built on the same standard can win.',
-      'Provian Technologies operates the relay that checks evidence and grades work today. The Network Constitution commits to a path to federation. That work is unfinished. The charter has yet to be ratified. Provian holds bootstrap authority over economic policy. Changes apply going forward, on a signed record. Nothing already sealed is repriced.',
+      'Provian Technologies operates the relay that checks evidence and grades work today. The Network Constitution requires each operator to account for its decisions. A single operator may continue, several may share the work, or responsibilities may be split by function. Federation remains an option. The charter has yet to be ratified. Provian holds bootstrap authority over economic policy. Changes apply going forward, on a signed record. Nothing already sealed is repriced.',
     ],
   },
 ]

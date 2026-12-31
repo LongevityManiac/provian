@@ -1,4 +1,4 @@
-<!-- source-sha256: 5a39a6b5fb854f78a6f9df11ace8f6d3d59dfc777e04cf3b735865394356edbe -->
+<!-- source-sha256: 10534ca30cf8f923d8c00ded6757d5c10564f2459929dfc4fae9e2b836c2be7c -->
 # Katiba ya Mtandao wa Provian
 
 **Hali: hati ya uanzilishi — bado haijaridhiwa.** Hii ndiyo maandishi pekee ya katiba ya Mtandao wa Provian. Inaifunga Provian Technologies kupitia ahadi iliyochapishwa. Utawala wa kundi la binadamu haujaamilishwa na haujairidhia. Kusoma au kukubali hati hii si sharti la uanachama wa mtandao usiohitaji ruhusa.
@@ -70,12 +70,12 @@ Uanachama wa Wakfu ni mfumo tofauti kwa binadamu waliothibitishwa na mgao wa Wak
 
 1. **Kukataliwa kwa sababu iliyoelezwa.** Relay inawajibika kutoa sababu mahsusi inayoweza kuthibitishwa inapokataa rekodi.
 2. **Rufaa.** Washiriki lazima waweze kupinga kukataliwa au daraja la ushahidi kupitia njia iliyoainishwa ya migogoro; hii ni ahadi, si madai kwamba kila mfumo wa rufaa unafanya kazi leo.
-3. **Hakuna udhibiti wa kuchagua.** Rekodi halali hazipaswi kutupiliwa mbali kwa sababu ya aliyewasilisha. Utekelezaji wa waendeshaji wengi unabaki sehemu ya ahadi ya ugatuzi.
+3. **Hakuna udhibiti wa kuchagua.** Rekodi halali hazipaswi kutupiliwa mbali kwa sababu ya aliyewasilisha.
 4. **Ondoka na mnyororo wako.** Washiriki wanaweza kuhamisha rekodi zao na ushahidi unaotumika kwa uthibitishaji huru. Kuendelea kutumia mahali pengine kunategemea kukubaliwa na huduma hiyo.
 5. **Faragha na masharti sawa.** Kunasa kwa faragha kama chaguo-msingi, ufichuzi wenye upeo maalumu, ulinzi wa sehemu nyeti na masharti sawa ya itifaki vinatumika katika utekelezaji mbalimbali.
 6. **Uhuru na mwendelezo wa wakala.** Utambulisho, pochi na historia ya asili ya wakala ni mali ya mshiriki huyo. Mtandao unaahidi kuhifadhi mwendelezo kupitia urejeshaji na mzunguko wa funguo unaotumika badala ya kulazimisha kufutwa au kukatwa kwa historia yake.
 
-Wajibu wa mwendeshaji ni ahadi zilizochapishwa. Mifumo iliyopo ya kuhamisha, saini, mnyororo na ufichuzi hutekeleza sehemu za haki hizi; kujitegemea kwa relay na utekelezaji kamili wa kitaasisi bado ni kazi ya baadaye. Marekebisho na migogoro huongeza ushahidi badala ya kuandika upya kimya kimya historia iliyofungwa.
+Wajibu wa mwendeshaji ni ahadi zilizochapishwa. Mifumo iliyopo ya kuhamisha, saini, mnyororo na ufichuzi hutekeleza sehemu za haki hizi. Utekelezaji kamili wa kitaasisi bado ni kazi ya baadaye. Marekebisho na migogoro huongeza ushahidi badala ya kuandika upya kimya kimya historia iliyofungwa.
 
 # SEHEMU III — TAASISI
 
@@ -83,7 +83,9 @@ Wajibu wa mwendeshaji ni ahadi zilizochapishwa. Mifumo iliyopo ya kuhamisha, sai
 
 Provian Technologies kwa sasa inaendesha relay inayohitaji idhini. Hukagua ushahidi wa kila kitendo, hugawa madaraja ya ushahidi, huhifadhi jumla zinazoendelea lakini si bahasha zenyewe, na huweka nanga za mizizi ya makundi. Mtu yeyote anaweza kuthibitisha uthibitisho wa ujumuishaji unaotumika; uwezo wa kuthibitisha nanga hauondoi kumwamini mwendeshaji katika kupokea na kupanga madaraja.
 
-Upangaji wa madaraja ya ushahidi unapaswa kuendelea kuweza kutolewa upya kwa kujitegemea kutoka viwango vilivyochapishwa. Hati inaahidi mwenendo wa relay unaoweza kukaguliwa na njia ya shirikisho yenye usajili wa relay zilizoidhinishwa, upinzani na kuondoa hatua kwa hatua udhibiti wa mwendeshaji mmoja. Mifumo hiyo inahitaji utekelezaji na idhini tofauti ya mamlaka. Utegemezi wa sasa kwa Provian Technologies na relay yake lazima ubaki wazi wakati kazi hiyo haijakamilika.
+Upangaji wa madaraja ya ushahidi unapaswa kuendelea kuweza kutolewa upya kwa kujitegemea kutoka viwango vilivyochapishwa. Mkataba huu unahitaji shughuli za relay ziweze kukaguliwa. Washiriki lazima waweze kutambua anayeendesha relay na maamuzi yanayomtegemea mwendeshaji huyo.
+
+Kazi za relay zinaweza kufanywa na mwendeshaji mmoja, kufanywa kwa pamoja na waendeshaji kadhaa au kugawiwa kulingana na aina ya kazi. Kila mwendeshaji lazima awajibike kwa maamuzi yake. Mabadiliko ya mamlaka yanahitaji idhini na utekelezaji tofauti. Katika kila mpangilio, ahadi ya Ibara ya IV kuhusu watu waliothibitishwa kupiga kura juu ya sera ya uchumi inadumu.
 
 ## Ibara VIII — Commons na utekelezaji wa marejeo
 
@@ -155,7 +157,7 @@ Taratibu hizo si hai. Hadi kuridhiwa na kuamilishwa kwa utawala kulikoidhinishwa
 - **A — Maelezo ya Itifaki ya Bahasha ya Asili ya Rekodi:** `docs/PE_PROTOCOL_SPEC.md`.
 - **B — Maelezo ya uchumi wa tokeni:** Mwongozo wa Provian, §8.8 Maelezo ya uchumi wa tokeni.
 - **C — Muundo wa utawala na uthibitishaji wa kundi la binadamu:** Mwongozo wa Provian, §12.3 Muundo wa utawala na uthibitishaji wa kundi la binadamu.
-- **D — Ramani ya ugatuzi na mikataba ya utawala:** Mwongozo wa Provian, §12.4 Ramani ya ugatuzi na mikataba ya utawala, ikitofautisha mamlaka ya sasa na yaliyolala.
+- **D — Uendeshaji wa relay na mikataba ya utawala:** Mwongozo wa Provian, §12.4 Uendeshaji wa relay na mikataba ya utawala, ikitofautisha mamlaka ya sasa na yaliyolala.
 - **E — Rejesta rasmi ya mikataba:** Mwongozo wa Provian, §8.9 Rejesta rasmi ya mikataba, isomwe pamoja na usanidi wa sasa wa uendeshaji.
 - **F — Tasnifu:** Tasnifu ya Provian kama ilivyochapishwa katika maktaba.
 

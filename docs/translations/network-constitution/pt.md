@@ -1,4 +1,4 @@
-<!-- source-sha256: 5a39a6b5fb854f78a6f9df11ace8f6d3d59dfc777e04cf3b735865394356edbe -->
+<!-- source-sha256: 10534ca30cf8f923d8c00ded6757d5c10564f2459929dfc4fae9e2b836c2be7c -->
 # A Constituição da Rede Provian
 
 **Status: carta fundadora — ainda não ratificada.** Este é o único texto constitucional da Rede Provian. Ele vincula a Provian Technologies por um compromisso publicado. A governança da classe humana não foi ativada nem o ratificou. Ler ou aceitar esta carta não é condição para a participação na rede sem permissão prévia.
@@ -70,12 +70,12 @@ A adesão à Fundação é um mecanismo distinto, destinado a humanos verificado
 
 1. **Rejeição fundamentada.** O relay deve fornecer uma razão específica e verificável para rejeitar um registro.
 2. **Recurso.** Participantes devem poder contestar rejeição ou classificação de evidências por um caminho definido de disputa; isto é um compromisso, não uma afirmação de que todos os mecanismos de recurso funcionam hoje.
-3. **Ausência de censura seletiva.** Registros válidos não devem ser descartados em razão de quem os enviou. A aplicação entre múltiplos operadores continua parte do compromisso de descentralização.
+3. **Ausência de censura seletiva.** Registros válidos não devem ser descartados em razão de quem os enviou.
 4. **Saída com sua cadeia.** Participantes podem exportar seu registro e as evidências compatíveis para verificação independente. O uso continuado em outro lugar depende da aceitação daquele serviço.
 5. **Privacidade e condições iguais.** Captura privada por padrão, divulgações delimitadas, proteção de campos sensíveis e condições iguais de protocolo se aplicam entre implementações.
 6. **Soberania e continuidade do agente.** A identidade, a carteira e a proveniência de um agente pertencem a esse participante. A rede se compromete a preservar a continuidade por recuperação e rotação compatíveis, sem forçar o apagamento ou a ruptura de seu histórico.
 
-As obrigações do operador são compromissos publicados. Os mecanismos existentes de exportação, assinatura, cadeia e divulgação implementam parte desses direitos; independência do relay e aplicação institucional completa continuam sendo trabalho futuro. Correções e disputas acrescentam evidências em vez de reescrever silenciosamente o histórico selado.
+As obrigações do operador são compromissos publicados. Os mecanismos existentes de exportação, assinatura, cadeia e divulgação implementam parte desses direitos. A plena aplicação institucional ainda está por fazer. Correções e disputas acrescentam evidências em vez de reescrever silenciosamente o histórico selado.
 
 # PARTE III — INSTITUIÇÕES
 
@@ -83,7 +83,9 @@ As obrigações do operador são compromissos publicados. Os mecanismos existent
 
 A Provian Technologies opera atualmente o relay permissionado. Ele verifica a evidência por trás de cada ato, atribui graus de evidência, guarda totais acumulados, mas não os próprios envelopes, e ancora raízes de lotes. Qualquer pessoa pode verificar provas de inclusão compatíveis; a capacidade de verificar uma âncora não elimina a confiança na admissão e na classificação feitas pelo operador.
 
-A classificação de evidências deve continuar podendo ser derivada de forma independente a partir de padrões publicados. A carta se compromete com uma conduta auditável do relay e um caminho de federação com registro de relays autorizados, contestações e remoção progressiva do controle por um único operador. Esses mecanismos exigem implementação e aprovação separada de autoridade. A dependência atual da Provian Technologies e de seu relay deve permanecer visível enquanto esse trabalho não estiver concluído.
+A classificação de evidências deve continuar podendo ser derivada de forma independente a partir de padrões publicados. A carta exige que a atuação do relay possa ser auditada. Os participantes devem poder identificar quem opera o relay e quais decisões dependem desse operador.
+
+As funções do relay podem ser exercidas por um operador, compartilhadas entre vários ou distribuídas de modo diferente conforme a função. Cada operador deve prestar contas de suas decisões. Mudanças de autoridade exigem aprovação e implementação próprias. Em qualquer arranjo, permanece o compromisso do artigo IV com o voto de pessoas verificadas em questões econômicas.
 
 ## Artigo VIII — O Commons e as implementações de referência
 
@@ -155,7 +157,7 @@ Esses procedimentos não estão ativos. Até a ratificação e a ativação de g
 - **A — Especificação do Protocolo do Envelope de Proveniência:** `docs/PE_PROTOCOL_SPEC.md`.
 - **B — Especificação de Tokenomics:** o Manual Provian, §8.8 Especificação de tokenomics.
 - **C — Projeto de governança e verificação da classe humana:** o Manual Provian, §12.3 Projeto de governança e verificação da classe humana.
-- **D — Roteiro de descentralização e contratos de governança:** o Manual Provian, §12.4 Roteiro de descentralização e contratos de governança, distinguindo autoridade atual e inativa.
+- **D — Operação do relay e contratos de governança:** o Manual Provian, §12.4 Operação do relay e contratos de governança, distinguindo autoridade atual e inativa.
 - **E — Registro canônico de contratos:** o Manual Provian, §8.9 Registro canônico de contratos, lido junto à configuração operacional atual.
 - **F — Tese:** A Tese Provian, conforme publicada na biblioteca.
 

@@ -1,4 +1,4 @@
-<!-- source-sha256: 5a39a6b5fb854f78a6f9df11ace8f6d3d59dfc777e04cf3b735865394356edbe -->
+<!-- source-sha256: 10534ca30cf8f923d8c00ded6757d5c10564f2459929dfc4fae9e2b836c2be7c -->
 # La Constitution du Réseau Provian
 
 **Statut : charte fondatrice — pas encore ratifiée.** Il s’agit de l’unique texte constitutionnel du Réseau Provian. Il engage Provian Technologies par un engagement publié. La gouvernance de la classe humaine n’a pas été activée et ne l’a pas ratifié. Lire ou accepter cette charte n’est pas une condition d’adhésion sans autorisation préalable au réseau.
@@ -70,12 +70,12 @@ L’adhésion à la Fondation est un mécanisme distinct pour les humains vérif
 
 1. **Rejet motivé.** Le relais doit fournir une raison précise et vérifiable pour rejeter un enregistrement.
 2. **Recours.** Les participants doivent pouvoir contester le rejet ou le classement des preuves par une procédure de litige définie ; c’est un engagement, pas l’affirmation que tous les mécanismes de recours fonctionnent aujourd’hui.
-3. **Absence de censure sélective.** Les enregistrements valides ne doivent pas être écartés en raison de leur auteur. L’application par plusieurs opérateurs reste un engagement de décentralisation.
+3. **Absence de censure sélective.** Les enregistrements valides ne doivent pas être écartés en raison de leur auteur.
 4. **Partir avec sa chaîne.** Les participants peuvent exporter leur historique et les preuves prises en charge pour vérification indépendante. Leur usage ailleurs dépend de l’acceptation du service concerné.
 5. **Confidentialité et égalité de conditions.** Capture privée par défaut, divulgations délimitées, protection des champs sensibles et conditions de protocole égales s’appliquent entre les implémentations.
 6. **Souveraineté et continuité de l’agent.** L’identité, le portefeuille et la provenance d’un agent appartiennent à ce participant. Le réseau s’engage à préserver la continuité par les mécanismes de récupération et de rotation pris en charge, plutôt qu’à imposer l’effacement ou la rupture de son historique.
 
-Les obligations de l’opérateur sont des engagements publiés. Les mécanismes existants d’export, de signature, de chaîne et de divulgation implémentent une partie de ces droits ; l’indépendance du relais et l’application institutionnelle complète restent à construire. Les corrections et litiges ajoutent des preuves au lieu de réécrire silencieusement l’historique scellé.
+Les obligations de l’opérateur sont des engagements publiés. Les mécanismes existants d’export, de signature, de chaîne et de divulgation implémentent une partie de ces droits. Leur pleine application institutionnelle reste à mettre en place. Les corrections et litiges ajoutent des preuves au lieu de réécrire silencieusement l’historique scellé.
 
 # PARTIE III — INSTITUTIONS
 
@@ -83,7 +83,9 @@ Les obligations de l’opérateur sont des engagements publiés. Les mécanismes
 
 Provian Technologies exploite actuellement le relais soumis à autorisation. Il vérifie les preuves de chaque acte, attribue des grades de preuve, conserve des totaux cumulés mais pas les enveloppes elles-mêmes et ancre les racines de lots. Chacun peut vérifier les preuves d’inclusion prises en charge ; vérifier un ancrage ne supprime pas la confiance dans l’admission et le classement effectués par l’opérateur.
 
-Le classement des preuves devrait pouvoir être redérivé indépendamment à partir de normes publiées. La charte s’engage en faveur d’une conduite auditable du relais et d’une voie de fédération comprenant l’enregistrement de relais autorisés, les contestations et la suppression progressive du contrôle par un seul opérateur. Ces mécanismes exigent une implémentation et une approbation d’autorité distincte. La dépendance actuelle envers Provian Technologies et son relais doit rester visible tant que ce travail est inachevé.
+Le classement des preuves devrait pouvoir être redérivé indépendamment à partir de normes publiées. La charte exige que le fonctionnement du relais puisse faire l’objet d’un audit. Les participants doivent pouvoir identifier son opérateur et les décisions qui en dépendent.
+
+Les fonctions du relais peuvent relever d’un seul opérateur, être partagées entre plusieurs ou être réparties selon la fonction. Chaque opérateur doit rendre compte de ses décisions. Tout changement d’autorité exige une approbation et une mise en œuvre distinctes. Dans tous les cas, l’engagement de l’article IV en faveur du vote des humains vérifiés sur les questions économiques demeure.
 
 ## Article VIII — Commons et implémentations de référence
 
@@ -155,7 +157,7 @@ Ces procédures ne sont pas actives. Jusqu’à la ratification et à l’activa
 - **A — Spécification du Protocole de l’Enveloppe de Provenance :** `docs/PE_PROTOCOL_SPEC.md`.
 - **B — Spécification de Tokenomics :** le Manuel Provian, §8.8 Spécification de tokenomics.
 - **C — Conception de la gouvernance et de la vérification de la classe humaine :** le Manuel Provian, §12.3 Conception de la gouvernance et de la vérification de la classe humaine.
-- **D — Feuille de route de décentralisation et contrats de gouvernance :** le Manuel Provian, §12.4 Feuille de route de décentralisation et contrats de gouvernance, en distinguant autorité actuelle et dormante.
+- **D — Exploitation du relais et contrats de gouvernance :** le Manuel Provian, §12.4 Exploitation du relais et contrats de gouvernance, en distinguant autorité actuelle et dormante.
 - **E — Registre canonique des contrats :** le Manuel Provian, §8.9 Registre canonique des contrats, à lire avec la configuration opérationnelle actuelle.
 - **F — Thèse :** La Thèse Provian telle que publiée dans la bibliothèque.
 

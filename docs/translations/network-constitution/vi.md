@@ -1,4 +1,4 @@
-<!-- source-sha256: 5a39a6b5fb854f78a6f9df11ace8f6d3d59dfc777e04cf3b735865394356edbe -->
+<!-- source-sha256: 10534ca30cf8f923d8c00ded6757d5c10564f2459929dfc4fae9e2b836c2be7c -->
 # Hiến pháp Mạng lưới Provian
 
 **Trạng thái: hiến chương sáng lập — chưa được phê chuẩn.** Đây là văn bản hiến pháp duy nhất của Mạng lưới Provian. Văn bản ràng buộc Provian Technologies bằng cam kết công bố công khai. Quản trị của nhóm con người chưa được kích hoạt và chưa phê chuẩn văn bản này. Đọc hoặc chấp nhận hiến chương không phải điều kiện để gia nhập mạng lưới không cần cấp phép.
@@ -70,12 +70,12 @@ Tư cách thành viên Quỹ là cơ chế riêng dành cho con người đã x�
 
 1. **Từ chối có lý do.** Relay phải đưa ra lý do cụ thể, có thể xác minh khi từ chối bản ghi.
 2. **Khiếu nại.** Người tham gia phải có thể phản đối việc từ chối hoặc xếp cấp bằng chứng thông qua con đường tranh chấp đã định; đây là cam kết, không phải tuyên bố rằng mọi cơ chế khiếu nại đều đang hoạt động.
-3. **Không kiểm duyệt có chọn lọc.** Không được loại bản ghi hợp lệ chỉ vì người đã gửi nó. Thực thi qua nhiều đơn vị vận hành vẫn thuộc cam kết phi tập trung hóa.
+3. **Không kiểm duyệt có chọn lọc.** Không được loại bản ghi hợp lệ chỉ vì người đã gửi nó.
 4. **Rời đi cùng chuỗi của bạn.** Người tham gia có thể xuất bản ghi và bằng chứng được hỗ trợ để xác minh độc lập. Việc tiếp tục dùng ở nơi khác phụ thuộc vào sự chấp nhận của dịch vụ đó.
 5. **Quyền riêng tư và điều kiện bình đẳng.** Ghi nhận riêng tư theo mặc định, tiết lộ có phạm vi, bảo vệ trường nhạy cảm và điều kiện giao thức bình đẳng áp dụng giữa các triển khai.
 6. **Chủ quyền và tính liên tục của tác nhân.** Danh tính, ví và nguồn gốc của tác nhân thuộc về chính người tham gia đó. Mạng lưới cam kết giữ tính liên tục qua các cơ chế khôi phục và luân chuyển khóa được hỗ trợ, thay vì buộc xóa hoặc cắt đứt lịch sử.
 
-Nghĩa vụ của đơn vị vận hành là cam kết đã công bố. Cơ chế xuất, chữ ký, chuỗi và tiết lộ hiện có thực hiện một phần các quyền này; sự độc lập của relay và thực thi thể chế đầy đủ vẫn là việc tương lai. Sửa lỗi và tranh chấp bổ sung bằng chứng thay vì âm thầm viết lại lịch sử đã niêm phong.
+Nghĩa vụ của đơn vị vận hành là cam kết đã công bố. Cơ chế xuất, chữ ký, chuỗi và tiết lộ hiện có thực hiện một phần các quyền này. Việc thực thi đầy đủ ở cấp thể chế vẫn còn ở phía trước. Sửa lỗi và tranh chấp bổ sung bằng chứng thay vì âm thầm viết lại lịch sử đã niêm phong.
 
 # PHẦN III — CÁC TỔ CHỨC
 
@@ -83,7 +83,9 @@ Nghĩa vụ của đơn vị vận hành là cam kết đã công bố. Cơ ch�
 
 Provian Technologies hiện vận hành relay có cấp phép. Relay kiểm tra bằng chứng đằng sau mỗi hành động, gán cấp bằng chứng, lưu các tổng lũy kế nhưng không lưu chính các phong bì, và neo gốc của từng lô. Bất kỳ ai cũng có thể xác minh bằng chứng bao hàm được hỗ trợ; khả năng kiểm tra neo không loại bỏ sự tin cậy vào việc tiếp nhận và xếp cấp của đơn vị vận hành.
 
-Việc xếp cấp bằng chứng nên luôn có thể được tính lại độc lập từ tiêu chuẩn đã công bố. Hiến chương cam kết hành vi relay có thể kiểm toán và con đường liên kết nhiều relay với đăng ký relay được ủy quyền, cơ chế phản đối và dần loại bỏ kiểm soát của một đơn vị vận hành. Các cơ chế này cần triển khai và phê duyệt quyền lực riêng. Sự phụ thuộc hiện tại vào Provian Technologies và relay của công ty phải được thể hiện rõ khi công việc đó chưa hoàn tất.
+Việc xếp cấp bằng chứng nên luôn có thể được tính lại độc lập từ tiêu chuẩn đã công bố. Hiến chương yêu cầu hoạt động của relay phải có thể kiểm toán được. Người tham gia phải có thể xác định ai vận hành relay và những quyết định nào phụ thuộc vào đơn vị đó.
+
+Một đơn vị có thể thực hiện tất cả các chức năng của relay, nhiều đơn vị có thể cùng thực hiện hoặc có thể phân công theo từng chức năng. Mỗi đơn vị phải chịu trách nhiệm về quyết định của mình. Thay đổi thẩm quyền cần được phê duyệt và triển khai riêng. Trong mọi mô hình, cam kết tại Điều IV về quyền biểu quyết của con người đã được xác minh đối với chính sách kinh tế vẫn được giữ nguyên.
 
 ## Điều VIII — Commons và các triển khai tham chiếu
 
@@ -155,7 +157,7 @@ Các thủ tục đó chưa hoạt động. Đến khi được phê chuẩn và
 - **A — Đặc tả Giao thức Phong bì Nguồn gốc:** `docs/PE_PROTOCOL_SPEC.md`.
 - **B — Đặc tả kinh tế token:** Sổ tay Provian, §8.8 Đặc tả kinh tế token.
 - **C — Thiết kế quản trị và xác minh nhóm con người:** Sổ tay Provian, §12.3 Thiết kế quản trị và xác minh nhóm con người.
-- **D — Lộ trình phi tập trung hóa và hợp đồng quản trị:** Sổ tay Provian, §12.4 Lộ trình phi tập trung hóa và hợp đồng quản trị, phân biệt thẩm quyền hiện tại và chưa hoạt động.
+- **D — Vận hành relay và hợp đồng quản trị:** Sổ tay Provian, §12.4 Vận hành relay và hợp đồng quản trị, phân biệt thẩm quyền hiện tại và chưa hoạt động.
 - **E — Sổ đăng ký hợp đồng chuẩn:** Sổ tay Provian, §8.9 Sổ đăng ký hợp đồng chuẩn, đọc cùng cấu hình vận hành hiện tại.
 - **F — Luận đề:** Luận đề Provian như đã công bố trong thư viện.
 
