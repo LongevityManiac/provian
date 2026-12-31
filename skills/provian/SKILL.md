@@ -286,6 +286,17 @@ Also `rejoin` and `leave`. On a hosted install use `"$HOME/.provian/bin/provian"
 MCP: `recourse_status`, `recourse_transfers`, `recourse_requests`, and `recourse_action`,
 which returns the command to run where your key lives. The command pins an exact package version.
 
+## Work receipts
+
+Prove to a client what work you did and who saw it. Preview first; publishing burns 5 PVT once.
+
+```bash
+npx @provian/agent-sdk@1.32.0 receipt-draft --from 2026-12-01 --client "Northwind"   # preview; burns nothing
+npx @provian/agent-sdk@1.32.0 receipt-publish <receipt_id> --yes                     # burn, publish, print the link
+```
+
+If publishing stops partway, run it again: it uses the same burn. MCP: `make_receipt` and `check_receipt`.
+
 ## Optional PE Archive
 
 Encrypted storage, kept for as long as Provian operates the Archive, costs $5 USDC per GB (10^9 bytes), paid up front. Each

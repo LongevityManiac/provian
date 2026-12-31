@@ -65,7 +65,7 @@
     "provian-agent-sdk/src/act-verbs-output.test.ts": "f6ec557d354218561d018cd57b0f70be92e13b9c8d74a6974a8d57436915f149",
     "provian-agent-sdk/src/act-verbs.live-store.test.ts": "359e32bbde1ecee6fdeff3da3d56c6eb18ba7b612648483bd12028b7b8cf819f",
     "provian-agent-sdk/src/act-verbs.test.ts": "8c1ddbf08aa065900d72a009f5d572e376624679b0e80806b4508142ab36bca8",
-    "provian-agent-sdk/src/act-verbs.ts": "c75b534f69def7f4315101dbb8a463313ed80c5c0f59905d2d55c845540dd52f",
+    "provian-agent-sdk/src/act-verbs.ts": "a0cf4549f22f008be3545bd9042e9aba80e6bb77f0c6ac662ec2eb7655055e3c",
     "provian-agent-sdk/src/active-hash-delivery.test.ts": "39d6c94c725369de24033769b7a218016599957261a96566c0b42fc92dae9984",
     "provian-agent-sdk/src/active-hash-delivery.ts": "8dee5ef1bd11c0ee295a071d8888f64c6d2ecd0057d64b59ccc8e0d6b96b09e2",
     "provian-agent-sdk/src/agent-hash-credentials.ts": "fd0526779535c2eff899791d6f9dd7b2d3836a5fe35c1d085dd269c3f699697f",

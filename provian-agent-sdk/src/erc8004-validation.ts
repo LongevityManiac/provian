@@ -124,7 +124,7 @@ const STEP_NAMES = 5;
  * happened. The last name signed comes first: every earlier one never happened, or was only
  * reserved and must never be signed beside it.
  */
-async function sendOnce<T>(name: string, wasSigned: (operationId: string) => Promise<boolean>, send: (operationId: string) => Promise<T>): Promise<T> {
+export async function sendOnce<T>(name: string, wasSigned: (operationId: string) => Promise<boolean>, send: (operationId: string) => Promise<T>): Promise<T> {
   let i = STEP_NAMES - 1;
   while (i > 0 && !await wasSigned(`${name}-${i}`)) i--;
   for (; ; i++) {

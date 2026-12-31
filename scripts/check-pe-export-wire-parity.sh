@@ -2,7 +2,7 @@
 #
 # check-pe-export-wire-parity.sh — the PE export format (`provian.pe-export.v1`) and the work
 # receipt format (`provian.receipt.v1`), with their verification rules, are each ONE file kept
-# byte-identical in the SDK, the app, the relay and the website's receipt page. Drift would make one
+# byte-identical in the SDK, the app, the relay, the website's receipt page and the MCP server. Drift would make one
 # of them produce a file another refuses.
 #
 # Exit codes: 0 = identical, 1 = drift / missing.
@@ -16,7 +16,7 @@ for name in pe-export-wire receipt-wire; do
     echo "check-pe-export-wire-parity: MISSING $CANON"
     exit 1
   fi
-  for copy in "src/core/meter/$name.ts" "provian-backend/src/core/meter/$name.ts" "provian-website/src/lib/receipt/$name.ts"; do
+  for copy in "src/core/meter/$name.ts" "provian-backend/src/core/meter/$name.ts" "provian-website/src/lib/receipt/$name.ts" "provian-mcp/src/receipt/$name.ts"; do
     if [ ! -f "$copy" ]; then
       echo "check-pe-export-wire-parity: MISSING $copy"
       drift=1
@@ -39,13 +39,20 @@ for name in meter-wire meter-hash export-hash; do
     drift=1
   fi
 done
-# What the page trusts, and how it reads Base, is the SDK's own text.
+# The MCP server's keccak adapter is the relay's, and its archive types are the page's.
+if ! cmp -s provian-backend/src/core/meter/export-hash.ts provian-mcp/src/receipt/export-hash.ts || ! cmp -s provian-website/src/lib/receipt/pe-archive-wire.ts provian-mcp/src/receipt/pe-archive-wire.ts; then
+  echo "check-pe-export-wire-parity: DRIFT provian-mcp/src/receipt/export-hash.ts or pe-archive-wire.ts differs from its original (or is missing)"
+  drift=1
+fi
+# What the page and the MCP server trust, and how they read Base, is the SDK's own text.
 for block in '/^export const RECEIPT_PINS/,/^});/p' '/^export function receiptChainFrom/,/^}/p'; do
   want="$(sed -n "$block" provian-agent-sdk/src/receipt.ts)"
-  if [ -z "$want" ] || [ "$want" != "$(sed -n "$block" provian-website/src/lib/receipt/verify.ts)" ]; then
-    echo "check-pe-export-wire-parity: DRIFT provian-website/src/lib/receipt/verify.ts differs from provian-agent-sdk/src/receipt.ts in $block"
-    drift=1
-  fi
+  for copy in provian-website/src/lib/receipt/verify.ts provian-mcp/src/receipt/check.ts; do
+    if [ -z "$want" ] || [ "$want" != "$(sed -n "$block" "$copy")" ]; then
+      echo "check-pe-export-wire-parity: DRIFT $copy differs from provian-agent-sdk/src/receipt.ts in $block"
+      drift=1
+    fi
+  done
 done
 if [ "$drift" -ne 0 ]; then exit 1; fi
-echo "check-pe-export-wire-parity: ok (pe-export-wire + receipt-wire, 4 copies each byte-identical; the receipt page's verifier is the SDK's)"
+echo "check-pe-export-wire-parity: ok (pe-export-wire + receipt-wire, 5 copies each byte-identical; the receipt page's and the MCP server's verifiers are the SDK's)"
