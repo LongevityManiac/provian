@@ -337,7 +337,7 @@ export async function publishReceipt(receiptId: string, options: PublishReceiptO
   if (wallet.burn !== null && (state.burn === undefined || state.burn.name !== null)) {
     const { burn: sendBurn } = wallet;
     try {
-      await sendOnce(burnName(receiptId), (name) => wallet.wasSigned(name), async (name) => {
+      await sendOnce(state.burn?.name?.replace(/-\d+$/, '') ?? burnName(receiptId), (name) => wallet.wasSigned(name), async (name) => {
         // The same name is the same burn, for the amount it was signed for.
         const amountAtomic = state.burn?.name === name ? BigInt(state.burn.amount_atomic) : least;
         const sent = await sendBurn({
@@ -488,7 +488,7 @@ function correct(state: ReceiptState, reason: 'act_witness_not_confirmed' | 'har
   return {
     changes,
     state: sealDraft({
-      ...state, lines: [...groupWork(state.acts, entries), ...kept],
+      ...state, renumbered: true, lines: [...groupWork(state.acts, entries), ...kept],
       left_out: dropped.length > 0 ? [...state.left_out, leftOutOf('relay_did_not_confirm', dropped)] : state.left_out,
     }),
   };

@@ -81,6 +81,8 @@ export interface ReceiptState {
   /** Written before the burn is sent. `name` finds the same signed burn again; a burn made elsewhere has none. */
   readonly burn?: { readonly name: string | null; readonly tx_hash: string; readonly amount_atomic: string };
   readonly published_at_ms?: number;
+  /** Provian refused some acts, so the lines were rebuilt and numbered again. The owner chose what to hide by the old numbers. */
+  readonly renumbered?: true;
   /** Why this draft can never be published. */
   readonly closed?: string;
 }
@@ -430,6 +432,7 @@ function privateTextOf(state: Pick<ReceiptState, 'names' | 'lines'>): ReceiptPri
 
 /** The same draft with exactly these lines hidden. */
 export function hideLines(state: ReceiptState, numbers: readonly number[]): ReceiptState {
+  if (state.renumbered) throw new ReceiptBuildError(`Provian's check changed the lines of ${state.receipt_id}, so their numbers are not the ones you chose from. What you hid is still hidden. Run the command again without --hide, or draft a new receipt to hide something else`, 'LINES_RENUMBERED');
   const hide = new Set(numbers);
   const missing = [...hide].filter((n) => state.lines[n - 1] === undefined);
   if (missing.length > 0) throw new ReceiptBuildError(`there is no line ${missing.join(', ')} to hide; this receipt has ${state.lines.length}`, 'LINE_NOT_FOUND');

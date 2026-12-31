@@ -22,6 +22,8 @@ it('flushes a large JSON response before process.exit; the no-await control trun
       messages: Array.from({ length: 100 }, (_, id) => ({ id, text: 'message '.repeat(2000) })),
       reply_policy: { mode: 'ask_me_first' }, tail: 'complete'
     });
+    const givenArgs = async args => args;
+    const readAllStdin = async () => '';
     const scrubSecrets = text => text;
     const unreadMailNotice = () => null;
     const actionRequiredNotice = () => null;

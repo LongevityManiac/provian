@@ -94,7 +94,7 @@ The plaintext is JSON: `{ "title"?, "project"?, "client"?, "milestone"?, "notes"
 
 ### The owner's signature and the burn
 
-Publishing burns at least 5 PVT from the owner's own wallet, the Provenance Envelope fact fee. One burn covers the whole receipt. The owner pays the gas. After the burn is sent, the same wallet signs this text (EIP-191):
+Publishing burns at least 5 PVT from the owner's own wallet. One burn covers the whole receipt. The owner pays the gas. After the burn is sent, the same wallet signs this text (EIP-191):
 
 ```
 Provian work receipt
@@ -247,7 +247,7 @@ A burn can't be undone. Do these in this order, each time you publish or try aga
 6. **Burn once.** Save the signed transaction and its hash with the draft before you send it. After a crash, send that same transaction again. Sign a second one only when the first can never land.
 7. **Sign** the receipt for that burn, then start, upload and publish.
 
-Ask an owner who burns somewhere else to burn only after steps 1 to 5.
+Ask an owner who burns somewhere else to burn only after steps 1 to 4, and tell them the PVT and ETH it takes.
 
 After the burn:
 

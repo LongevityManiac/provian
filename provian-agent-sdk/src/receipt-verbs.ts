@@ -188,6 +188,9 @@ function requestOf(p: ParsedActArgs): ReceiptRequest {
 }
 const SELECTS = ['from', 'to', 'pe', 'project', 'title', 'client', 'milestone', 'note', 'figures'];
 
+/** It has its burn and is not published. */
+const unfinished = (s: ReceiptState): boolean => s.closed === undefined && s.burn !== undefined && s.published_at_ms === undefined;
+
 const dirOf = (deps: ActDeps): string => receiptsDir(deps.home);
 
 /** The draft in plain words. The salts and the link key stay in the draft file. */
@@ -265,6 +268,18 @@ export async function runReceiptVerb(verb: ReceiptVerb, parsed: ParsedActArgs, d
     return draftJson(state, dir, toPublish(state.receipt_id));
   }
 
+  /** A burn already made on this machine comes first: another one is the owner's decision. */
+  const refuseSecondBurn = (own: readonly ReceiptState[], request: string): void => {
+    const [other] = own.filter(unfinished);
+    if (other !== undefined) {
+      throw new ReceiptPublishError(`receipt ${other.receipt_id} has its burn and is not published yet. Finish it first with: ${command(`receipt-publish ${other.receipt_id} --yes`)}  This run burned nothing`, 'UNFINISHED_RECEIPT', other.receipt_id, other.burn);
+    }
+    const spent = own.find((s) => s.request === request && s.closed !== undefined && s.burn !== undefined);
+    if (spent !== undefined && on(p, 'yes') && !on(p, 'new')) {
+      throw new ReceiptPublishError(`receipt ${spent.receipt_id} had a burn for this same request and it could not be used (${spent.closed}). To burn again for a new receipt, add --new. This run burned nothing`, 'BURN_LOST', spent.receipt_id, spent.burn);
+    }
+  };
+
   // receipt-publish
   const burnTx = text(p, 'burn-tx')?.toLowerCase();
   const burnAmount = text(p, 'burn-amount-atomic');
@@ -278,24 +293,15 @@ export async function runReceiptVerb(verb: ReceiptVerb, parsed: ParsedActArgs, d
   try {
     let state: ReceiptState;
     let repeated = false;
+    const own = listReceipts(dir).filter((s) => s.issuer.address === owner.issuer.address);
     if (ref !== undefined) {
       state = await saved();
+      if (on(p, 'yes') && state.burn === undefined && state.published_at_ms === undefined && burnTx === undefined) refuseSecondBurn(own, state.request);
     } else {
       const request = receiptRequestHash(owner.issuer, requestOf(p));
-      const own = listReceipts(dir).filter((s) => s.issuer.address === owner.issuer.address);
-      const mine = own.filter((s) => s.closed === undefined);
-      const unfinished = mine.filter((s) => s.burn !== undefined && s.published_at_ms === undefined);
-      const same = unfinished.find((s) => s.request === request);
-      const done = on(p, 'new') ? undefined : mine.find((s) => s.request === request && s.published_at_ms !== undefined);
-      if (same === undefined && done === undefined && unfinished.length > 0 && burnTx === undefined) {
-        const [other] = unfinished;
-        throw new ReceiptPublishError(`receipt ${other.receipt_id} has its burn and is not published yet. Finish it first with: ${command(`receipt-publish ${other.receipt_id} --yes`)}  This run burned nothing`, 'UNFINISHED_RECEIPT', other.receipt_id, other.burn);
-      }
-      // A burn was spent on this very request and could not publish it. Another one is the owner's decision.
-      const spent = own.find((s) => s.request === request && s.closed !== undefined && s.burn !== undefined);
-      if (same === undefined && done === undefined && spent !== undefined && burnTx === undefined && on(p, 'yes') && !on(p, 'new')) {
-        throw new ReceiptPublishError(`receipt ${spent.receipt_id} had a burn for this same request and it could not be used (${spent.closed}). To burn again for a new receipt, add --new. This run burned nothing`, 'BURN_LOST', spent.receipt_id, spent.burn);
-      }
+      const same = own.find((s) => unfinished(s) && s.request === request);
+      const done = on(p, 'new') ? undefined : own.find((s) => s.closed === undefined && s.request === request && s.published_at_ms !== undefined);
+      if (same === undefined && done === undefined && burnTx === undefined) refuseSecondBurn(own, request);
       state = same ?? done ?? await draft(on(p, 'yes'));
       repeated = same === undefined && done !== undefined;
       // A person looks at the preview before anything is burned for them.
@@ -307,7 +313,9 @@ export async function runReceiptVerb(verb: ReceiptVerb, parsed: ParsedActArgs, d
       if (state.burn !== undefined && state.burn.name !== null) throw new ReceiptPublishError(`${state.receipt_id} already has its own burn ${state.burn.tx_hash}. Run this again without --burn-tx`, 'HAS_A_BURN', state.receipt_id, state.burn);
       const live = state.burn === undefined ? null : await findPublished(state, { relayUrl, fetchFn, dir, sleep: deps.sleep });
       // A burn typed by hand can be typed wrong, so the new one takes its place and the draft is open again.
-      state = live ?? { ...state, closed: undefined, burn: { name: null, tx_hash: burnTx, amount_atomic: burnAmount } };
+      // A burn this machine signed for another draft keeps its name, so it is sent again if it never reached Base.
+      const signed = own.find((o) => o.burn?.tx_hash === burnTx && o.burn.amount_atomic === burnAmount && o.burn.name !== null)?.burn;
+      state = live ?? { ...state, closed: undefined, burn: signed ?? { name: null, tx_hash: burnTx, amount_atomic: burnAmount } };
       saveReceipt(state, dir);
       // The burn publishes one receipt. A draft here that held it is finished with.
       if (live === null) {

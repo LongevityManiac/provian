@@ -652,4 +652,47 @@ describe('the commands', () => {
     expect(done.text).not.toContain(owner.privateKey.slice(2));
     expect(await run('receipt-draft', ['--from', 'yesterday'])).toMatchObject({ code: 2, json: { error: expect.stringContaining('not a date') } });
   });
+
+  it('RED: a repeated --hide after Provian changed the lines never shows what was hidden', async () => {
+    const r = await setup();
+    await r.seal(6, 'commons_note', {});
+    const { run, dir } = machineOf(r);
+    const draft = (await run('receipt-draft', ['--from', '2026-10-01', '--note', SECRETS.note, '--note', 'public'])).json;
+    const id = draft.receipt_id as string;
+    const n = String((draft.lines as string[]).findIndex((l) => l.includes(SECRETS.note)) + 1);
+    const tx = `0x${'cd'.repeat(32)}`;
+    r.burns.set('mine', { hash: tx, amount: FIVE.toString() });
+    let starts = 0;
+    const down = (async (url: string, init?: RequestInit) => {
+      // The lines are corrected and signed again, and then the network is gone.
+      if (init?.method === 'POST' && new URL(url).pathname === '/v1/receipts' && ++starts > 1) throw new Error('offline');
+      return r.fetchFn(url, init);
+    }) as unknown as typeof fetch;
+    const publish = ['--yes', '--burn-tx', tx, '--burn-amount-atomic', FIVE.toString()];
+    expect((await run('receipt-publish', [id, '--hide', n, ...publish], { receiptFetch: down })).json).toMatchObject({ status: 'error', code: 'RELAY_UNREACHABLE' });
+    expect(loadReceipt(id, dir)).toMatchObject({ renumbered: true });
+    expect((await run('receipt-publish', [id, '--hide', n, ...publish])).json).toMatchObject({ code: 'LINES_RENUMBERED', error: expect.stringContaining('without --hide') });
+    const done = (await run('receipt-publish', [id, ...publish])).json;
+    expect(done).toMatchObject({ status: 'published', hidden_count: 1 });
+    expect(JSON.stringify((await run('receipt-show', [done.link as string])).json)).not.toContain(SECRETS.note);
+  });
+
+  it('RED: publishing a draft by its id is refused while another receipt holds a burn, and a lost burn needs --new', async () => {
+    const r = await setup();
+    r.fake.store.set('wallets/hw_1', { address: ADDRESS, user_id: ACTOR, type: 'human' });
+    const { run, dir } = machineOf(r, 'human');
+    const asked = ['--from', '2026-10-01', '--address', owner.address];
+    const [a, b] = [(await run('receipt-draft', asked)).json.receipt_id as string, (await run('receipt-draft', asked)).json.receipt_id as string];
+    const burn = { name: 'receipt-burn-x-0', tx_hash: `0x${'cd'.repeat(32)}`, amount_atomic: FIVE.toString() };
+    saveReceipt({ ...loadReceipt(a, dir)!, burn }, dir);
+    expect((await run('receipt-publish', [b, '--yes'])).json).toMatchObject({ code: 'UNFINISHED_RECEIPT', receipt_id: a });
+    saveReceipt({ ...loadReceipt(a, dir)!, closed: 'burn_revoked' }, dir);
+    expect((await run('receipt-publish', [b, '--yes'])).json).toMatchObject({ code: 'BURN_LOST' });
+    expect((await run('receipt-publish', [b, '--yes', '--new'])).json).toMatchObject({ status: 'burn_needed' });
+    // A burn signed here for another draft keeps its name, so it can be sent again.
+    saveReceipt({ ...loadReceipt(a, dir)!, burn, closed: undefined }, dir);
+    await run('receipt-publish', [b, '--yes', '--burn-tx', burn.tx_hash, '--burn-amount-atomic', burn.amount_atomic]);
+    expect(loadReceipt(b, dir)?.burn).toEqual(burn);
+    expect(loadReceipt(a, dir)?.closed).toContain(b);
+  });
 });

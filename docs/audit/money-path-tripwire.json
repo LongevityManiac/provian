@@ -62,7 +62,7 @@
     "contracts/src/libraries/FullPrecisionMath.sol": "1169dbcc4927d6bb0f4f0d1fb2fb1da48ead4252e2764fe6407d3c499d206a19",
     "contracts/src/test-helpers/MockPVT.sol": "79c28ace44bbbf17b571037d383336a577b6b58f67be70f3c1fb3bde4c04ef60",
     "contracts/test/RetiredContractReachability.t.sol": "f0283f3401a6306fca66bd648a9844262b56bc944e82e021fb8e8c0332355644",
-    "provian-agent-sdk/src/act-verbs-output.test.ts": "3d806522c4d5eb9855a3b2de6201235f2b6e385aa59364759b9024747b018dea",
+    "provian-agent-sdk/src/act-verbs-output.test.ts": "12690c3a08d1df198c173dc92284993dd9cc65b5d2fadea2f003b484e8b40223",
     "provian-agent-sdk/src/act-verbs.live-store.test.ts": "359e32bbde1ecee6fdeff3da3d56c6eb18ba7b612648483bd12028b7b8cf819f",
     "provian-agent-sdk/src/act-verbs.test.ts": "8c1ddbf08aa065900d72a009f5d572e376624679b0e80806b4508142ab36bca8",
     "provian-agent-sdk/src/act-verbs.ts": "c5d3cb8d1636acbf4a28564759db6ebde639017b27f2ca57aff05edd5d0f04bb",
