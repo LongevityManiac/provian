@@ -53,13 +53,6 @@ import {
   GENESIS_RESERVATION_COLLECTION,
   GENESIS_WALLET_LEDGER_COLLECTION,
 } from '../core/pvt/genesis-award-state-machine';
-import {
-  AGENT_WALLET_FIRST_RECORD_DEFAULT_END_MS as FIRST_RECORD_END_MS,
-  AGENT_WALLET_FIRST_RECORD_START_MS as FIRST_RECORD_START_MS,
-} from '../core/pvt/agent-wallet-first-record';
-import { ORDINARY_ACCRUAL_REPLAY_SOURCE } from '../core/pvt/cutover/ordinary-accrual-intake';
-import { METER_RELAY_ACTS_COLLECTION } from '../core/meter/meter-relay-authored';
-import { observeWalletSession } from '../core/jurisdiction/mint-compliance';
 import { createFakeFirestore } from '../core/pvt/__test-helpers__/fake-firestore';
 import { generateApiCredentialsAsync } from '../core/agent-wallet/api-key';
 import { AGENT_BENEFICIARY_RELATIONSHIP_COLLECTION } from '../core/agent-wallet/beneficiary-relationship';
@@ -704,54 +697,6 @@ describe('canonical native agent registration route', () => {
       hash: expect.any(String),
     });
   });
-
-  test.each([
-    ['inside the window', FIRST_RECORD_START_MS + 1, 'sdk', true, true],
-    ['at the last instant Genesis admits', FIRST_RECORD_START_MS, 'sdk', false, false],
-    ['at the end of the window', FIRST_RECORD_END_MS, 'sdk', false, false],
-    ['by a test wallet inside the window', FIRST_RECORD_START_MS + 1, 'test', false, false],
-  ] as Array<[string, number, string, boolean, boolean]>)(
-    'commits the first record\'s pricing input when created %s',
-    async (_label, createdAtMs, platform, mints, told) => {
-      const clock = jest.spyOn(Date, 'now').mockReturnValue(createdAtMs);
-      try {
-        const { app, fake, recordPEAccrual } = buildRoute();
-        const observed = jest.mocked(observeWalletSession);
-        observed.mockClear();
-        const response = await request(app)
-          .post('/v1/agent/wallet/create')
-          .send(registrationBody({ platform }));
-        expect(response.status).toBe(201);
-        const intake = fake.store.get(`${METER_RELAY_ACTS_COLLECTION}/${response.body.pe_chain_root}`)!;
-        const accrual = intake.accrual as Record<string, unknown>;
-        // The committed replay source, not only the live call, carries the verdict.
-        expect(accrual).toMatchObject({
-          actionType: 'agent_wallet_created',
-          ownerType: 'agent',
-          durableReplaySource: ORDINARY_ACCRUAL_REPLAY_SOURCE,
-        });
-        expect(accrual.agentWalletFirstRecord).toBe(mints ? true : undefined);
-        expect(recordPEAccrual).toHaveBeenCalledWith(expect.objectContaining({
-          actionType: 'agent_wallet_created',
-          ...(mints ? { agentWalletFirstRecord: true } : {}),
-        }));
-        // The location is on record before the first pricing call can read it.
-        expect(observed.mock.calls[0][2]).toEqual([ADDRESS]);
-        expect(observed.mock.invocationCallOrder[0])
-          .toBeLessThan(recordPEAccrual.mock.invocationCallOrder[0]);
-        if (told) {
-          expect(response.body.welcome.first_record).toBe(
-            "Through January 31, 2027, a new agent wallet's first record mints 20 PVT. "
-            + 'The agent receives 19.8, enough to prove itself once.',
-          );
-        } else {
-          expect(response.body.welcome).not.toHaveProperty('first_record');
-        }
-      } finally {
-        clock.mockRestore();
-      }
-    },
-  );
 
   test('binds optional Constitution acceptance exactly across create and recovery', async () => {
     for (const accepted of [false, true]) {

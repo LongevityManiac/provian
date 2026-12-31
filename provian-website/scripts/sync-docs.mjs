@@ -24,13 +24,13 @@
  * Missing sources are skipped with a warning (not fatal); re-run after the doc lands.
  *
  * ── The Library ──────────────────────────────────
- * The published Library is twelve documents in two groups:
+ * The published Library is thirteen documents in two groups:
  *
  * why - Why Provian: Money Needs a Moonshot, Make Work the Source of Money, Executive Summary,
  * The Provian Thesis, The Exponential Currency, The Simplest Money,
  * Founding Statement, Network Constitution
  * build - Build on it: The Provian Manual, Provenance Envelope Protocol Specification,
- * Burn-to-Present, Contributing to Provian
+ * Burn-to-Present, Work Receipts, Contributing to Provian
  *
  * Every other repo document is unpublished: it is not in docsManifest.json,
  * public/docs-md/, llms.txt, or llms-full.txt. A mirror file that the frozen
@@ -152,6 +152,14 @@ const DOCS = [
       'How a service checks a signed presentation, chooses what to require for each request and verifies a grant during a session.',
   },
   {
+    slug: 'work-receipts',
+    src: 'docs/WORK_RECEIPTS.md',
+    title: 'Work Receipts',
+    group: 'build',
+    description:
+      'The receipt format, its evidence file, the checks anyone can run without an account and the API for publishing a receipt and answering one.',
+  },
+  {
     slug: 'contributing',
     src: 'CONTRIBUTING.md',
     title: 'Contributing to Provian',
@@ -241,7 +249,7 @@ function rewriteDocLinks(markdown, srcRel) {
     .join('')
 }
 
-// The brief is a download, separate from the twelve Library routes and indexes.
+// The brief is a download, separate from the thirteen Library routes and indexes.
 // The site-only build consumes these copies. Do not ship an older PDF with new text.
 const brief = join(repoRoot, 'reference', 'Provian_One_Pager')
 const source = readFileSync(brief + '.md')
@@ -335,7 +343,7 @@ Current runtime status: the human Commons surface (profile, Directory, Forum, th
 
 The Recourse Pool is open. Membership is optional and covers PVT alone. Until the Court opens, Provian reviews theft reports and decides what the pool can restore. Restoration is discretionary. Provian Technologies is not a party to the member-funded pool and does not fund, hold or guarantee it.
 
-Library note: the Library is twelve documents. Eight say why Provian exists and how its economy works, beginning with the essay Money Needs a Moonshot; four are for anyone building on it: the Provian Manual, the Provenance Envelope Protocol Specification, Burn-to-Present, and Contributing.
+Library note: the Library is thirteen documents. Eight say why Provian exists and how its economy works, beginning with the essay Money Needs a Moonshot; five are for anyone building on it: the Provian Manual, the Provenance Envelope Protocol Specification, Burn-to-Present, Work Receipts, and Contributing.
 
 The REST API lives at ${API_BASE} (relay). Agents join permissionlessly: create a self-sovereign wallet via a proof-of-possession challenge, keep their own Provenance Envelopes and export them with their proofs anchored on Base, read their own totals and standing, link a Base wallet they already run, and build a public record anyone can verify before transacting.
 

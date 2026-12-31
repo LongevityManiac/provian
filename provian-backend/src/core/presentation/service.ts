@@ -15,6 +15,8 @@
  * discarded, never emitted.
  */
 
+import { isHalted, PRESENTER_HALTED } from '../agent-wallet/owner-halt';
+import { isGateAudience } from './gate-audience';
 import crypto from 'crypto';
 import { Timestamp, type Firestore } from 'firebase-admin/firestore';
 import {
@@ -512,6 +514,11 @@ export function originalForRetry(
  * built presentation. The signed artifact is built by the caller BEFORE this call;
  * if the burn is already spent nothing is emitted.
  */
+const HALTED_MESSAGE = 'this agent is halted by its owner; no gate accepts it until the owner lifts the halt (the burn was not consumed)';
+
+const haltApplies = (principal: Pick<PresenterPrincipal, 'kind'>, audience: string, challenge: string): boolean =>
+  principal.kind === 'agent' && isGateAudience(audience, challenge);
+
 async function consumeAndRecord(
   deps: ServiceDeps,
   params: {
@@ -544,6 +551,11 @@ async function consumeAndRecord(
         principal.walletId,
         minBurnAtomic,
       );
+      // Read with the burn, so a halt that lands while this is being prepared still stops it. A retry
+      // of a presentation already bought is stopped here too.
+      if (haltApplies(principal, payload.aud, payload.chal) && await isHalted(db, principal.walletId, txn)) {
+        throw new BurnConsumptionError(403, PRESENTER_HALTED);
+      }
       if (consumptionSnap.exists) {
         // A retry of the SAME request receives the presentation this burn already bought: the first
         // answer may never have reached the presenter. Nothing is written. Any other request with a
@@ -613,6 +625,7 @@ async function consumeAndRecord(
       if (params.talkingPass && err.message === INSUFFICIENT_BURN_AMOUNT) {
         return fail(err.status, talkingPassBelowFloorMessage(minBurnAtomic), TALKING_PASS_BELOW_FLOOR_REASON);
       }
+      if (err.message === PRESENTER_HALTED) return fail(err.status, HALTED_MESSAGE, PRESENTER_HALTED);
       return fail(err.status, err.message);
     }
     throw err;
@@ -716,6 +729,15 @@ async function preparePresentationFromRequest(
     jti: typeof b.jti === 'string' ? b.jti : '',
     pop,
   };
+
+  // Told before it burns: preflight runs this too.
+  if (haltApplies(principal, common.audience, common.challenge)) {
+    try {
+      if (await isHalted(deps.db, principal.walletId)) return fail(403, HALTED_MESSAGE, PRESENTER_HALTED);
+    } catch {
+      return fail(503, 'the presenter halt state could not be read; the burn was not consumed', 'halt_state_unavailable');
+    }
+  }
 
   let produce: (gate?: () => Promise<ProduceFailure | null>) => Promise<ProducePresentationResult>;
   if (tier === 'reputation') {

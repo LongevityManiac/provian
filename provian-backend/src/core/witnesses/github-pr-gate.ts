@@ -7,6 +7,7 @@ import { signChallengeEnvelope, type ChallengeEnvelope } from '../presentation/c
 import { loadPresentationSigningKey } from '../presentation/signer';
 import { loadCommerceAttestationKeys } from '../presentation/jws-key-material';
 import { decodePresentationToken } from '../presentation/types';
+import { isHalted, PRESENTER_HALTED } from '../agent-wallet/owner-halt';
 import { verifyPresentation } from '../presentation/verify';
 import { GITHUB_WALLET_LINKS } from './github-identity-link';
 import { GitHubPrApiError, isPrGateRepository, objectOf, PR_GATE_REPOSITORIES, type PrGateApi, type PrGateRepository } from './github-pr-api';
@@ -290,6 +291,7 @@ export async function acceptPrGatePresentation(deps: PrGateDeps, repo: PrGateRep
   if (!checked.valid) throw new PrGateError(403, checked.reason);
   if (!checked.requester || checked.requester.type !== 'domain' || checked.requester.id !== PR_GATE_DOMAIN ||
       checked.payload.presenter_address !== presenter.address) throw new PrGateError(403, 'requester_or_presenter_mismatch');
+  if (await isHalted(deps.db, presenter.id)) throw new PrGateError(403, PRESENTER_HALTED);
   const burnId = checked.presentation_id;
   if (!/^[a-f0-9]{64}$/.test(burnId)) throw new PrGateError(403, 'burn_id_invalid');
   const burnRef = deps.db.collection(PVT_BURN_RECORDS_COLLECTION).doc(burnId);

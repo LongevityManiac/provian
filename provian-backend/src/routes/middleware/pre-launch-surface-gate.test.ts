@@ -411,6 +411,8 @@ describe('pre-launch surface gate', () => {
         // presentation issued against that gate's verified challenge; the gate that filed an adverse
         // outcome may withdraw it the same way. Rate-limited per IP and per gate.
         '/v1/gates/outcomes',
+        // An owner halts their agent. The owner's own wallet signature is the authorization.
+        '/v1/agent-halts',
 
         // (2) the agent rail
         '/v1/agent/wallet', '/v1/pe/propose-type',

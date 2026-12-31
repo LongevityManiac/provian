@@ -56,6 +56,7 @@ import {
 import type { AgentWalletDocument } from './types';
 import type { RedisCache } from '../../cache';
 import { connectionTokenRef } from './fleet-code';
+import { endOwnerHaltWithLink, readOwnerHalt, type OwnerHaltDocument } from './owner-halt';
 import { AGENT_BANK_EVENT_OUTBOX_COLLECTION, type AgentBankEventRecord } from '../agent-bank/event-outbox';
 
 export interface BindAgentToHumanParams {
@@ -550,6 +551,7 @@ export async function unbindAgentFromHuman(
   });
   const relationshipRef = beneficiaryRelationshipRef(db, wallet.id);
 
+  let ownerHalt: OwnerHaltDocument | null = null;
   const { peId: unlinkPeId } = await generatePEAtomic(deps, {
     walletId: wallet.id,
     agentId: wallet.agent_id,
@@ -569,6 +571,7 @@ export async function unbindAgentFromHuman(
     atomicEntityPrecondition: async (txn) => {
       await guard?.(txn);
       if (authorization) await assertLinkSignatureUnconsumed(db, txn, authorization);
+      ownerHalt = await readOwnerHalt(db, wallet.id, txn);
       const [agentSnap, humanSnap] = await Promise.all([
         txn.get(agentRef),
         txn.get(humanRef),
@@ -631,6 +634,7 @@ export async function unbindAgentFromHuman(
         createdAtMs: currentRelationship.created_at_ms,
         updatedAtMs: now,
       }));
+      endOwnerHaltWithLink(txn, db, ownerHalt, now);
       // The notice and unlink commit together, so a deletion retry cannot lose the notice
       // after clearing the link. The existing outbox delivers inbox + targeted webhook.
       if (params.endedBy === 'linked_human') {

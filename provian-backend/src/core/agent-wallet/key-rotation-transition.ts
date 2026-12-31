@@ -54,6 +54,7 @@ import type {
 import type { AgentBankDeps } from '../agent-bank/types';
 import { generatePE } from '../agent-bank/pe-utils';
 import { stageStandingFeedEvent } from '../standing-feed/events';
+import { carryOwnerHaltAcrossRotation, readOwnerHalt, type OwnerHaltDocument } from './owner-halt';
 import { invalidateHandshakes } from '../rail/invalidation';
 import type { AgentWalletDocument } from './types';
 import type { ApiCredentials } from './api-key';
@@ -634,6 +635,7 @@ export async function executeKeyRotationTransition(
     fail('hash_wallet_recovery_authorization_required');
   }
   let captured: TransitionReadState | null = null;
+  let ownerHalt: OwnerHaltDocument | null = null;
   let recovery: PreparedRecovery | null = null;
   if (recourse && (recourse.binding.ownerIdentity !== identityHash('agent', plan.expected.walletId)
     || recourse.proof.destination !== plan.newIdentity.newAddress
@@ -664,6 +666,7 @@ export async function executeKeyRotationTransition(
     },
     atomicEntityPrecondition: async (txn) => {
       captured = await readAndAssert(deps.db, txn, plan);
+      ownerHalt = await readOwnerHalt(deps.db, plan.expected.walletId, txn);
       if (recourse) {
         recovery = await prepareRecoveryTransaction(deps.db, txn, recourse.proof);
         if (recovery.replay) throw new Error('recourse_rotation_already_applied');
@@ -687,6 +690,8 @@ export async function executeKeyRotationTransition(
         atMs: plan.now,
         sourceId: plan.rotationId,
       });
+      // An owner's halt follows the agent to its new handle: a rotation never lifts it.
+      carryOwnerHaltAcrossRotation(txn, deps.db, ownerHalt, plan.expected.rotationCount + 1, plan.now);
       if (recourse) {
         if (!recovery) throw new Error('recourse_recovery_read_state_missing');
         recovery.write(txn);

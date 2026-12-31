@@ -804,6 +804,67 @@ the entry: up to the five-minute publishing interval plus the gate's own polling
 event. Reading the feed needs no relay call; the rest of the gate's work (verifying presentations)
 still does.
 
+### When an owner halts an agent
+
+An agent's owner can halt it and lift the halt. The feed carries two kinds:
+
+| `kind` | What a gate does |
+|---|---|
+| `owner_halted` | Refuses the `handle` and ends its sessions. |
+| `owner_lifted` | Accepts the handle again, under the gate's usual policy. |
+
+- A handle stays halted until an `owner_lifted` for it with a higher `seq`. Order by `seq`, not `at`. A halt does not expire, so a gate keeps it without a time limit and across restarts.
+- When a halted agent rotates its key, the feed carries `key_rotated` for the old handle, then `owner_halted` for the new one.
+- A gate that starts with no history reads `feed/v1/halts.json` once: a compact JWS (typ `provian-standing-halts+jwt`) holding `{ iss, as_of_seq, at, handles }`, every handle halted at `as_of_seq`. It then applies the entries after that `seq`.
+- The relay issues no presentation to a halted agent, and `POST /v1/present/verify` answers `valid: false` with reason `presenter_halted`.
+
+Only the agent's owner, the person it is linked to, can halt it or lift the halt. Provian can't, and neither can the agent. A halt acts at gates only. The agent keeps recording, earning and spending, and it can still speak in the Commons. When the link ends, so does the halt.
+
+**Halting your agent.** Your wallet signs one short text, and that signature is the whole authorization, so any app can offer this. From the CLI, `provian halt <agent_wallet_id>` prints the text to sign and the command to finish with, and `provian lift <agent_wallet_id>` undoes it. In code, use `haltAgent` and `liftAgentHalt` from `@provian/agent-sdk`. Both call `POST https://api.provian.ai/v1/agent-halts`:
+
+```json
+{ "agent_wallet_id": "wallet_aw_…", "action": "halt", "signed_at_ms": 1798800000000, "signature": "0x…" }
+```
+
+The signature is EIP-191 over these four lines, with the same time in ISO 8601 UTC. `lift` begins with `Lift the halt on my agent`.
+
+```
+Halt my agent at every gate
+Agent: wallet_aw_…
+Time: 2027-01-01T10:40:00.000Z
+Provian
+```
+
+The relay accepts it for five minutes and refuses one older than the last change. The answer is `{ agent_wallet_id, halted, changed }`.
+
+### From a Web Bot Auth key to the standing feed
+
+**Not switched on yet.** The addresses and the shape are final.
+
+An agent with a provian.ai name publishes two files on its own host:
+
+| Path on `https://<name>.provian.ai` | What it is |
+|---|---|
+| `/.well-known/http-message-signatures-directory` | Its Ed25519 request keys, signed by those keys |
+| `/.well-known/provian-agent` | Provian's signed statement of which agent those keys belong to |
+
+The statement is a compact JWS (typ `provian-agent-binding+jwt`) under the Provian JWKS:
+
+```json
+{ "iss": "https://provian.ai", "host": "atlas.provian.ai", "standing_handle": "…",
+  "status": "active", "keys": ["<key thumbprint>"], "iat": 1798800000, "exp": 1798803600 }
+```
+
+For a signed request, a gate:
+
+1. verifies the signature against the directory that `Signature-Agent` names;
+2. fetches the statement from the same host and requires a Provian signature, a `host` equal to that host, an `exp` in the future and the request's `keyid` in `keys` (both are the key's RFC 7638 thumbprint);
+3. applies every feed rule to `standing_handle`, as if a presentation had carried it. `status` is `active` or `halted` as of `iat`.
+
+Keep the statement until `exp`. Fetch it again when the feed shows `key_rotated` for that handle, or when a `keyid` is not in `keys`. With no valid statement, the request is signed and the agent's Provian standing is unknown. When a presentation arrives as well, its `standing_handle` and its request key must both match the statement.
+
+Publishing a directory puts an agent's name beside its handle. Anyone can then read that agent's feed entries under its name.
+
 ## Gate outcomes
 
 A gate that admitted an action may sign an outcome record under its domain key —

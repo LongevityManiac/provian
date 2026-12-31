@@ -41,6 +41,8 @@ import {
   PRESENTATION_FLOOR_BY_TIER,
 } from '../core/commons/burn-consumption';
 import type { Firestore } from 'firebase-admin/firestore';
+import { isHalted, PRESENTER_HALTED } from '../core/agent-wallet/owner-halt';
+import { isGateAudience } from '../core/presentation/gate-audience';
 import { rateLimitIpKey } from '../rate-limit-bucket';
 
 /** Minimal rate-limiter surface (the RedisCache method the middleware uses). */
@@ -262,6 +264,21 @@ export function createPresentRouter(deps: PresentRouterDeps = {}): Router {
           verifyPE(batchId: string, peHash: string, proof: string[]): Promise<boolean>;
         } | null) ?? null,
       });
+
+      // The one thing a token cannot say about itself: its presenter's owner halted it since.
+      if (result.valid && deps.db && isGateAudience(audience, challenge)) {
+        let halted: boolean;
+        try {
+          halted = await isHalted(deps.db as Firestore, result.sub ?? presentation.payload.sub);
+        } catch {
+          res.status(503).json({ valid: false, error: 'halt_state_unavailable', retryable: true });
+          return;
+        }
+        if (halted) {
+          res.json({ valid: false, reason: PRESENTER_HALTED });
+          return;
+        }
+      }
 
       if (result.valid && result.tier === 'reputation') {
         // The verifier returns the predicate results and the standing — never the chain,

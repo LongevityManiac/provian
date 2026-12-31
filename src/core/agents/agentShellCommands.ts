@@ -15,8 +15,8 @@ export const AGENT_RECORD_LAUNCHER_CMD = `${AGENT_SCRIPT} process-lane record`;
 /** A linked agent issues a one-hour code for another agent (mirrors FLEET_CODE_COMMAND in the SDK). */
 export const AGENT_FLEET_CODE_CMD = `${AGENT_SCRIPT} fleet-code`;
 /** The npm twin of the one-line install; it asks for the connection code (never on the command line). */
-export const NPX_SDK_ONBOARD_CMD = 'npx @provian/agent-sdk@1.31.1 onboard';
-export const NPX_SDK_FLEET_CODE_CMD = 'npx @provian/agent-sdk@1.31.1 fleet-code';
+export const NPX_SDK_ONBOARD_CMD = 'npx @provian/agent-sdk@1.32.0 onboard';
+export const NPX_SDK_FLEET_CODE_CMD = 'npx @provian/agent-sdk@1.32.0 fleet-code';
 /** The CLI form; npx runs the newest published @provian/cli. To pin a version, replace @latest with a version number. */
 export const NPX_CLI_FLEET_CODE_CMD = 'npx @provian/cli@1.21.0 fleet-code';
 /** The MCP tool a linked agent calls for a fleet code. */

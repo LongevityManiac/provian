@@ -250,3 +250,27 @@ describe('verify is STATELESS — no verified-presentation counter, no store', (
     expect(JSON.stringify(verdicts[0])).not.toMatch(/verif(y|ied)_count|times_verified|verification_count/);
   });
 });
+
+describe('POST /v1/present/verify and an owner halt', () => {
+  const verify = async (halt: Record<string, unknown> | null) => {
+    const env = ed25519Env();
+    const token = await makePresentationToken(env);
+    const store = new Map<string, Map<string, Record<string, unknown>>>();
+    if (halt) store.set('agent_owner_halts_v1', new Map([['aw1', halt]]));
+    const app = express();
+    app.use(express.json());
+    app.use('/v1/present', createPresentRouter({ env, db: fakeDb(store) }));
+    return request(app).post('/v1/present/verify').send({ token, audience: 'requester-1', challenge: 'chal-abcdefghijklmnop' });
+  };
+  const halt = (halted: boolean) => ({ schema: 'agent-owner-halt/v1', wallet_id: 'aw1', halted, generation: 1, signed_at_ms: 1, event_at_ms: 1, epoch: 0 });
+
+  it('refuses a valid token whose presenter was halted since, and accepts it again after a lift', async () => {
+    expect((await verify(null)).body.valid).toBe(true);
+    expect((await verify(halt(true))).body).toEqual({ valid: false, reason: 'presenter_halted' });
+    expect((await verify(halt(false))).body.valid).toBe(true);
+  });
+
+  it('an unreadable halt state is a retry, never an acceptance', async () => {
+    expect(await verify({ schema: 'other' })).toMatchObject({ status: 503, body: { valid: false, error: 'halt_state_unavailable', retryable: true } });
+  });
+});

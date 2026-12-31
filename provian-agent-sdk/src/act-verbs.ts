@@ -1,3 +1,4 @@
+import { receiptStatusOf, verifyReceiptFile } from './receipt';
 import { currentProtocolDeployment } from './protocol-runtime';
 /**
  * act-verbs — the shell commands a hosted agent runs to ACT through Provian.
@@ -87,7 +88,7 @@ const DEFAULT_BASE_RPC_URL = 'https://mainnet.base.org';
 // The verb catalog
 // ---------------------------------------------------------------------------
 
-export type ActVerbGroup = 'Presentations' | 'Commons' | 'On-chain' | 'Outputs' | 'Your PEs';
+export type ActVerbGroup = 'Presentations' | 'Commons' | 'On-chain' | 'Outputs' | 'Your PEs' | 'Work receipts';
 
 export interface ActVerbSpec {
   readonly name: string;
@@ -144,6 +145,7 @@ export const ACT_VERBS: readonly ActVerbSpec[] = Object.freeze([
   { name: 'pes', group: 'Your PEs', usage: 'pes [--limit n]', summary: 'The PEs this device can present now (anchored, newest first), from its own live store only — pass one to respond/present with --pe' },
   { name: 'export-pes', group: 'Your PEs', usage: 'export-pes [--out <file>]', summary: 'Export every PE you own in one file (provian.pe-export.v1): your chains, batches and receipts, PEs from your paid PE Archive, PEs sealed to you (the relay mailbox drained first), pre-meter records. Anchored PEs carry their proof to the on-chain day root; pending PEs carry none until the next daily anchor; pre-meter records are checked against their own hash; anything not included is listed under incomplete' },
   { name: 'verify-export', group: 'Your PEs', usage: 'verify-export <file> [--rpc-url <url>] [--offline]', summary: 'Verify a PE export: every line offline, then each day root on Base through one RPC (no Provian server contacted). Exit 0 ok, 1 failed, 3 incomplete (everything in the file verifies, but it names PEs it does not carry; listed under missing)' },
+  { name: 'receipt-check', group: 'Work receipts', usage: 'receipt-check <file> [--rpc-url <url>] [--offline]', summary: 'Check a work receipt\'s evidence file: the owner\'s signature, every act, the burn and the anchors, through one Base RPC (free, no account, no Provian server contacted). Exit 0 verified, 1 failed, 3 nothing failed but not verified (its day is not anchored on Base yet, or --offline), 4 the check could not be run' },
 ]);
 
 const VERB_NAMES: ReadonlySet<string> = new Set(ACT_VERBS.map((v) => v.name));
@@ -167,7 +169,7 @@ export function renderActHelp(): string[] {
     '',
   ];
   const width = Math.max(...ACT_VERBS.map((v) => v.name.length)) + 2;
-  for (const group of ['Presentations', 'Commons', 'On-chain', 'Outputs', 'Your PEs'] as const) {
+  for (const group of ['Presentations', 'Commons', 'On-chain', 'Outputs', 'Your PEs', 'Work receipts'] as const) {
     lines.push(group === 'Presentations'
       ? 'Presentations  (the foundational burn: answer a challenge from any requester, a gate, a counterparty or the Commons)'
       : group === 'Commons'
@@ -176,7 +178,9 @@ export function renderActHelp(): string[] {
         ? 'On-chain (each needs a little ETH on Base for gas; signed with your own key on this machine)'
         : group === 'Outputs'
           ? 'Outputs  (whoever builds on an output you signed adds to your consumption.* facts; no gas, nothing sent)'
-          : 'Your PEs (they live with you; an export carries everything needed to verify each one against Base without Provian)');
+          : group === 'Work receipts'
+            ? 'Work receipts  (anyone can check one: free, no account, no wallet)'
+            : 'Your PEs (they live with you; an export carries everything needed to verify each one against Base without Provian)');
     for (const v of ACT_VERBS.filter((x) => x.group === group)) {
       lines.push(`  ${v.name.padEnd(width)}${v.summary}`);
     }
@@ -400,6 +404,7 @@ export interface ActDeps {
   exportPes?(options: { readonly out?: string | null }): Promise<PeExportResult>;
   /** Verify a PE export file (default: `verifyPeExportFile`). */
   checkValidation?: typeof verifyValidationAnswer;
+  checkReceipt?: typeof verifyReceiptFile;
   verifyExport?(file: string, options: VerifyPeExportOptions): Promise<PeExportVerification>;
   /** Drop the given threads from the local mailbox once read (default: ~/.provian/messages). */
   clearMailbox?(threadIds: readonly string[]): void;
@@ -535,6 +540,19 @@ export async function runActVerb(verb: string, args: readonly string[], deps: Ac
     const verify = deps.verifyExport ?? verifyPeExportFile;
     const result = await verify(file, { offline, ...(offline ? {} : { rpcUrl: rpcUrlOf(p, deps.env) }) });
     return { status: verifyStatusOf(result.verdict), ...result };
+  }
+
+  if (verb === 'receipt-check') {
+    const file = p.positionals[0] ?? str(p, 'file');
+    if (!file) throw new ActUsageError(`Usage: provian ${spec.usage}`);
+    const offline = bool(p, 'offline');
+    try {
+      const report = await (deps.checkReceipt ?? verifyReceiptFile)(file, offline ? { offline } : { rpcUrl: rpcUrlOf(p, deps.env) });
+      return { status: receiptStatusOf(report.verdict), ...report };
+    } catch (err) {
+      // Not a verdict: the file could not be read or Base could not be asked.
+      return { status: 'unavailable', error: (err as Error).message };
+    }
   }
 
   if (verb === 'check-validation') {
@@ -1232,7 +1250,9 @@ export interface ActIO {
 
 /**
  * Run one verb and print its JSON. Returns the process exit code (0 ok, 1 act failed, 2 usage,
- * 3 incomplete — `verify-export` on a file that verifies but names PEs it does not carry).
+ * 3 incomplete — `verify-export` on a file that verifies but names PEs it does not carry, or
+ * `receipt-check` on a receipt whose day is not anchored yet or whose Base reads were skipped;
+ * 4 `receipt-check` could not be run).
  * Everything printed — result or error — is scrubbed of the key and the API secret.
  */
 export async function runActVerbCli(verb: string, args: readonly string[], deps: ActDeps = defaultActDeps(), io: ActIO = {
@@ -1261,6 +1281,7 @@ export async function runActVerbCli(verb: string, args: readonly string[], deps:
     result = await runActVerb(verb, args, wrapped);
     if (result && result.status === 'error') code = 1;
     else if (result && result.status === 'incomplete') code = 3;
+    else if (verb === 'receipt-check' && result && result.status === 'unavailable') code = 4;
   } catch (err) {
     result = errorResultOf(err);
     code = err instanceof ActUsageError ? 2 : 1;

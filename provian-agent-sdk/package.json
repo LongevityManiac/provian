@@ -1,6 +1,6 @@
 {
   "name": "@provian/agent-sdk",
-  "version": "1.31.1",
+  "version": "1.32.0",
   "description": "SDK for AI agents to connect to Provian Wallet via Cloud Relay",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -55,6 +55,7 @@
     "disconnect-github": "dist/scripts/disconnect-github.js",
     "export-pes": "dist/scripts/export-pes.js",
     "verify-export": "dist/scripts/verify-export.js",
+    "receipt-check": "dist/scripts/receipt-check.js",
     "witness": "dist/scripts/witness.js",
     "prepare-break-recovery": "dist/scripts/prepare-break-recovery.js",
     "restore-agent-backup": "dist/scripts/restore-agent-backup.js",

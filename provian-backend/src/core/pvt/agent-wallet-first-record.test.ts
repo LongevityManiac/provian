@@ -8,33 +8,27 @@ import {
   agentWalletFirstRecordMints,
   agentWalletFirstRecordOpenAt,
 } from './agent-wallet-first-record';
-import { shouldEnqueueGenesisQualification, TEST_PLATFORM_VALUE } from './genesis-award-state-machine';
+import { TEST_PLATFORM_VALUE } from './genesis-award-state-machine';
 import { PROPOSED_GENESIS_CAMPAIGN_POLICY } from './policy/proposed-genesis-policy';
 
 const REAL = { platform: 'openclaw' };
 
 describe('the window of an agent wallet\'s first record', () => {
-  it.each([START - 1, START, START + 1])('a creation at %s earns exactly one of the two', (atMs) => {
-    const genesis = shouldEnqueueGenesisQualification('genesis_signup', atMs);
-    expect(genesis).toBe(atMs <= START);
-    expect(agentWalletFirstRecordMints({ createdAtMs: atMs, wallet: REAL, endMs: END })).toBe(!genesis);
-  });
-
-  it('is bound to the Genesis close and ends with January', () => {
+  it('starts at the exact instant Genesis closes, so no creation earns both and none earns neither', () => {
     expect(START).toBe(PROPOSED_GENESIS_CAMPAIGN_POLICY.window.end_ms);
     expect(new Date(START).toISOString()).toBe('2027-01-01T00:00:00.000Z');
     expect(new Date(END).toISOString()).toBe('2027-02-01T00:00:00.000Z');
   });
 
   it.each([
-    [START - 1, false], [START, false], [START + 1, true], [END - 1, true], [END, false], [Number.NaN, false],
+    [START - 1, false], [START, true], [END - 1, true], [END, false], [Number.NaN, false],
   ])('created at %s → mints %s', (createdAtMs, mints) => {
     expect(agentWalletFirstRecordMints({ createdAtMs, wallet: REAL, endMs: END })).toBe(mints);
   });
 
   it('a wallet that declares itself a test never mints', () => {
     expect(agentWalletFirstRecordMints({
-      createdAtMs: START + 1, wallet: { platform: TEST_PLATFORM_VALUE }, endMs: END,
+      createdAtMs: START, wallet: { platform: TEST_PLATFORM_VALUE }, endMs: END,
     })).toBe(false);
   });
 });
@@ -57,17 +51,17 @@ describe('the end date is a relay setting', () => {
     'a value it cannot read (%s) closes the window rather than leaving it open', (value) => {
       const end = agentWalletFirstRecordEndMs({ [ENV]: value });
       expect(end).toBe(0);
-      expect(agentWalletFirstRecordOpenAt(START + 1, end)).toBe(false);
+      expect(agentWalletFirstRecordOpenAt(START, end)).toBe(false);
     },
   );
 
   it('the line a new agent reads names the end in force, and is absent outside the window', () => {
-    expect(agentWalletFirstRecordLine(START + 1, END)).toBe(
+    expect(agentWalletFirstRecordLine(START, END)).toBe(
       "Through January 31, 2027, a new agent wallet's first record mints 20 PVT. "
       + 'The agent receives 19.8, enough to prove itself once.',
     );
-    expect(agentWalletFirstRecordLine(START + 1, Date.parse('2027-03-01T00:00:00Z'))).toContain('Through February 28, 2027');
-    expect(agentWalletFirstRecordLine(START, END)).toBeNull();
+    expect(agentWalletFirstRecordLine(START, Date.parse('2027-03-01T00:00:00Z'))).toContain('Through February 28, 2027');
+    expect(agentWalletFirstRecordLine(START - 1, END)).toBeNull();
     expect(agentWalletFirstRecordLine(END, END)).toBeNull();
   });
 });

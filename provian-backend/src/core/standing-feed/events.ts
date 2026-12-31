@@ -1,8 +1,8 @@
 /**
  * Standing-feed events — the relay side of the public standing feed.
  *
- * A key rotation, a device revocation, an adverse standing event, an adverse gate outcome or a gate's
- * withdrawal of one stages one
+ * A key rotation, a device revocation, an adverse standing event, an adverse gate outcome, a gate's
+ * withdrawal of one, or an owner's halt or lift stages one
  * event IN THE SAME TRANSACTION as the change it reports, under a deterministic id, so the change and
  * its feed event land together or not at all. Staged events carry no sequence number: the feed
  * publisher assigns sequence numbers in its own transaction, chains them, and writes the static
@@ -17,7 +17,7 @@ import { deviceRef, loadStandingHandleSecret, presenterHandle } from './handles'
 
 export const STANDING_FEED_EVENTS_COLLECTION = 'standing_feed_events_v1';
 
-export const STANDING_FEED_EVENT_KINDS = ['key_rotated', 'device_revoked', 'adverse_event', 'adverse_outcome', 'outcome_withdrawn'] as const;
+export const STANDING_FEED_EVENT_KINDS = ['key_rotated', 'device_revoked', 'adverse_event', 'adverse_outcome', 'outcome_withdrawn', 'owner_halted', 'owner_lifted'] as const;
 export type StandingFeedEventKind = (typeof STANDING_FEED_EVENT_KINDS)[number];
 
 /** A staged (not yet sequenced) event. `seq` is set by the publisher. */

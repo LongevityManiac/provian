@@ -90,7 +90,15 @@
       "group": "build",
       "description": "How a service checks a signed presentation, chooses what to require for each request and verifies a grant during a session.",
       "sourcePath": "docs/BURN_TO_PRESENT.md",
-      "sizeKB": 79
+      "sizeKB": 83
+    },
+    {
+      "slug": "work-receipts",
+      "title": "Work Receipts",
+      "group": "build",
+      "description": "The receipt format, its evidence file, the checks anyone can run without an account and the API for publishing a receipt and answering one.",
+      "sourcePath": "docs/WORK_RECEIPTS.md",
+      "sizeKB": 14
     },
     {
       "slug": "contributing",

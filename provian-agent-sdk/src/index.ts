@@ -821,6 +821,30 @@ export {
   verifyAnchorsOnChain,
 } from './pe-export-wire';
 export type { ExportHeader, ExportBodyLine, ExportOfflineReport, ExportAnchorCheck } from './pe-export-wire';
+// An owner halts their agent at every gate, or lifts the halt.
+export { haltAgent, liftAgentHalt, ownerHaltSigningText, ownerKeySigner, OwnerHaltRequestError } from './owner-halt';
+export type { OwnerHaltAction, OwnerHaltRequest, OwnerHaltResult } from './owner-halt';
+
+// Work receipts (provian.receipt.v1, docs/WORK_RECEIPTS.md): the format and a checker that needs no
+// account, no wallet and no Provian server.
+export {
+  verifyReceipt, verifyReceiptFile, receiptStatusOf, receiptChainFrom, nodeReceiptCrypto,
+  RECEIPT_PINS, RECEIPT_DEFAULT_RPC_URL,
+} from './receipt';
+export type { ReceiptCheckOptions } from './receipt';
+export {
+  verifyReceiptEvidence, receiptShapeError, receiptDigestOf, receiptSigningText, receiptLineLeafOf,
+  receiptLinesRootOf, receiptActsDigestOf, hideReceiptLines, receiptTextError, receiptRedactedDigestOf,
+  receiptEmailCommitmentOf, receiptSealedDigestOf, receiptPrivateAad, receiptAnswerAad, actPricingIsSealed, redactAct,
+  RECEIPT_SCHEMA, RECEIPT_EVIDENCE_SCHEMA, RECEIPT_SPEC_URL, RECEIPT_STATEMENT_TYP, RECEIPT_ANSWER_TYP,
+  RECEIPT_WITNESSES, RECEIPT_MEASURES, RECEIPT_MAX_LINES, RECEIPT_MAX_ACTS, RECEIPT_MAX_ACTS_PER_LINE,
+} from './receipt-wire';
+export type {
+  Receipt, ReceiptDraft, ReceiptLine, WorkLine, MeasureLine, NoteLine, ReceiptWitness, ReceiptMeasure, ReceiptMeasures,
+  ReceiptPrivate, ReceiptPrivateText, ReceiptSignature, ReceiptBurn, ReceiptBatch, ReceiptAct,
+  ReceiptEvidence, ReceiptStatement, ReceiptAnswer, ReceiptAnswerEntry, ReceiptAnswerText, ReceiptAnswerKind, RedactedAct, ReceiptCrypto, ReceiptChain,
+  ReceiptPins, ReceiptCheck, ReceiptCheckName, ReceiptVerdict, ReceiptReport,
+} from './receipt-wire';
 export {
   ARCHIVE_BYTES_PER_GB, ARCHIVE_GB_PRICE_USDC_ATOMIC, ARCHIVE_LOCAL_KEEP_DAYS, PE_ARCHIVE_PART_SCHEMA,
   archiveDayOf, archiveDayDroppable, buildArchiveEntries, sealArchivePart, parseArchivePart, openArchivePart,

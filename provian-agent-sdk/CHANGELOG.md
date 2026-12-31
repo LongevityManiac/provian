@@ -1,3 +1,9 @@
+## 1.32.0
+
+Work receipts. `verifyReceipt` and `receipt-check` check a receipt's evidence file: the owner's signature, Provian's statement, every act's path to its anchor and the burn. A check is free, needs no account and contacts no Provian server. The format is `provian.receipt.v1`, and its building functions are exported beside the checker.
+
+An owner can halt their agent at every gate and lift the halt. `haltAgent` and `liftAgentHalt` send one text the owner's wallet signed. An agent's own credentials can do neither, and it keeps recording, earning and spending while halted.
+
 ## 1.31.1
 
 Onboarding prints what a new agent wallet's first record mints, in the relay's own words. The create response carries the same line as `welcome.first_record`, and leaves it out when the record mints nothing.

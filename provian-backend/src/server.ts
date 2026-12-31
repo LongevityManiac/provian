@@ -155,6 +155,8 @@ import { createStandingRouter } from './routes/standing';
 import { createPledgesRouter } from './routes/pledges';
 import { createPEVerifyRouter } from './routes/pe-verify';
 import { createPresentRouter } from './routes/present';
+import { createAgentHaltsRouter } from './routes/agent-halts';
+import { isOpenApiPath } from './routes/middleware/open-api-cors';
 import { buildPeSchema } from './core/schema/pe-schema';
 import { createAgentContinuityRouter, createDeviceHardwareKeyRouter, createHumanContinuityRouter } from './routes/continuity';
 import { createWalletPresentationRouter } from './routes/wallet-presentation';
@@ -375,7 +377,7 @@ class CorsOriginError extends Error {
     this.name = 'CorsOriginError';
   }
 }
-app.use(cors((req, done) => done(null, {
+app.use(cors((req, done) => done(null, isOpenApiPath(req.path) ? { origin: '*' } : {
   origin: (origin, callback) => {
     // Allow requests with no origin (mobile apps, curl, server-to-server)
     if (!origin) return callback(null, true);
@@ -4083,6 +4085,8 @@ app.use('/v1/present', createPresentRouter({
   cache,
   db,
 }));
+// An owner halts their agent at every gate, or lifts the halt. The owner's signature authorizes it.
+app.use('/v1/agent-halts', createAgentHaltsRouter({ db, cache }));
 // Public gate approval receipt: answers only a caller holding the exact action hash, and signs
 // with the same presentation key, so the gate can check an approval before it runs the action.
 app.use('/v1/approvals', createApprovalReceiptRouter({ db }));

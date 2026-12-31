@@ -10,7 +10,7 @@
  * - {@link LocalDirectoryStandingFeedSink} (`STANDING_FEED_SINK_DIR`): a local directory. Every
  *   write is atomic (temporary file + rename), so a reader never sees half a file.
  *
- * Only the two file shapes the feed defines may be written (`feed/v1/head.json` and
+ * Only the file shapes the feed defines may be written (`feed/v1/head.json`, `feed/v1/halts.json` and
  * `feed/v1/segments/<first seq>.json`); any other path is refused, so a caller can never write
  * outside the feed's tree.
  */
@@ -20,10 +20,12 @@ import { amzDateOf, sha256Hex, signSigV4 } from './sigv4';
 
 export const STANDING_FEED_SINK_DIR_ENV = 'STANDING_FEED_SINK_DIR';
 export const FEED_HEAD_PATH = 'feed/v1/head.json';
+/** Every handle halted now, for a gate that starts with no history. Rewritten every run, like the head. */
+export const FEED_HALTS_PATH = 'feed/v1/halts.json';
 /** A segment's file name is its first sequence number, zero-padded to 12 digits. */
 export const feedSegmentPath = (firstSeq: number): string => `feed/v1/segments/${String(firstSeq).padStart(12, '0')}.json`;
 
-const FEED_PATH_RE = /^feed\/v1\/(?:head|segments\/[0-9]{12})\.json$/;
+const FEED_PATH_RE = /^feed\/v1\/(?:head|halts|segments\/[0-9]{12})\.json$/;
 
 /** True only for the feed's own file paths. */
 export function isStandingFeedPath(p: string): boolean {
@@ -72,7 +74,7 @@ export const FEED_CONTENT_TYPE = 'application/json';
  * events yet), so it is never kept; every later segment is written once.
  */
 export function feedCacheControl(relativePath: string): string {
-  const maxAge = relativePath === FEED_HEAD_PATH ? FEED_HEAD_MAX_AGE_SECONDS
+  const maxAge = relativePath === FEED_HEAD_PATH || relativePath === FEED_HALTS_PATH ? FEED_HEAD_MAX_AGE_SECONDS
     : relativePath === feedSegmentPath(1) ? 0 : FEED_SEGMENT_MAX_AGE_SECONDS;
   return `public, max-age=${maxAge}, no-transform`;
 }

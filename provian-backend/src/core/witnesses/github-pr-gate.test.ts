@@ -160,6 +160,12 @@ describe('repository PR presentation gate with executable negative controls', ()
     expect([...fake.store.keys()].filter((k) => k.startsWith(`${PR_GATE_SEEN_COLLECTION}/`))).toHaveLength(1);
     await expect(issuePrGateChallenge(deps, 'provian', 1)).rejects.toThrow('pr_already_cleared');
   });
+  it('RED: a presentation from a halted agent does not clear a PR', async () => {
+    const { deps, fake } = setup(); const token = await tokenFor(deps, 1);
+    fake.store.set(`agent_owner_halts_v1/${ID}`, { schema: 'agent-owner-halt/v1', wallet_id: ID, halted: true, generation: 1, signed_at_ms: NOW, event_at_ms: NOW, epoch: 0 });
+    await expect(acceptPrGatePresentation(deps, 'provian', 1, token)).rejects.toThrow('presenter_halted');
+    expect(fake.store.get(`${PR_GATES_COLLECTION}/${prGateId('provian', 1)}`)?.cleared).toBeUndefined();
+  });
   it('RED: replaying the first PR presentation against a second PR fails its challenge', async () => {
     const { deps, fake } = setup(); const token = await tokenFor(deps, 1);
     await issuePrGateChallenge(deps, 'provian', 2);

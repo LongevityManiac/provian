@@ -6,9 +6,8 @@
  * `wallet_created` record does. The signed action row prices it (200,000 bps, evidence `none`,
  * attestation-neutral). This module holds what the row cannot say: WHICH creations qualify.
  *
- * - The window opens the millisecond after Genesis admits its last act (Genesis admission includes
- *   its closing instant), so no instant pays both and none pays neither. The end is exclusive and is
- *   a relay setting (`AGENT_WALLET_FIRST_RECORD_ENDS_AT`).
+ * - The window is [start, end). The start is the Genesis close, so no instant pays both and none
+ *   pays neither. The end is a relay setting (`AGENT_WALLET_FIRST_RECORD_ENDS_AT`).
  * - Every agent with its own wallet and key qualifies, however it joined. A sub-agent of a harness
  *   has no wallet and never reaches registration. A wallet that declares itself a test never does.
  * - The agent keeps the whole contributor share: this one record is never routed through a
@@ -26,7 +25,7 @@ import { isTestPlatformWallet } from './genesis-award-state-machine';
 
 export const AGENT_WALLET_FIRST_RECORD_ACTION_TYPE = 'agent_wallet_created' as const;
 
-/** 2027-01-01T00:00:00Z, exclusive: the last instant Genesis admits (bound to it by test). */
+/** 2027-01-01T00:00:00Z: the Genesis window's end (bound to the campaign manifest by test). */
 export const AGENT_WALLET_FIRST_RECORD_START_MS = 1_798_761_600_000;
 
 /** 2027-02-01T00:00:00Z: open through January 31, 2027 unless the relay setting says otherwise. */
@@ -56,7 +55,7 @@ export function agentWalletFirstRecordOpenAt(
   atMs: number,
   endMs: number = agentWalletFirstRecordEndMs(),
 ): boolean {
-  return Number.isSafeInteger(atMs) && atMs > AGENT_WALLET_FIRST_RECORD_START_MS && atMs < endMs;
+  return Number.isSafeInteger(atMs) && atMs >= AGENT_WALLET_FIRST_RECORD_START_MS && atMs < endMs;
 }
 
 /** The registration route's one verdict: does this wallet's creation record mint? */

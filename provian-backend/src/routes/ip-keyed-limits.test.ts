@@ -10,6 +10,7 @@ import request from 'supertest';
 import type { AgentBankDeps } from '../core/agent-bank/types';
 import { mcpRateLimitBuckets } from './mcp';
 import { createPresentRouter } from './present';
+import { createAgentHaltsRouter } from './agent-halts';
 import { createEarningProposalRouter } from './earning-proposals';
 import { createWantsRouter } from './wants';
 import { createEnterpriseRouter } from './enterprise';
@@ -64,6 +65,12 @@ it('/mcp buckets two addresses of one /64 together, and a different /64 apart (n
   expect(mcpRateLimitBuckets(OTHER_64, null)[0].key).not.toBe(a);
   expect(mcpRateLimitBuckets(SAME_64[1], 'pvn_live_x')[0].key).toBe('rl:mcp-ip:2001:db8:1:2::/64');
   expect(mcpRateLimitBuckets('203.0.113.9', null)[0].key).toBe('rl:mcp:203.0.113.9'); // IPv4 unchanged
+});
+
+it('POST /agent-halts keys its per-IP limit by /64', async () => {
+  const cache = recordingCache();
+  const app = appFrom(createAgentHaltsRouter({ db: noDb, cache }));
+  expectSlash64(await keysFor(cache, () => request(app).post('/').send({})), 'rl:agent-halts:ip:');
 });
 
 it('POST /present/verify keys its per-IP limit by /64', async () => {

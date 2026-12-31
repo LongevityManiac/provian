@@ -14,7 +14,7 @@
  *     recorded — a sink failure leaves every event unsequenced for the next run;
  *  5. in one transaction, re-checks that the head has not moved and that every event is still
  *     unsequenced, marks them sequenced, and advances the head;
- *  6. rewrites `feed/v1/head.json`.
+ *  6. rewrites `feed/v1/halts.json` (every handle halted now) and then `feed/v1/head.json`.
  *
  * Every file is a compact JWS (`typ` `provian-standing-feed+jwt`) under the presentation signing key,
  * whose public half is the published JWKS.
@@ -35,12 +35,14 @@ import type { Firestore } from 'firebase-admin/firestore';
 import { canonicalJson } from '../presentation/disclosure-request';
 import { loadPresentationSigningKey, signCompactJws, type PresentationSigningKey } from '../presentation/signer';
 import { STANDING_FEED_EVENTS_COLLECTION, STANDING_FEED_EVENT_KINDS, type StandingFeedEventKind } from './events';
-import { FEED_HEAD_PATH, feedSegmentPath, type StandingFeedSink } from './sink';
+import { FEED_HALTS_PATH, FEED_HEAD_PATH, feedSegmentPath, type StandingFeedSink } from './sink';
 
 export const STANDING_FEED_STATE_COLLECTION = 'standing_feed_state_v1';
 export const STANDING_FEED_HEAD_DOC = 'head';
 export const STANDING_FEED_LEASE_DOC = 'lease';
 export const STANDING_FEED_TYP = 'provian-standing-feed+jwt';
+export const STANDING_FEED_HALTS_DOC = 'halts';
+export const STANDING_HALTS_TYP = 'provian-standing-halts+jwt';
 export const FEED_GENESIS_PREV = `sha256:${'0'.repeat(64)}`;
 /** The issuer every feed file names (gates refuse any other). */
 export const STANDING_FEED_ISSUER = 'https://provian.ai';
@@ -196,6 +198,33 @@ export function feedHeadPayload(head: FeedHeadState, nowMs: number, nextBySecond
   };
 }
 
+/**
+ * The handles halted after `entries`, in feed order. A rotated handle is retired, so it leaves the
+ * list; the rotation's own `owner_halted` entry names the new one.
+ */
+export function haltedHandlesAfter(before: readonly string[], entries: readonly Pick<FeedEntry, 'handle' | 'kind'>[]): string[] {
+  const halted = new Set(before);
+  for (const e of entries) {
+    if (e.kind === 'owner_halted') halted.add(e.handle);
+    else if (e.kind === 'owner_lifted' || e.kind === 'key_rotated') halted.delete(e.handle);
+  }
+  return [...halted].sort();
+}
+
+/** Parse the stored list. Absent is empty; malformed refuses, so a halt can never drop out silently. */
+export function parseHaltedHandles(raw: unknown): string[] {
+  if (raw === undefined || raw === null) return [];
+  const handles = (raw as { handles?: unknown }).handles;
+  if (!Array.isArray(handles) || !handles.every((h) => typeof h === 'string' && h.length > 0)) {
+    throw new StandingFeedPublishError('standing_feed_halts_state_invalid');
+  }
+  return handles as string[];
+}
+
+export function feedHaltsPayload(handles: readonly string[], head: Pick<FeedHeadState, 'latest_seq'>, nowMs: number): Record<string, unknown> {
+  return { iss: STANDING_FEED_ISSUER, as_of_seq: head.latest_seq, at: Math.floor(nowMs / 1000), handles };
+}
+
 export interface PublishStandingFeedDeps {
   readonly db: Firestore;
   readonly sink: StandingFeedSink;
@@ -267,6 +296,12 @@ export async function publishStandingFeed(deps: PublishStandingFeedDeps): Promis
     const headRef = db.collection(STANDING_FEED_STATE_COLLECTION).doc(STANDING_FEED_HEAD_DOC);
     const headSnap = await headRef.get();
     let head = parseFeedHeadState(headSnap.exists ? headSnap.data() : null);
+    const haltsRef = db.collection(STANDING_FEED_STATE_COLLECTION).doc(STANDING_FEED_HALTS_DOC);
+    // Written before the head, so a gate that reads the head finds a list at least as new.
+    const putHalts = async (handles: readonly string[], at: FeedHeadState): Promise<void> => {
+      await assertLeaseHeld(db, holder, now());
+      await sink.put(FEED_HALTS_PATH, signCompactJws(feedHaltsPayload(handles, at, now()), key.key, STANDING_HALTS_TYP));
+    };
 
     const page = await db.collection(STANDING_FEED_EVENTS_COLLECTION)
       .where('sequenced', '==', false)
@@ -292,6 +327,7 @@ export async function publishStandingFeed(deps: PublishStandingFeedDeps): Promis
         });
         head = first;
       }
+      await putHalts(parseHaltedHandles((await haltsRef.get()).data()), head);
       await assertLeaseHeld(db, holder, now());
       await sink.put(FEED_HEAD_PATH, signFeedFile(feedHeadPayload(head, now(), nextBySeconds(env)), key.key));
       return { status: 'idle', sequenced: 0, latest_seq: head.latest_seq, segment: head.latest_segment, more: false };
@@ -304,6 +340,7 @@ export async function publishStandingFeed(deps: PublishStandingFeedDeps): Promis
     await sink.put(feedSegmentPath(segment.segment), signFeedFile(segment, key.key), segment.segment > 1 ? { ifNoneMatch: '*' } : undefined);
 
     const eventsCol = db.collection(STANDING_FEED_EVENTS_COLLECTION);
+    let halted: string[] = [];
     await db.runTransaction(async (txn) => {
       await assertLeaseHeld(db, holder, now(), txn);
       const fresh = await txn.get(headRef);
@@ -311,6 +348,7 @@ export async function publishStandingFeed(deps: PublishStandingFeedDeps): Promis
       if (cur.latest_seq !== head.latest_seq || cur.latest_entry_sha256 !== head.latest_entry_sha256) {
         throw new StandingFeedPublishError('standing_feed_head_moved');
       }
+      halted = haltedHandlesAfter(parseHaltedHandles((await txn.get(haltsRef)).data()), segment.entries);
       const refs = events.map((e) => eventsCol.doc(e.id));
       const snaps = await Promise.all(refs.map((r) => txn.get(r)));
       snaps.forEach((s, i) => {
@@ -321,8 +359,10 @@ export async function publishStandingFeed(deps: PublishStandingFeedDeps): Promis
         txn.update(r, { sequenced: true, seq: segment.entries[i].seq, segment: segment.segment });
       });
       txn.set(headRef, { ...next, updated_at_ms: now() });
+      txn.set(haltsRef, { handles: halted, as_of_seq: next.latest_seq });
     });
 
+    await putHalts(halted, next);
     // Recorded, and re-verify lease before overwriting head.json so a stalled worker never clobbers a newer head.
     await assertLeaseHeld(db, holder, now());
     await sink.put(FEED_HEAD_PATH, signFeedFile(feedHeadPayload(next, now(), nextBySeconds(env)), key.key));

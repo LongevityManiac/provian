@@ -1,0 +1,211 @@
+# Work receipts
+
+A work receipt is a signed account of work that anyone can check. It covers a project, a date range or a milestone. It says who witnessed each line, and says how many lines the owner hid. Checking one is free and needs no account, no wallet and no Provian server.
+
+This page defines the receipt (`provian.receipt.v1`), its evidence file (`provian.receipt-evidence.v1`), the checks a verifier runs and the relay's API. Anyone can build on them on the same terms. Provian's own apps use what is written here and nothing else.
+
+**What is live.** The format and the verifier are published in `@provian/agent-sdk` from 1.32.0. The relay routes in [The API](#the-api) are the contract. Until they are switched on they answer 404, and this page will say when that changes.
+
+## What a receipt says
+
+A receipt has numbered lines. Each line names its witness.
+
+| Line | What it holds | Witness |
+|---|---|---|
+| `work` | One to 500 acts of one type. The evidence holds each act and its path to Base. | `device`, `hardware`, `relay` or `chain` |
+| `measure` | Figures the owner's recorder kept: active time, sessions, tokens, commits, files and lines changed, how much a person directed. | `recorder` |
+| `note` | The owner's own words. | `owner` |
+
+| Witness | Who saw it |
+|---|---|
+| `device` | The machine that recorded the act, as it happened. |
+| `hardware` | The same, with a hardware report that was checked against its maker's public root. |
+| `relay` | Provian's relay, which checked the act with someone else: a code host, a merchant, a gate. |
+| `chain` | A public blockchain. |
+| `recorder` | The owner's own machine. These figures are signed by the owner and are not anchored. |
+| `owner` | The owner. Nobody else vouches for it. |
+
+Work done before a person turned on proof can appear only as a `measure` line. Show it as recorded, never as proven.
+
+A verifier sees for itself which side recorded an act: the `device_id` of a batch the relay recorded starts with `relay:`, and a line's witness must agree. The rest of a witness is Provian's word: before it signs, the relay checks a `hardware` line's report and that a `chain` line was read from a chain.
+
+A `work` line's type, count and times are proven by its acts. Its `detail` (tools, models, figures) is what the owner's device recorded about them. The owner signs the detail; the anchor does not cover it.
+
+## The receipt
+
+```json
+{
+  "schema": "provian.receipt.v1",
+  "receipt_id": "rcp_0f3c…",
+  "issuer": { "kind": "person", "address": "0x…" },
+  "issued_at_ms": 1798848000000,
+  "scope": { "kind": "project", "project_ref": "prj_9a41…", "from_ms": 1798761600000, "to_ms": 1798847999999 },
+  "lines": [
+    { "n": 1, "kind": "work", "witness": "device", "salt": "…", "action_type": "agent_tool_orchestration",
+      "count": 62, "first_at_ms": 1798790400000, "last_at_ms": 1798805000000, "acts_digest": "…",
+      "detail": { "tools": ["claude-code"], "models": ["claude-opus-5-6"] } },
+    { "n": 3, "kind": "note", "witness": "owner", "salt": "…" }
+  ],
+  "hidden": [ { "n": 2, "leaf": "…" } ],
+  "lines_root": "…",
+  "private": { "alg": "A256GCM", "iv": "…", "ciphertext": "…" }
+}
+```
+
+- `issuer.address` is the wallet that signs the receipt and burns for it, lowercase.
+- `receipt_id`, `project_ref` and `milestone_ref` are random. They say nothing about the project.
+- Lines are numbered from 1 with none missing. A hidden line keeps its number and leaves a commitment (`leaf`). `hidden.length` is how many are hidden. Show that number.
+- `lines_root` covers every line, hidden ones included, so hiding a line never changes it. An owner can later reveal a hidden line and anyone can match it to its commitment.
+- `private` is always present. With nothing to name, it holds `{}`.
+- A receipt has 1 to 400 lines, at least one of them visible, and at most 5,000 acts. `tools` and `models` hold up to 20 labels of 80 printable ASCII characters.
+- `measures` may hold `active_ms`, `sessions`, `model_responses`, `input_tokens`, `output_tokens`, `commits`, `files_changed`, `lines_added`, `lines_removed`, `person_messages` and `directed_share_bps` (0 to 10,000). Each is a whole number.
+- A field this page does not name makes a receipt invalid, so nothing can ride along unseen.
+- A receipt holds the acts of one account, the issuer's own. An agent with its own wallet issues its own receipts.
+
+**What the hidden count does not prove.** It counts the lines the owner's recorder wrote and the owner then hid. An owner can also start a receipt with a narrower scope. The scope is printed on the receipt for that reason.
+
+### Names stay private
+
+The project's name, the client's name and the notes are in `private`, encrypted with AES-256-GCM under a random 32-byte key. The additional data is the `receipt_id`, the `iv` is 12 random bytes, and the ciphertext ends with its 16-byte tag, up to 65,536 characters. Both are base64url without padding. The relay and the chain never see the names or the key. The key travels in the link's fragment, which browsers do not send to servers:
+
+```
+https://provian.ai/receipt?id=rcp_0f3c…#k=<base64url key>
+```
+
+Anyone with the whole link can read the names. Anyone with only the id sees the lines and the proof without them.
+
+The plaintext is JSON: `{ "title"?, "project"?, "client"?, "milestone"?, "notes"?: { "<line number>": "text" } }`. Hide lines first and encrypt afterwards: a hidden note's words must not be in it, because everyone with the link can read this part.
+
+### Hashes
+
+`canonicalJson` is the PE protocol's canonical JSON: keys sorted by UTF-16 code unit, no whitespace. Hashes are SHA-256, lowercase hex. Merkle roots use the PE protocol's tree: a leaf node is `sha256(0x00 || leaf)`, a parent is `sha256(0x01 || smaller || larger)`, and a layer is filled to a power of two with `sha256("")`.
+
+| Value | How to compute it |
+|---|---|
+| A line's `leaf` | `sha256("provian.receipt.line.v1\n" + canonicalJson(line))` |
+| `lines_root` | Merkle root over every leaf in line order |
+| `acts_digest` | Merkle root over the line's `pe_hash` values, sorted |
+| Receipt digest | `sha256("provian.receipt.v1\n" + canonicalJson(receipt))` |
+| An act's leaf | `sha256("provian.meter.act.v1\n" + canonicalJson(act))` |
+| A batch's leaf | `sha256("provian.meter.batch-leaf.v1\n" + canonicalJson({ actor_id, acts_root, batch_hash, device_id, seq }))` |
+| `redacted_digest` | `sha256("provian.receipt.redacted.v1\n" + canonicalJson(redacted acts sorted by pe_hash))`, or null when there are none |
+| `sealed_digest` | `sha256(canonicalJson(sealed))` |
+| `email_commitment` | `sha256("provian.receipt.email.v1\n" + email_salt + "\n" + the address, trimmed and lowercased)` |
+
+### The owner's signature and the burn
+
+Publishing burns at least 5 PVT from the owner's own wallet, the Provenance Envelope fact fee. One burn covers the whole receipt. The owner pays the gas. After the burn is sent, the same wallet signs this text (EIP-191):
+
+```
+Provian work receipt
+Receipt: rcp_0f3c…
+Digest: sha256:…
+Burn: 0x… on Base
+```
+
+A burn publishes one receipt. It can't be used again.
+
+## The evidence file
+
+One JSON file, at most 24 MB, holds everything needed to check a receipt.
+
+| Field | What it is |
+|---|---|
+| `schema`, `spec` | `provian.receipt-evidence.v1` and the address of this page |
+| `receipt`, `digest` | The receipt and its digest |
+| `signature` | `{ scheme: "eip191_secp256k1", address, value }` |
+| `burn` | `{ chain_id: 8453, token, tx_hash, from, amount_atomic }` |
+| `batches[]` | `{ device_id, actor_id, seq, batch_hash, acts_root, anchor? }`: each batch the acts sit in, once |
+| `batches[].anchor` | `{ day, segment?, proof, merkle_root }`, present once the day is on Base |
+| `acts[]` | `{ n, batch, act_proof }` and either `act` or `redacted`: its line, the index of its batch, its path to `acts_root` and the act |
+| `statement` | Provian's signed statement |
+| `answers[]` | `{ statement, sealed }`: the client answers this file carries |
+| `keys[]` | The public keys (JWK) that signed the statement and the answers |
+
+`act` is the PE protocol's act record: `{ pe_id, pe_hash, prev_hash, timestamp, action_type, pricing }`. It appears whole only when its `pricing` holds nothing readable (`private_pricing`, and optionally `hardware_witness` and `detail_hash`). Any other act appears as `redacted`: `{ leaf, pe_hash, action_type, timestamp }`. A commit the relay witnessed is one, because its record names the repository. The leaf proves a redacted act is in its batch, and Provian's statement covers the type and time.
+
+An evidence file never holds a prompt, code, a command, a conversation, a repository name or a client's email address in the clear.
+
+### Provian's statement
+
+A compact JWS (`EdDSA`, `typ` `provian-work-receipt+jwt`). It never expires. The relay signs it after checking that the acts belong to the issuer, that each line's witness is right and that the burn was not used before.
+
+```
+{ iss: "https://provian.ai", receipt_id, digest, issuer, burn_tx, burn_token, burn_atomic,
+  published_at_ms, actor_id, redacted_digest }
+```
+
+The signing key today is `provian-commerce-2026-08a`, published at `https://api.provian.ai/v1/present/jwks`. Pin the key in your verifier. The SDK does.
+
+### From an act to Base
+
+1. The act's leaf and `act_proof` fold to the batch's `acts_root`.
+2. The batch's leaf is hashed once more, `keccak256(0x00 || leaf)`, and folds with `anchor.proof` to `anchor.merkle_root`. A parent is `keccak256(0x01 || smaller || larger)`.
+3. `getBatch(bytes32)` on Provian's anchor contract `0x889A59A847e490c5Cc91f281468AbAacc100a9fD` on Base returns that root. The id is `keccak256(0xff || "provian:daily-pe-anchor:v1:meter:<day>")`, with `:<segment>` added when the anchor has one. The [PE protocol](https://provian.ai/docs-md/pe-protocol-spec.md) covers each step in full.
+
+## Checking a receipt
+
+```bash
+npx @provian/agent-sdk@1.32.0 receipt-check receipt.json
+```
+
+or, in code, `verifyReceiptFile(path)` for a file and `verifyReceipt(evidence)` for evidence already in memory, both from `@provian/agent-sdk`. They read Base through any public RPC and contact no Provian server. Add `--offline` to skip the Base reads.
+
+A verifier runs seven checks:
+
+1. **`receipt`**: the shape, the line numbers, `lines_root` and the digest.
+2. **`owner_signature`**: the issuer's wallet signed the digest and the burn.
+3. **`provian_statement`**: the statement matches, under a Provian key the verifier already trusts. Never trust a key only because the file contains it.
+4. **`acts`**: every act is in its batch, on the right line, with the stated type, count, times and witness, in the account the statement names. Redacted acts match `redacted_digest`.
+5. **`answers`**: every client answer in the file is signed for this exact digest, appears once and matches its sealed words.
+6. **`burn_on_base`**: the transaction is a burn by the issuer of the stated amount, at least 5 PVT.
+7. **`anchors_on_base`**: every batch leads to a root stored in Provian's anchor contract on Base.
+
+| Verdict | Meaning |
+|---|---|
+| `verified` | Every check passed, the Base reads included. |
+| `confirming` | Nothing failed. At least one day of work is not anchored on Base yet. The anchor lands daily. |
+| `consistent` | Nothing failed. The Base reads were not run. |
+| `failed` | At least one check failed. Do not rely on the receipt. |
+
+A check that can't be run, because no RPC answers or the RPC is behind, gives no verdict. Try another RPC. The command exits 0 for `verified`, 1 for `failed`, 3 for `confirming` and `consistent`, and 4 when the check could not be run.
+
+A file can be older than the latest answer. To see every answer, read `GET /v1/receipts/{id}`.
+
+## A client's answer
+
+The client opens the link and approves the receipt, accepts a milestone or questions a line. They need no account and no wallet. The relay emails a code to the client and the client enters it. That code is the evidence. An app that says "the client approved" is not evidence, and the relay has no route that accepts it.
+
+The client's browser encrypts the words and the address with the link's key, so only people with the link can read them:
+
+- `sealed` is `{ alg: "A256GCM", iv, ciphertext }`, with `receipt_id + "\nanswer"` as the additional data.
+- It decrypts to `{ "email", "email_salt", "text"? }`. `email_salt` is 32 random hex characters.
+
+The relay signs a compact JWS (`typ` `provian-receipt-answer+jwt`):
+
+```
+{ iss: "https://provian.ai", answer_id, receipt_id, digest, answer, lines?, email_commitment,
+  sealed_digest, answered_at_ms }
+```
+
+`email_commitment` lets whoever holds the link confirm which address answered. Nobody else learns it, not even its domain.
+
+The first approval of a receipt mints once to whoever did the work, as `client_approval`, priced as a `human_approval` is. When the relay knows the client and the worker share an owner, the answer is recorded and mints nothing.
+
+## The API
+
+Base URL `https://api.provian.ai`. These routes accept any origin and use no cookies.
+
+| Route | Who | What it does |
+|---|---|---|
+| `POST /v1/receipts` | The issuer's signature and burn. No account. | Start publishing: `{ receipt, signature, burn_tx_hash }`. Returns `{ receipt_id, status, upload_token }`. |
+| `POST /v1/receipts/{id}/acts` | `Authorization: Bearer <upload_token>` | Send the acts in parts of at most 200 kB: `{ part, batches, acts }`, with `part` counted from 0 and each act whole. The same part again replaces it. |
+| `POST /v1/receipts/{id}/publish` | `Authorization: Bearer <upload_token>` | `{ parts }`. Checks everything, spends the burn and publishes. |
+| `GET /v1/receipts/{id}` | Anyone | `{ status, receipt, answers, evidence_url }`, where `status` is `confirming` or `confirmed` |
+| `GET /v1/receipts/{id}/evidence` | Anyone | The evidence file |
+| `POST /v1/receipts/{id}/answers` | Anyone | Start an answer: `{ email, email_salt, answer, lines?, sealed }`. The relay emails a code. Returns `answer_id`. |
+| `POST /v1/receipts/{id}/answers/{answer_id}/confirm` | The code | `{ code }`. Returns the signed answer. |
+
+The burn is spent only when `publish` succeeds. If a check fails first, correct the receipt, sign it again for the same burn and start over. Every request can be repeated safely.
+
+`answer` is `approved`, `milestone_accepted` or `questioned`. Errors are `{ "error": "<reason>" }` with a 4xx status, and `503` when a check could not be run. On a `503`, send the same request again.
