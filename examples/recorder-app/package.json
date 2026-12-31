@@ -1,0 +1,17 @@
+{
+  "name": "provian-recorder-app-example",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A small app that receives a person's work figures from the Provian recorder",
+  "type": "module",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/"
+  },
+  "engines": { "node": ">=20" },
+  "license": "MIT",
+  "dependencies": {
+    "@google-cloud/firestore": "7.11.6"
+  }
+}
