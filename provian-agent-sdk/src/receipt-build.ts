@@ -29,6 +29,8 @@ import {
   type ReceiptPrivateText, type ReceiptWitness,
 } from './receipt-wire';
 
+/** The account of a draft made before this machine's first batch was accepted. */
+export const NO_ACTOR = 'none';
 export const RECEIPT_PAGE = 'https://provian.ai/receipt';
 /** One upload to the relay is at most 200 kB, so an act that can't fit in one is left out. */
 export const RECEIPT_PART_MAX_BYTES = 195_000;
@@ -220,7 +222,7 @@ export async function receiptActorOf(stores: readonly PeStore[]): Promise<string
   return null;
 }
 
-const anchorOf = (a: Pick<MeterAnchorProofWire, 'day' | 'segment' | 'proof' | 'merkle_root'>): NonNullable<ReceiptBatch['anchor']> => ({
+export const anchorOf = (a: Pick<MeterAnchorProofWire, 'day' | 'segment' | 'proof' | 'merkle_root'>): NonNullable<ReceiptBatch['anchor']> => ({
   day: a.day, ...(a.segment !== undefined ? { segment: a.segment } : {}), proof: a.proof.map((p) => p.toLowerCase()), merkle_root: a.merkle_root.toLowerCase(),
 });
 
@@ -571,7 +573,7 @@ export async function draftReceipt(options: DraftReceiptOptions): Promise<Receip
   };
   const state = sealDraft({
     v: 1, receipt_id: `rcp_${randomBytes(16).toString('hex')}`, request: receiptRequestHash(options.issuer, options), created_at_ms: now,
-    issuer: options.issuer, actor_id: actor ?? 'none',
+    issuer: options.issuer, actor_id: actor ?? NO_ACTOR,
     scope: {
       kind: options.milestone !== undefined ? 'milestone' : project !== null ? 'project' : 'range',
       ...(project !== null ? { project_ref: project.project_ref } : {}),

@@ -849,7 +849,7 @@ export type {
   DraftReceiptOptions, ReceiptRequest, ReceiptSource, ReceiptState, ReceiptPreview, ReceiptPreviewLine, ReceiptLeftOut, ReceiptLeftOutReason,
 } from './receipt-build';
 export {
-  publishReceipt, getReceipt, downloadEvidence, parseReceiptRef, addEthSteps, ReceiptPublishError, ReceiptNeedsEth, ReceiptSignatureNeeded,
+  publishReceipt, getReceipt, downloadEvidence, parseReceiptRef, addEthSteps, findPublished, ReceiptPublishError, ReceiptBurnNeeded, ReceiptNeedsEth, ReceiptSignatureNeeded,
 } from './receipt-publish';
 export type { PublishReceiptOptions, PublishedReceipt, PublishedReceiptView, ReceiptReadOptions, ReceiptWallet } from './receipt-publish';
 export { openReceiptMachine, receiptWalletOf } from './receipt-verbs';

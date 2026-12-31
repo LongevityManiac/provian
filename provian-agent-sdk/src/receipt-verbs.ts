@@ -24,11 +24,11 @@ import { currentProtocolDeployment } from './protocol-runtime';
 import { ProvianClient } from './ProvianClient';
 import { receiptStatusOf } from './receipt';
 import {
-  draftReceipt, hideLines, listReceipts, loadReceipt, ReceiptBuildError, receiptFile, receiptLineWords, receiptPreview, receiptRequestHash,
+  draftReceipt, hideLines, listReceipts, loadReceipt, ReceiptBuildError, receiptFile, receiptLineWords, receiptLink, receiptPreview, receiptRequestHash,
   receiptsDir, saveReceipt, type ReceiptRequest, type ReceiptSource, type ReceiptState,
 } from './receipt-build';
 import {
-  downloadEvidence, getReceipt, parseReceiptRef, publishReceipt, readAnswerStatement, ReceiptNeedsEth, ReceiptPublishError, ReceiptSignatureNeeded, type ReceiptWallet,
+  downloadEvidence, findPublished, getReceipt, parseReceiptRef, publishReceipt, readAnswerStatement, ReceiptBurnNeeded, ReceiptNeedsEth, ReceiptPublishError, ReceiptSignatureNeeded, type ReceiptWallet,
 } from './receipt-publish';
 import type { Receipt } from './receipt-wire';
 import { loadCredentials } from './scripts/credentials';
@@ -100,7 +100,7 @@ export function receiptWalletOf(address: string, withKey: WithKey, institutions:
   };
 }
 
-interface Owner { readonly issuer: Receipt['issuer']; readonly wallet: ReceiptWallet; /** False when the owner has to burn and sign somewhere else. */ readonly holdsKey: boolean }
+interface Owner { readonly issuer: Receipt['issuer']; readonly wallet: ReceiptWallet }
 
 const text = (p: ParsedActArgs, key: string): string | undefined => {
   const v = p.flags[key];
@@ -128,7 +128,7 @@ function ownerOf(p: ParsedActArgs, deps: ActDeps, machine: ReceiptMachine, rpcUr
       throw new ReceiptBuildError(`this machine records for ${machine.agentWalletId}, but the wallet here is ${agent.walletId}`, 'WRONG_WALLET');
     }
     return {
-      issuer: { kind: 'agent', address: agent.address.toLowerCase() }, holdsKey: true,
+      issuer: { kind: 'agent', address: agent.address.toLowerCase() },
       wallet: receiptWalletOf(agent.address, (fn) => agent.withKey(fn), deps.makeInstitutions(agent.config), rpcUrl),
     };
   }
@@ -137,18 +137,19 @@ function ownerOf(p: ParsedActArgs, deps: ActDeps, machine: ReceiptMachine, rpcUr
     const address = deriveAddressFromPrivateKey(key);
     // Burning needs no account: these fields are required by the client and never sent.
     const institutions = deps.makeInstitutions({ relayUrl: machine.relayUrl, walletId: address, apiKey: 'none', apiSecret: 'none' });
-    return { issuer: { kind: 'person', address: address.toLowerCase() }, holdsKey: true, wallet: receiptWalletOf(address, (fn) => fn(key), institutions, rpcUrl) };
+    return { issuer: { kind: 'person', address: address.toLowerCase() }, wallet: receiptWalletOf(address, (fn) => fn(key), institutions, rpcUrl) };
   }
   const address = text(p, 'address') ?? (p.positionals[0] !== undefined ? loadReceipt(parseReceiptRef(p.positionals[0]).id, dirOf(deps))?.issuer.address : undefined);
   if (address === undefined || !/^0x[0-9a-fA-F]{40}$/.test(address)) {
     throw usageError('this is a person\'s computer and their wallet key is not kept here. Add --address 0x… (your own Provian wallet)');
   }
   const signature = text(p, 'signature');
+  // Never asked: a wallet that can't burn here is not asked what it holds or what became of a burn.
   const elsewhere = async (): Promise<never> => { throw new ReceiptBuildError('the owner has to burn from their own wallet', 'BURN_NEEDED'); };
   return {
-    issuer: { kind: 'person', address: address.toLowerCase() }, holdsKey: false,
+    issuer: { kind: 'person', address: address.toLowerCase() },
     wallet: {
-      address, burn: elsewhere, mined: elsewhere, funds: elsewhere, wasSigned: async () => false,
+      address, burn: null, mined: elsewhere, funds: elsewhere, wasSigned: async () => false,
       sign: async (message) => (signature !== undefined && /^0x[0-9a-fA-F]{130}$/.test(signature)
         && (await recoverMessageAddress({ message, signature: signature as Hex })).toLowerCase() === address.toLowerCase() ? signature : null),
     },
@@ -241,21 +242,26 @@ export async function runReceiptVerb(verb: ReceiptVerb, parsed: ParsedActArgs, d
     await machine.refresh({ wait }).catch(() => undefined);
     return draftReceipt({ ...requestOf(p), issuer: owner.issuer, source: machine.source, dir });
   };
-  const saved = (): ReceiptState => {
+  const saved = async (): Promise<ReceiptState> => {
     const { id } = parseReceiptRef(ref as string);
     const state = loadReceipt(id, dir);
     if (state === null) throw new ReceiptBuildError(`there is no draft ${id} on this machine`, 'DRAFT_NOT_FOUND');
     if (SELECTS.some((k) => p.flags[k] !== undefined)) throw usageError(`${id} is already drafted. Change only --hide, or draft a new receipt without the id`);
     const hide = text(p, 'hide');
-    if (hide === undefined || state.published_at_ms !== undefined) return state;
-    const next = hideLines(state, numbersOf(hide));
+    if (hide === undefined) return state;
+    const numbers = numbersOf(hide);
+    if (state.lines.every((l, i) => l.hidden === numbers.includes(i + 1)) && numbers.every((n) => n <= state.lines.length)) return state;
+    // Once there is a burn, Provian may have published this draft and the answer was lost.
+    const live = state.published_at_ms !== undefined ? state : state.burn !== undefined ? await findPublished(state, { relayUrl, fetchFn, dir, sleep: deps.sleep }) : null;
+    if (live !== null) throw new ReceiptPublishError(`${id} is already published, so what it hides can't change. Its link is ${receiptLink(live)}`, 'ALREADY_PUBLISHED', id, live.burn ?? null);
+    const next = hideLines(state, numbers);
     saveReceipt(next, dir);
     return next;
   };
   const toPublish = (id: string): string => `To publish it, run: ${command(`receipt-publish ${id} --yes`)}  (burns 5 PVT and costs a little ETH on Base). To hide lines first, run: ${command(`receipt-draft ${id} --hide 2,5`)}`;
 
   if (verb === 'receipt-draft') {
-    const state = ref === undefined ? await draft(false) : saved();
+    const state = ref === undefined ? await draft(false) : await saved();
     return draftJson(state, dir, toPublish(state.receipt_id));
   }
 
@@ -273,10 +279,11 @@ export async function runReceiptVerb(verb: ReceiptVerb, parsed: ParsedActArgs, d
     let state: ReceiptState;
     let repeated = false;
     if (ref !== undefined) {
-      state = saved();
+      state = await saved();
     } else {
       const request = receiptRequestHash(owner.issuer, requestOf(p));
-      const mine = listReceipts(dir).filter((s) => s.issuer.address === owner.issuer.address && s.closed === undefined);
+      const own = listReceipts(dir).filter((s) => s.issuer.address === owner.issuer.address);
+      const mine = own.filter((s) => s.closed === undefined);
       const unfinished = mine.filter((s) => s.burn !== undefined && s.published_at_ms === undefined);
       const same = unfinished.find((s) => s.request === request);
       const done = on(p, 'new') ? undefined : mine.find((s) => s.request === request && s.published_at_ms !== undefined);
@@ -284,18 +291,32 @@ export async function runReceiptVerb(verb: ReceiptVerb, parsed: ParsedActArgs, d
         const [other] = unfinished;
         throw new ReceiptPublishError(`receipt ${other.receipt_id} has its burn and is not published yet. Finish it first with: ${command(`receipt-publish ${other.receipt_id} --yes`)}  This run burned nothing`, 'UNFINISHED_RECEIPT', other.receipt_id, other.burn);
       }
+      // A burn was spent on this very request and could not publish it. Another one is the owner's decision.
+      const spent = own.find((s) => s.request === request && s.closed !== undefined && s.burn !== undefined);
+      if (same === undefined && done === undefined && spent !== undefined && burnTx === undefined && on(p, 'yes') && !on(p, 'new')) {
+        throw new ReceiptPublishError(`receipt ${spent.receipt_id} had a burn for this same request and it could not be used (${spent.closed}). To burn again for a new receipt, add --new. This run burned nothing`, 'BURN_LOST', spent.receipt_id, spent.burn);
+      }
       state = same ?? done ?? await draft(on(p, 'yes'));
       repeated = same === undefined && done !== undefined;
       // A person looks at the preview before anything is burned for them.
       if (same === undefined && done === undefined && (!on(p, 'yes') || owner.issuer.kind === 'person')) return draftJson(state, dir, toPublish(state.receipt_id));
     }
     if (!on(p, 'yes') && state.published_at_ms === undefined) return draftJson(state, dir, toPublish(state.receipt_id));
-    if (burnTx !== undefined && burnAmount !== undefined && state.burn === undefined) {
-      state = { ...state, burn: { name: null, tx_hash: burnTx, amount_atomic: burnAmount } };
+    if (burnTx !== undefined && burnAmount !== undefined && state.published_at_ms === undefined
+      && (state.burn?.tx_hash !== burnTx || state.burn.amount_atomic !== burnAmount)) {
+      if (state.burn !== undefined && state.burn.name !== null) throw new ReceiptPublishError(`${state.receipt_id} already has its own burn ${state.burn.tx_hash}. Run this again without --burn-tx`, 'HAS_A_BURN', state.receipt_id, state.burn);
+      const live = state.burn === undefined ? null : await findPublished(state, { relayUrl, fetchFn, dir, sleep: deps.sleep });
+      // A burn typed by hand can be typed wrong, so the new one takes its place and the draft is open again.
+      state = live ?? { ...state, closed: undefined, burn: { name: null, tx_hash: burnTx, amount_atomic: burnAmount } };
       saveReceipt(state, dir);
+      // The burn publishes one receipt. A draft here that held it is finished with.
+      if (live === null) {
+        for (const other of listReceipts(dir)) {
+          if (other.receipt_id !== state.receipt_id && other.burn?.tx_hash === burnTx && other.published_at_ms === undefined && other.closed === undefined) saveReceipt({ ...other, closed: `its burn went to ${state.receipt_id}` }, dir);
+        }
+      }
     }
-    if (!owner.holdsKey && state.burn === undefined) return burnNeeded(state, command);
-    const out = await publishReceipt(state.receipt_id, { wallet: owner.wallet, relayUrl, fetchFn, dir, ...(deps.sleep ? { sleep: deps.sleep } : {}) });
+    const out = await publishReceipt(state.receipt_id, { wallet: owner.wallet, batchProofs: machine.source.batchProofs, relayUrl, fetchFn, dir, ...(deps.sleep ? { sleep: deps.sleep } : {}) });
     return {
       status: 'published', receipt_id: out.receipt_id, link: out.link, confirmed: out.status === 'confirmed',
       ...(repeated ? { already_published: true, to_make_another: 'add --new' } : {}),
@@ -305,7 +326,7 @@ export async function runReceiptVerb(verb: ReceiptVerb, parsed: ParsedActArgs, d
       note: `${out.status === 'confirmed' ? 'Every day on it is anchored on Base.' : 'It shows as confirming until the daily anchor lands on Base.'} Anyone with the link reads the names, so give it only to people who may.`,
     };
   } catch (error) {
-    return failed(error, command);
+    return error instanceof ReceiptBurnNeeded ? burnNeeded(error, owner.issuer.address, command) : failed(error, command);
   } finally {
     release();
   }
@@ -313,13 +334,13 @@ export async function runReceiptVerb(verb: ReceiptVerb, parsed: ParsedActArgs, d
 
 type Command = (sub: string) => string;
 
-function burnNeeded(state: ReceiptState, command: Command): ActResult {
+function burnNeeded({ receiptId, amountAtomic }: ReceiptBurnNeeded, address: string, command: Command): ActResult {
   return {
-    status: 'burn_needed', receipt_id: state.receipt_id,
+    status: 'burn_needed', receipt_id: receiptId,
     why: 'Your wallet key is not kept on this computer, so your own wallet burns and signs. Nothing was burned.',
     steps: [
-      `Burn 5 PVT on Base from ${state.issuer.address}.`,
-      `Run: ${command(`receipt-publish ${state.receipt_id} --yes --burn-tx <hash> --burn-amount-atomic 5000000000000000000`)}  It prints a text to sign.`,
+      `Burn ${formatEther(amountAtomic)} PVT on Base from ${address}.`,
+      `Run: ${command(`receipt-publish ${receiptId} --yes --burn-tx <hash> --burn-amount-atomic ${amountAtomic}`)}  It prints a text to sign.`,
       'Sign that text with the same wallet and run the command it prints.',
     ],
     or: 'In your own script, set PROVIAN_OWNER_KEY for this one command. Never set it where an agent can read it.',
