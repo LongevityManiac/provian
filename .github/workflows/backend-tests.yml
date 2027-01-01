@@ -251,6 +251,11 @@ jobs:
         working-directory: provian-backend
         run: npm ci --no-audit --no-fund
 
+      # Some suites import the SDK's source, to check that the relay and the SDK agree. It needs its own packages.
+      - name: Install the SDK's packages
+        working-directory: provian-agent-sdk
+        run: npm ci --no-audit --no-fund
+
       # The jurisdiction suites read the real DB-IP database. It is gitignored and the image
       # build downloads it, so a checkout has none: without this step countryFromIp answers
       # null for every address and those suites fail.

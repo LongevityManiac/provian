@@ -54,6 +54,21 @@ async function sharing(app: App, name?: string) {
   await shareRecorderStatus(APP, true, name ? { name } : {}, opts(app));
 }
 
+it('an app that may see both status and actions gets both on every turn of the observer', async () => {
+  const app = fakeApp();
+  await sharing(app);
+  shareRecorderActions(APP, true, opts(app));
+  const r = recorderFor(app);
+  for (let turn = 1; turn <= 2; turn++) {
+    clock += 5 * MIN;
+    const before = app.sent.length;
+    new RecorderConnections(opts(app)).queueActions([{ at_ms: clock, type: 'command', tool: 'Bash', result: 'ok', agent: 'claude-code' }]);
+    r.start(); // one turn: the status and the report set out together
+    await vi.waitFor(() => { expect(app.sent.slice(before).map((s) => s.url.at(-1))).toEqual(expect.arrayContaining(['s', 'a'])); }, { timeout: 4_000 });
+    r.stop();
+  }
+}, 15_000);
+
 describe('who gets it', () => {
   it('nothing goes until the person turns it on, and an app that takes none never gets one', async () => {
     const app = fakeApp();

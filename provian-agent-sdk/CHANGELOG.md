@@ -1,3 +1,7 @@
+## 1.34.1
+
+The recorder sends an app its figures and actions while it also shares its status with that app. In 1.34.0 both set out at the same moment, the status went first, and the figures and actions were left for a later turn that never came. They were kept on the computer, actions for 30 days, and start going with the first turn after the update. Only an app that gets both `share-status` and figures or actions was affected.
+
 ## 1.34.0
 
 Check what a machine is. `verifyHardwareReport` checks a hardware-signed report against a nonce you chose: a TPM quote from a Google Confidential VM, an AMD SEV-SNP report signed by the processor's own key, or a Google attestation token. It needs no account and contacts no Provian server. The answer lists every check with its reason, the machine the certificate names, and what was not checked. Compare the machine with the one you expect: a nonce can be passed on to another genuine machine. `collectHardwareReport` makes the report on the machine. Both are in `@provian/agent-sdk/attest` and as the commands `attest` and `verify-attestation`. A report says what the machine is, never that the work on it was good. See `docs/ATTESTATION.md`.

@@ -12,8 +12,17 @@ import { SessionActivity } from './session-activity';
 
 export const REPORT_INTERVAL_MS = 5 * 60_000;
 const RETRY_MAX_MS = 60 * 60_000;
-/** A status message waits this long, this often, for a report that is on its way to the same app. */
+/** A status message and a report to the same app take turns. Each waits this long, this often, for the other. */
 const BUSY_WAIT_MS = 2_000, BUSY_TRIES = 30;
+
+async function inTurn<T extends { readonly status: string }>(send: () => Promise<T>): Promise<T> {
+  let r = await send();
+  for (let n = 1; r.status === 'busy' && n < BUSY_TRIES; n++) {
+    await new Promise((done) => { setTimeout(done, BUSY_WAIT_MS).unref(); });
+    r = await send();
+  }
+  return r;
+}
 
 export interface RecorderRuntime {
   readonly activity: SessionActivity;
@@ -61,7 +70,7 @@ export function createRecorder(opts: {
       for (const app of connections.apps()) {
         const w = waiting.get(app);
         if (w && now() < w.until) continue;
-        const r = await connections.send(app);
+        const r = await inTurn(() => connections.send(app));
         if (r.status === 'failed') {
           const wait = Math.min(RETRY_MAX_MS, (w?.wait ?? REPORT_INTERVAL_MS / 2) * 2);
           waiting.set(app, { until: now() + wait, wait });
@@ -77,11 +86,7 @@ export function createRecorder(opts: {
     if (telling.has(app)) return;
     telling.add(app);
     try {
-      let r = await connections.sendStatus(app, activity.recording());
-      for (let n = 1; r.status === 'busy' && n < BUSY_TRIES; n++) {
-        await new Promise((done) => { setTimeout(done, BUSY_WAIT_MS).unref(); });
-        r = await connections.sendStatus(app, activity.recording());
-      }
+      const r = await inTurn(() => connections.sendStatus(app, activity.recording()));
       if (r.status === 'failed' || r.status === 'ended') log(`[observer] recorder: status: ${r.detail ?? `${app} is no longer connected`}`);
     } catch (err) { log(`[observer] recorder: status: ${(err as Error).message}`); } finally { telling.delete(app); }
   };
