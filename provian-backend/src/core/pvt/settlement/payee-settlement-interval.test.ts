@@ -33,6 +33,10 @@ describe('standard per-payee settlement interval', () => {
     const fake = createFakeFirestore(), db = fake as unknown as Firestore;
     await fake.collection('pvt9_claim_ledger_v1').doc('standard').set({ contributor: A, lane: 'standard', settled: true, settled_at: DAY });
     await fake.collection('pvt9_claim_ledger_v1').doc('genesis').set({ contributor: A, lane: 'genesis', settled: true, settled_at: 30 * DAY });
+    // A more recent first record must neither mask the old date nor add a new one.
+    await fake.collection('pvt9_claim_ledger_v1').doc('birth').set({
+      contributor: A, lane: 'standard', settled: true, settled_at: 29 * DAY, first_record: true,
+    });
     expect(await payeeSettlementDue(db, 30, 31 * DAY)(A)).toBe(true);
     expect(await payeeSettlementDue(db, 30, 30 * DAY)(A)).toBe(false);
     expect(await payeeSettlementDue(db, 30, DAY)(B)).toBe(true);

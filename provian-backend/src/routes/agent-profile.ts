@@ -234,7 +234,7 @@ export const MAX_PE_SCAN = 1000;
 const MAX_IDENTIFIER_LENGTH = 200;
 
 const PROFILE_DISCLAIMER =
-  'Public aggregate provenance record. Use provenance.witnessed_actions for activity. Continuity records preserve the chain without earning PVT. The legacy pe_count can include historical adjustments. Legacy estimated-PVT fields are non-settled compatibility projections and do not mint. The PVT kernel is live on Base; every act of work mints once at its best-supported value through batch settlement (standard earnings on a schedule Provian sets, currently every 30 days, Genesis grants daily), and a record here is not a balance and creates no right to PVT.';
+  'Public aggregate provenance record. Use provenance.witnessed_actions for activity. Continuity records preserve the chain without earning PVT. The legacy pe_count can include historical adjustments. Legacy estimated-PVT fields are non-settled compatibility projections and do not mint. The PVT kernel is live on Base; every act of work mints once at its best-supported value through batch settlement (first records within the hour, other standard earnings on a schedule Provian sets, currently every 30 days, Genesis grants daily), and a record here is not a balance and creates no right to PVT.';
 
 // ---------------------------------------------------------------------------
 // Helpers

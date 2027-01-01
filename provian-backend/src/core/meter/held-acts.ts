@@ -1,3 +1,4 @@
+import { isFirstRecord } from './first-record-claims';
 import { meterCorroborationClaims } from './meter-corroboration';
 import { prepareLocationCopyFence } from '../jurisdiction/location-copy-erasure';
 import { planComplianceRetention, prepareComplianceRetention, retainComplianceDecision } from '../jurisdiction/location-retention';
@@ -49,7 +50,7 @@ import { buildPendingClaim, meterActClaimId, meterActClaimKey, type MeterActLeg 
 import { memoizedSettlementDb } from './meter-ingest';
 import { isGenesisRow } from './meter-seal';
 import {
-  expireAt, METER_KEY_LIFETIME_MS, METER_SETTLED_CLAIM_LIFETIME_MS,
+  expireAt, relayDeviceId, METER_KEY_LIFETIME_MS, METER_SETTLED_CLAIM_LIFETIME_MS,
   METER_ACT_KEYS_COLLECTION,
   METER_HELD_ACTS_COLLECTION,
   METER_PENDING_CLAIMS_COLLECTION,
@@ -264,6 +265,8 @@ export async function resolveHeldAct(
     const claimRefs: FirebaseFirestore.DocumentReference[] = [];
     if (compact === null && promoting && !refused && legs !== null && legs.length > 0) {
       const identity = actKeyIdentity(held.key);
+      const registration = held.key.device_id === relayDeviceId(held.key.actor_id)
+        && isFirstRecord(held.key.action_type) && legs.length === 1 && legs[0].leg === 'sole';
       for (const leg of legs) {
         if (BigInt(leg.points_atomic) <= 0n) continue;
         const ref = db.collection(METER_PENDING_CLAIMS_COLLECTION).doc(meterActClaimKey(relayPeId, leg.leg as PayoutLegRole));
@@ -282,7 +285,9 @@ export async function resolveHeldAct(
           claim_id: meterActClaimId(identity, leg.leg as PayoutLegRole),
           act_identity: identity,
           created_at_ms: options.nowMs,
-          ready_at_ms: Math.max(options.nowMs, held.key.timestamp + CROSS_WITNESS_TAKEOVER_WINDOW_MS),
+          // Relay registrations have no competing witness or takeover window.
+          ...(registration ? { first_record_waiting: true, ready_at_ms: options.nowMs }
+            : { ready_at_ms: Math.max(options.nowMs, held.key.timestamp + CROSS_WITNESS_TAKEOVER_WINDOW_MS) }),
         }));
       }
     }

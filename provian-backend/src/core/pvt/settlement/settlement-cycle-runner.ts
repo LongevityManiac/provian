@@ -67,7 +67,9 @@ import {
   type GenesisRecipient,
   type StandardClaimEntry,
 } from '../mint-claims/settlement-batch';
+import { resolveEffectiveCycleId, supersedableDayBase } from './cycle-supersede';
 import {
+  CLAIM_LEDGER_COLLECTION,
   SETTLEMENT_BATCHES_COLLECTION,
   SETTLEMENT_BATCH_SCHEMA,
   SETTLEMENT_CYCLES_COLLECTION,
@@ -295,6 +297,8 @@ export interface CycleRunnerConfig {
    * the weekly run; no one else's PVT moves. Unset: every payee (the scheduled runs).
    */
   readonly payee?: string;
+  /** Exact singleton payout identities derived from the sealed registrations. */
+  readonly firstRecordPayouts?: ReadonlyMap<string, string>;
   /**
    * Bounded retry for the pre-broadcast settle simulation. The kernel's `_verifyEligibility`
    * STATICCALL inside the simulate reads the same verifier approval the affirmation confirm
@@ -599,6 +603,37 @@ export function applyPayeeScope(payee: string | undefined, standard: LaneWork): 
   return { lane: standard.lane, items, rowsByClaimId };
 }
 
+/** A first-record sweep knows the entire set of ledger keys before selection.
+ * Point-read only those rows. Both sources feed the same audit and admission logic. */
+async function* unsettledPages(db: SettlementDb, pageSize: number, payouts?: ReadonlyMap<string, string>) {
+  if (payouts) {
+    const keys = [...payouts.keys()].map(id => claimKeyOf(id, 'sole'));
+    const ledger = db.collection(CLAIM_LEDGER_COLLECTION);
+    const limit = Math.min(100, pageSize);
+    if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('invalid_ledger_page_size');
+    for (let i = 0; i < keys.length; i += limit) {
+      const rows = await Promise.all(keys.slice(i, i + limit).map(async docId => {
+        const row = (await ledger.doc(docId).get()).data() as unknown as ClaimLedgerRow | undefined;
+        if (!row || row.settled !== false) return null;
+        if (row.claim_key !== docId || row.lane !== 'standard' || row.leg !== 'sole'
+          || claimKeyOf(row.pe_id, row.leg, row.claim_kind) !== docId
+          || payouts.get(row.pe_id) !== row.claim_id) throw new Error('first_record_ledger_mismatch');
+        return { docId, row };
+      }));
+      yield rows.filter(entry => entry !== null);
+    }
+    return;
+  }
+  const source = createLedgerPageSource(db, true);
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await readLedgerPage(db, { pageSize, startAfterDocId: cursor, unsettledOnly: true, source });
+    yield page.rows;
+    if (page.lastDocId === null || page.rows.length < pageSize) return;
+    cursor = page.lastDocId;
+  }
+}
+
 /**
  * Page the complete unsettled ledger into per-lane work, contributor-grouped
  * and admission-ordered. A contributor's admission rank is its oldest
@@ -632,6 +667,7 @@ export async function selectLaneWork(
   standardPayeeDue?: (address: string) => Promise<boolean>,
   /** A payee this names (a reason, not null) is left out of the sweep; see `CycleRunnerDeps.payeeHold`. */
   payeeHold?: (address: string) => Promise<string | null>,
+  firstRecordPayouts?: ReadonlyMap<string, string>,
 ): Promise<{
   standard: LaneWork; genesis: LaneWork; ledger: Map<string, RecordedClaim>; exhausted: boolean;
   /** Payees `payeeHold` left out of this sweep, each with its reason and how many claims waited. */
@@ -654,17 +690,8 @@ export async function selectLaneWork(
   // PE METER: a full audit once, then only the rows registered since (bounded by new work).
   await auditLedgerSinceWatermark(db, nowMs ?? Date.now(), { audited: auditedThisRun });
   const ledger = new Map<string, RecordedClaim>();
-  const source = createLedgerPageSource(db, true);
-  let cursor: string | undefined;
-  let exhausted = false;
-  for (;;) {
-    const page = await readLedgerPage(db, {
-      pageSize,
-      startAfterDocId: cursor,
-      unsettledOnly: true,
-      source,
-    });
-    for (const { row } of page.rows) {
+  for await (const rows of unsettledPages(db, pageSize, firstRecordPayouts)) {
+    for (const { row } of rows) {
       if (row.bug_demoted_at_ms != null) continue;
       // Keyed by the CLAIM, not the PE. Keying by PE let the second leg of a split act
       // overwrite the first, which made `verifyClaimIdentity` report drift on a correct
@@ -706,11 +733,6 @@ export async function selectLaneWork(
       list.push(row);
       contributors.set(groupKey, list);
     }
-    if (page.lastDocId === null || page.rows.length < pageSize) {
-      exhausted = true;
-      break;
-    }
-    cursor = page.lastDocId;
   }
 
   // Repair reservations whose batch is dead (a crash between `markBatchDead`'s sibling writes
@@ -752,7 +774,7 @@ export async function selectLaneWork(
     standard: toLaneWork('standard'),
     genesis: toLaneWork('genesis'),
     ledger,
-    exhausted,
+    exhausted: true,
     withheld,
   };
 }
@@ -2859,8 +2881,9 @@ async function readCycleOrThrow(db: SettlementDb, cycleId: string): Promise<Sett
  */
 async function runSettlementCycleAttempt(
   deps: CycleRunnerDeps,
-  config: CycleRunnerConfig,
+  requested: CycleRunnerConfig,
 ): Promise<CycleRunReport> {
+  let config = requested;
   const { db, chain, now } = deps;
   const log = deps.log ?? (() => undefined);
   const deadline = now() + config.maxRunMs;
@@ -2985,8 +3008,8 @@ async function runSettlementCycleAttempt(
     // taken after reconciliation — and re-seeded on a renew, so neither a stranded nonce nor a
     // gap left by a dead reservation survives into this cycle.
     const seed = await seedCycleNonce(deps, config);
-    const acquired = await acquireCycleLease(db, {
-      cycleId: config.cycleId,
+    const leaseCycle = (cycleId: string) => acquireCycleLease(db, {
+      cycleId,
       workerId: config.workerId,
       nowMs: now(),
       leaseTtlMs: config.leaseTtlMs,
@@ -3001,6 +3024,24 @@ async function runSettlementCycleAttempt(
       },
       cursorStart: observation.nextFinalizedCursor,
     });
+    let acquired = await leaseCycle(config.cycleId);
+    // A crashed day can still be active after a different run advanced the
+    // shared cursor. Supersede only before resumption, never mid-cycle.
+    if (acquired.kind === 'acquired' && ownActive && acquired.cycle.cycle_id === config.cycleId) {
+      const day = await supersedableDayBase(db, acquired.cycle, observation.nextFinalizedCursor,
+        async batch => (await verifyAppliedBatch(chain, batch)).kind === 'canonical');
+      if (day) {
+        const closed = await closeCycle(db, { cycleId: config.cycleId, workerId: config.workerId,
+          nowMs: now(), status: 'stopped', stopReason: 'cursor_advanced_by_other_cycles' });
+        if (!closed.closed) throw new Error('idle_cycle_close_refused');
+        await releaseCycleLease(db, { cycleId: config.cycleId, workerId: config.workerId, nowMs: now() });
+        const next = await resolveEffectiveCycleId(db, day, log);
+        if (next.kind !== 'ok') throw new Error('idle_cycle_supersede_' + next.reason);
+        log(`CYCLE SUPERSEDE: applied batches advanced ${config.cycleId} to ${observation.nextFinalizedCursor}, continuing as ${next.cycleId}`);
+        config = { ...config, cycleId: next.cycleId };
+        acquired = await leaseCycle(config.cycleId);
+      }
+    }
     if (acquired.kind !== 'acquired') {
       return report(null, {
         cycleId: config.cycleId,
@@ -3052,7 +3093,7 @@ async function runSettlementCycleAttempt(
       }
       const view = await chain.observe();
       const cycle = await readCycleOrThrow(db, config.cycleId);
-      const selection = await selectLaneWork(db, config.ledgerPageSize, config.selectionBudgetClaims, now(), auditedThisRun, deps.standardPayeeDue, payeeHold);
+      const selection = await selectLaneWork(db, config.ledgerPageSize, config.selectionBudgetClaims, now(), auditedThisRun, deps.standardPayeeDue, payeeHold, config.firstRecordPayouts);
       const isolated = await isolateRefusedBatch(
         {
           deps, config: runConfig, view, cursor: BigInt(cycle.cursor_next), probeCounter, systemProven: confirmedThisRun > 0,
@@ -3265,7 +3306,7 @@ async function runSettlementCycleAttempt(
 
       // ── Select work (bounded sweep). Held and reserved claims are left out.
       const { standard: selectedStandardRaw, genesis: genesisRaw, ledger, withheld } = await selectLaneWork(
-        db, config.ledgerPageSize, config.selectionBudgetClaims, now(), auditedThisRun, deps.standardPayeeDue, payeeHold,
+        db, config.ledgerPageSize, config.selectionBudgetClaims, now(), auditedThisRun, deps.standardPayeeDue, payeeHold, config.firstRecordPayouts,
       );
       if (withheld.size > 0 && withheld.size !== withheldLogged) {
         withheldLogged = withheld.size;
@@ -3427,6 +3468,7 @@ async function runSettlementCycleAttempt(
         totalMintedAtomic: plan.totalMintedAtomic,
         calldata,
         members: plan.members,
+        ...(config.firstRecordPayouts ? { firstRecordPayouts: config.firstRecordPayouts } : {}),
       });
       let reserved = await reserveBatch(db, reserveParams(batchId, encoded.data));
       if (reserved.kind === 'refused' && reserved.reason === 'batch_exists') {

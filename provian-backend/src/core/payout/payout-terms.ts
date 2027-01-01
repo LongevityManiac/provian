@@ -1,7 +1,7 @@
 /**
  * — the on-demand payout's terms.
  *
- * Standard earnings settle on a schedule Provian sets, currently every 30 days, free. Any payee can have its earnings settled NOW for a flat
+ * A new wallet’s first record pays within the hour. Other standard earnings settle on a schedule Provian sets, currently every 30 days, free. Any payee can have its earnings settled NOW for a flat
  * $1 USDC. The fee is a SERVICE FEE for running one settlement transaction for one payee — it
  * is never a price for PVT, it is the same $1 whatever the payee is owed, and it goes straight
  * to Provian's revenue wallet on Base. No request limit; a payout mints only that payee's own
@@ -51,7 +51,7 @@ export const PAYOUT_SERVICE_TERMS: UsdcServiceTerms = {
   amountAtomic: PAYOUT_FEE_USDC_ATOMIC,
   service: 'provian_on_demand_payout',
   note: 'A flat service fee for settling this payee now. It is not a price for PVT.',
-  description: 'Settle this payee\'s PVT earnings now (a flat $1 USDC service fee; standard earnings otherwise settle on a schedule Provian sets, currently every 30 days and free).',
+  description: 'Settle this payee\'s PVT earnings now (a flat $1 USDC service fee; first records pay within the hour and other standard earnings otherwise settle on a schedule Provian sets, currently every 30 days and free).',
 };
 
 export type PayoutPaymentRequirement = UsdcPaymentRequirement;

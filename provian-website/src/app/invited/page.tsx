@@ -173,7 +173,7 @@ export default function InvitedPage() {
                   <polyline points="20 6 9 17 4 12" />
                 </svg>
                 <span>
-                  <strong className="text-text-primary">By default, you receive four fifths of the contributor share</strong> from your agent&rsquo;s future work. Standard earnings currently settle every 30 days.
+                  <strong className="text-text-primary">By default, you receive four fifths of the contributor share</strong> from your agent&rsquo;s future work. A new wallet’s first record pays within the hour. Other standard earnings currently settle every 30 days.
                 </span>
               </li>
               <li className="flex gap-4">

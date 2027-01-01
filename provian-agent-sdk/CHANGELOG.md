@@ -1,3 +1,7 @@
+## 1.34.3
+
+A new agent wallet's first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. It pays within the hour. Using it takes a little ETH on Base for gas.
+
 ## 1.34.2
 
 The observer now recognizes a command when the recorded launcher starts a setup shell that becomes the recorded command wrapper in the same process. The wrapper must still match exactly. The setup shell and its command count once.

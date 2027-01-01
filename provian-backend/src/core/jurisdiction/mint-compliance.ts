@@ -10,6 +10,8 @@ import { canonicalCurrencyAddress, screenAddresses } from './sdn';
 export const SESSION_COLLECTION = 'wallet_jurisdiction_sessions_v1';
 export interface WalletLocation extends CountryObservation { readonly address: string; readonly observed_at_ms: number; readonly retention_until_ms?: number }
 export interface MintCompliance {
+  /** Retry timing only. Missing evidence and a failed read are both blocking. */
+  readonly read_failed?: true;
   readonly policy: JurisdictionMintPolicy;
   readonly reason: 'clear' | 'jurisdiction_blocked' | 'jurisdiction_deferred' | 'jurisdiction_unknown' | 'sdn_hit' | 'sdn_unavailable';
   readonly actor_country: string | null;
@@ -107,11 +109,13 @@ export async function observeActorSession(db: Firestore, req: Pick<Request, 'ip'
 }
 export async function evaluateMintCompliance(actorId: string, beneficiaryAddress?: string | null,
   db: Firestore = relayDb(), nowMs = Date.now()): Promise<MintCompliance> {
+  let readFailed = false;
   let actor_country: string | null = null;
   let actor_region: string | null = null;
   const result = (policy: JurisdictionMintPolicy, reason: MintCompliance['reason'], deferred_context: string | null = null): MintCompliance =>
     {
-      const evidence = Object.freeze({ policy, reason, actor_country, actor_region, deferred_context });
+      const evidence = Object.freeze({ policy, reason, actor_country, actor_region, deferred_context,
+        ...(readFailed ? { read_failed: true as const } : {}) });
       complianceEvidence.set(evidence, { actor: actorId, recipient: beneficiaryAddress?.toLowerCase() ?? null });
       return evidence;
     };
@@ -130,14 +134,14 @@ export async function evaluateMintCompliance(actorId: string, beneficiaryAddress
       if (index === 0) { actor_country = location?.country ?? null; actor_region = location?.region ?? null; }
       if (!location || location.address !== address || !location.country || !Number.isFinite(location.observed_at_ms)
         || location.observed_at_ms > nowMs || typeof location.retention_until_ms === 'number' && location.retention_until_ms <= nowMs) return result('blocked', 'jurisdiction_unknown');
-      const policy = await resolveJurisdictionPolicy(location.country, location.region, db);
+      const policy = await resolveJurisdictionPolicy(location.country, location.region, db, () => { readFailed = true; });
       if (policy === 'unknown') return result('blocked', 'jurisdiction_unknown');
       if (policy === 'blocked') return result('blocked', 'jurisdiction_blocked',
         location.region?.startsWith('UA-') ? location.region : location.country);
       if (policy === 'deferred') deferred = location.region?.startsWith('UA-') ? location.region : location.country;
     }
     return deferred ? result('deferred', 'jurisdiction_deferred', deferred) : result('immediate', 'clear');
-  } catch { return result('blocked', 'jurisdiction_unknown'); }
+  } catch { readFailed = true; return result('blocked', 'jurisdiction_unknown'); }
 }
 export async function complianceForRow(row: Readonly<Record<string, unknown>>, db: Firestore = relayDb()): Promise<MintCompliance> {
   const route = row.beneficiary_routing_snapshot as { human_address?: string } | undefined;

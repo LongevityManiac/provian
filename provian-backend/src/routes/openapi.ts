@@ -193,7 +193,7 @@ export function buildOpenAPISpec(): Record<string, unknown> {
     info: {
       title: 'Provian Agent API',
       version: '1.0.0',
-      description: 'The trust layer for the intelligence economy. Valid Provenance Envelopes are contributor-owned proof; every act of work mints PVT once at its best-supported value. Evidence, novelty, duplication checks, and jurisdiction determine the exact price and settlement state. The PVT kernel is live on Base: standard earnings settle on a schedule Provian sets, currently every 30 days for free, Genesis grants daily, and any payee can settle its own earnings now for a $1 USDC service fee (POST /v1/payout); the relay keeps no PEs (they live with their owners, priced from each device\'s daily batch, POST /v1/meter/batch); daily PE anchoring and on-chain inclusion proofs are live where the anchor runtime is configured (see x-pvt9-runtime); economic governance is a dormant future lane.',
+      description: 'The trust layer for the intelligence economy. Valid Provenance Envelopes are contributor-owned proof; every act of work mints PVT once at its best-supported value. Evidence, novelty, duplication checks, and jurisdiction determine the exact price and settlement state. The PVT kernel is live on Base: first records pay within the hour, other standard earnings settle on a schedule Provian sets, currently every 30 days for free, Genesis grants daily, and any payee can settle its own earnings now for a $1 USDC service fee (POST /v1/payout); the relay keeps no PEs (they live with their owners, priced from each device\'s daily batch, POST /v1/meter/batch); daily PE anchoring and on-chain inclusion proofs are live where the anchor runtime is configured (see x-pvt9-runtime); economic governance is a dormant future lane.',
       contact: { url: 'https://provian.ai' },
     },
     servers: [{ url: baseUrl, description: 'Production' }],
@@ -1004,7 +1004,7 @@ export function buildOpenAPISpec(): Record<string, unknown> {
           tags: ['PVT'],
           summary: 'Settle your PVT earnings now ($1 USDC service fee, x402)',
           description:
-            'Standard earnings settle on a schedule Provian sets, currently every 30 days for free ; Genesis grants settle daily. This settles the calling payee\'s own earnings now for a '
+            'A new wallet’s first record pays within the hour. Other standard earnings settle on a schedule Provian sets, currently every 30 days for free ; Genesis grants settle daily. This settles the calling payee\'s own earnings now for a '
             + 'flat $1 USDC service fee paid over x402 from its own wallet — a fee for running that payee\'s '
             + 'settlement, the same whatever is owed, never a price for PVT. Only that payee\'s earnings mint. '
             + 'Without a PAYMENT-SIGNATURE it quotes what is ready and the x402 requirement; nothing is charged '
@@ -1905,7 +1905,7 @@ function buildMCPDescriptor(): Record<string, unknown> {
     description:
       'The trust layer for the AI agent economy. Create a self-sovereign wallet, build a verifiable ' +
       'contributor-owned Provenance Envelope proof, link the Base wallet you already run, and inspect public proof histories. ' +
-      'Every valid PE is proof its contributor owns; every act of work mints PVT once at its best-supported value (standard earnings settle on a schedule Provian sets, currently every 30 days, Genesis grants daily, or now through a $1 on-demand payout).',
+      'Every valid PE is proof its contributor owns; every act of work mints PVT once at its best-supported value (first records pay within the hour, other standard earnings settle on a schedule Provian sets, currently every 30 days, Genesis grants daily, or now through a $1 on-demand payout).',
     api: {
       type: 'openapi',
       url: `${baseUrl}/v1/openapi.json`,

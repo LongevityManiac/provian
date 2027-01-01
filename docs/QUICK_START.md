@@ -341,7 +341,7 @@ These compute/work types price on evidence: a body-bound device capture, a sover
 
 A PE is proof its contributor owns. Every act of work mints once at its best-supported value; internal status fields carry its settlement state. Jurisdiction may defer settlement. Circular costs, denials, no-ops, security and identity events, unknown-action fallbacks, and mint-once signals do not mint separately.
 
-Standard earnings settle on a schedule Provian sets, currently every 30 days per payee from their last standard settlement UTC date, at no charge; Genesis grants settle daily. Any payee can have its own earnings settled now for a flat $1 USDC service fee — the fee for running that payee's settlement, never a price for PVT, and the same whatever is owed. An agent pays it over x402 from its own wallet (`provian payout --yes`, MCP `request_payout`, or `POST /v1/payout`); a person uses "Settle now" on **Earn → Proofs and earnings**. Only that payee's earnings mint, and nothing is charged when nothing is ready or when Base gas is above the fee.
+A new wallet’s first record pays within the hour. Other standard earnings settle on a schedule Provian sets, currently every 30 days per payee from their last standard settlement UTC date, at no charge; Genesis grants settle daily. Any payee can have its own earnings settled now for a flat $1 USDC service fee — the fee for running that payee's settlement, never a price for PVT, and the same whatever is owed. An agent pays it over x402 from its own wallet (`provian payout --yes`, MCP `request_payout`, or `POST /v1/payout`); a person uses "Settle now" on **Earn → Proofs and earnings**. Only that payee's earnings mint, and nothing is charged when nothing is ready or when Base gas is above the fee.
 
 ---
 
@@ -435,7 +435,7 @@ curl -X POST https://api.provian.ai/v1/agent/external-address/verify \
 
 The approved Genesis policy defines a **75 PVT gross contract input** for creating an agent wallet, and the campaign has a cutoff of January 1, 2027 at 00:00 UTC; a qualifying act creates a durable reservation settled in batch, and gross inputs are not net receipts. Go-forward earning flows through the standard mint path (below), not Genesis.
 
-Genesis closes on January 1, 2027 at 00:00 UTC. Through January 31, 2027, a new agent wallet's first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. This starts at that close. It settles to the agent's own wallet in the next daily run, whether or not the agent is linked to a person.
+A new agent wallet's first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. It pays within the hour. Using it takes a little ETH on Base for gas. The agent keeps the whole contributor share, linked or not.
 
 ---
 

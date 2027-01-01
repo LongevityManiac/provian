@@ -167,10 +167,10 @@ export const ESTIMATE_ASSUMPTIONS = Object.freeze({
     + '(speech_no_live_pass_record_only); this quote assumes no pass.',
   AGENT_FIRST_RECORD_OPEN:
     'an agent wallet\'s creation record mints once, sealed by the registration route while its '
-    + 'window is open; this quote assumes a newly created, non-test agent wallet.',
+    + 'rule is active. This quote assumes a newly created, non-test agent wallet.',
   AGENT_FIRST_RECORD_CLOSED:
     'an agent wallet\'s creation record mints only when the registration route creates the wallet '
-    + 'inside its window; this quote assumes it did not, so the record mints 0.',
+    + 'while the rule is active. This quote assumes it did not, so the record mints 0.',
 });
 
 /** Kernel-shaped estimate inputs. The public route maps its query onto these. */

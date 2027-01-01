@@ -54,7 +54,6 @@ import {
   GENESIS_WALLET_LEDGER_COLLECTION,
 } from '../core/pvt/genesis-award-state-machine';
 import {
-  AGENT_WALLET_FIRST_RECORD_DEFAULT_END_MS as FIRST_RECORD_END_MS,
   AGENT_WALLET_FIRST_RECORD_START_MS as FIRST_RECORD_START_MS,
 } from '../core/pvt/agent-wallet-first-record';
 import { ORDINARY_ACCRUAL_REPLAY_SOURCE } from '../core/pvt/cutover/ordinary-accrual-intake';
@@ -708,7 +707,7 @@ describe('canonical native agent registration route', () => {
   test.each([
     ['inside the window', FIRST_RECORD_START_MS + 1, 'sdk', true, true],
     ['at the last instant Genesis admits', FIRST_RECORD_START_MS, 'sdk', false, false],
-    ['at the end of the window', FIRST_RECORD_END_MS, 'sdk', false, false],
+    ['years after the start', Date.UTC(2030, 0, 1), 'sdk', true, true],
     ['by a test wallet inside the window', FIRST_RECORD_START_MS + 1, 'test', false, false],
   ] as Array<[string, number, string, boolean, boolean]>)(
     'commits the first record\'s pricing input when created %s',
@@ -741,8 +740,7 @@ describe('canonical native agent registration route', () => {
           .toBeLessThan(recordPEAccrual.mock.invocationCallOrder[0]);
         if (told) {
           expect(response.body.welcome.first_record).toBe(
-            "Through January 31, 2027, a new agent wallet's first record mints 20 PVT. "
-            + 'The agent receives 19.8, enough to prove itself once.',
+            "A new agent wallet's first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. It pays within the hour. Using it takes a little ETH on Base for gas.",
           );
         } else {
           expect(response.body.welcome).not.toHaveProperty('first_record');
@@ -752,6 +750,24 @@ describe('canonical native agent registration route', () => {
       }
     },
   );
+
+  test.each(['2027-03-02T14:15:16Z', 'invalid'])('an explicit end (%s) governs the verdict and welcome together', async end => {
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-03-02T14:15:16Z'));
+    const previous = process.env.AGENT_WALLET_FIRST_RECORD_ENDS_AT;
+    process.env.AGENT_WALLET_FIRST_RECORD_ENDS_AT = end;
+    try {
+      const { app, fake } = buildRoute();
+      const response = await request(app).post('/v1/agent/wallet/create').send(registrationBody());
+      expect(response.status).toBe(201);
+      expect(response.body.welcome).not.toHaveProperty('first_record');
+      const intake = fake.store.get(`${METER_RELAY_ACTS_COLLECTION}/${response.body.pe_chain_root}`)!;
+      expect(intake.accrual).not.toHaveProperty('agentWalletFirstRecord');
+    } finally {
+      if (previous === undefined) delete process.env.AGENT_WALLET_FIRST_RECORD_ENDS_AT;
+      else process.env.AGENT_WALLET_FIRST_RECORD_ENDS_AT = previous;
+      clock.mockRestore();
+    }
+  });
 
   test('binds optional Constitution acceptance exactly across create and recovery', async () => {
     for (const accepted of [false, true]) {

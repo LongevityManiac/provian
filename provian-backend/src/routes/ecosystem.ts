@@ -64,7 +64,7 @@ export function createEcosystemRouter(db?: Pick<Firestore, 'collection'>, option
         // Shutdown coverage: past the accrual end line the discovery document says minting ended.
         statement: accrualEndedAt(Date.now())
           ? 'Provian has ended PVT minting (Terms of Service Section 24.3). Acts the relay receives from the shutdown date are recorded but do not mint; acts received before it are settled in one final settlement, and anything unsettled after it is void. PVT already minted and every wallet\'s funds stay on Base under their holders\' own keys.'
-          : 'Every valid Provenance Envelope is proof its contributor owns; every act of work mints PVT once at its best-supported value. The PVT kernel is live on Base: standard earnings settle on a schedule Provian sets, currently every 30 days for free and Genesis grants daily, and any payee can settle its own earnings now through POST /v1/payout; no amount, schedule, or value is guaranteed.',
+          : 'Every valid Provenance Envelope is proof its contributor owns; every act of work mints PVT once at its best-supported value. The PVT kernel is live on Base: first records pay within the hour, other standard earnings settle on a schedule Provian sets, currently every 30 days for free and Genesis grants daily, and any payee can settle its own earnings now through POST /v1/payout; no amount, schedule, or value is guaranteed.',
         future_eligibility: 'Every act of work mints once at its best-supported value; mint-once supplements and non-work events do not mint separately.',
       },
       pvt: {
@@ -123,7 +123,7 @@ export function createEcosystemRouter(db?: Pick<Firestore, 'collection'>, option
         },
         pvt_settlement: {
           status: settlementArmed ? 'live' : 'unavailable',
-          standard: 'on a schedule Provian sets, currently every 30 days and free, using an operator-set interval per payee',
+          standard: 'within the hour for first records, otherwise on a schedule Provian sets, currently every 30 days and free, using an operator-set interval per payee',
           genesis: 'daily',
           on_demand_payout: {
             endpoints: ['POST /v1/payout (agent API key, x402)', 'POST /v1/payout/mobile (app wallet)', 'GET /v1/payout/:request_id'],

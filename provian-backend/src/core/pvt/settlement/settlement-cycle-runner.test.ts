@@ -1,3 +1,9 @@
+import { waitingFirstRecords } from '../../meter/first-record-claims';
+import { seedFirstRecord } from '../__test-helpers__/first-record';
+import { lastStandardSettlement } from '../../meter/wallet-progress';
+import { evaluateMintCompliance } from '../../jurisdiction/mint-compliance';
+import { contributorShareBps, receivedAtomic } from '../policy/received-share';
+import { payeeSettlementDue, PAYEE_SETTLEMENT_CLOCK_COLLECTION } from './payee-settlement-interval';
 import { IssuanceRecipientWithheld, ADDRESS_BINDING_PENDING } from '../../recourse/issuance-recipient';
 import { MEMBER_SETTLEMENT_ABI } from '../../recourse/issuance-ticket';
 import { PRIVATE_ISSUANCE_BATCHES } from '../../recourse/issuance-lock';
@@ -57,7 +63,7 @@ import {
   type SignableTransaction,
 } from './settlement-cycle-runner';
 import { testOnlyAdmittedStandardLaneVerdict } from './standard-lane-recon-gate';
-import { cycleConfig, newSettlementWorkerId } from './operator-runtime';
+import { cycleConfig, newSettlementWorkerId, settlementBaseCycleId } from './operator-runtime';
 import { deriveClaimId, deriveTopupClaimId, deriveLegClaimId, type SealedEnvelopeIdentity } from '../mint-claims/claim-id';
 import { evaluateEligibility, type EligibilityCandidate } from '../mint-claims/eligibility';
 import {
@@ -3232,6 +3238,250 @@ describe('PE meter claims through the settlement cycle', () => {
     expect(typeof payoutKey).toBe('string');
     return payoutKey as string;
   }
+
+  describe('wallet first records', () => {
+    const firestore = (h: Harness) => h.db as unknown as Firestore;
+    async function prepare(h: Harness, cycle: string) {
+      withMeterVerifier(h);
+      const db = firestore(h);
+      const firstRecords = await waitingFirstRecords(db, h.deps.now());
+      const inlet = await runMeterClaimInlet(db, { nowMs: h.deps.now(), firstRecords });
+      return { firstRecords, inlet, config: nextRun(h, cycle, { laneScope: 'standard', firstRecordPayouts: firstRecords.payouts }) };
+    }
+
+    it.each(['wallet_created', 'agent_wallet_created'])('settles only %s at 20 gross, then the daily run pays the rest', async type => {
+      const h = makeHarness(), db = firestore(h);
+      const { claim, payee } = await seedFirstRecord(db, 101, type, { marked: false });
+      const other = await seedMeterBatch(h, payee);
+      const ordinary = standardClaim(7, payee);
+      await registerClaimsBulk(h.db, [ordinary], 50_000);
+      h.store.set('pe_history/' + ordinary.pe_id, { mint_status: 'eligible', record_points_atomic: ordinary.record_points_atomic });
+      const before = { ...ledgerRow(h.store, ordinary.pe_id) };
+      const { config, inlet, firstRecords } = await prepare(h, 'first');
+      expect(inlet).toMatchObject({ scanned: 1, registered: 1, aggregated: 1 });
+      expect(firstRecords.payouts.size).toBe(1);
+      const paid = await runSettlementCycle(h.deps, config);
+      expect(paid.claimsSettled).toBe(1);
+      const [batch] = batchDocs(h.store);
+      expect(batch.total_minted_atomic).toBe('20000000000000000000');
+      const args = kernelInterface.decodeFunctionData('settleStandardPEBatch', batch.calldata);
+      expect(args[5][0].contributor.toLowerCase()).toBe(payee);
+      expect(args[5][0].beneficiaryClass).toBe(type === 'wallet_created' ? 1n : 2n);
+      const share = contributorShareBps(args[5][0].beneficiaryClass === 1n ? 'human_resolving' : 'autonomous_agent', h.chain.agentFoundationBps);
+      expect(receivedAtomic(batch.total_minted_atomic, share)).toBe('19800000000000000000');
+      expect(ledgerRow(h.store, payoutOf(h, claim.claim_key))).toMatchObject({ settled: true, first_record: true });
+      // RED: ordinary pending and registered work for the exact same address.
+      expect(h.store.get('meter_pending_claims_v1/' + other.claimKey)?.state).toBe('pending');
+      expect(ledgerRow(h.store, ordinary.pe_id)).toEqual(before);
+      expect(h.store.has(PAYEE_SETTLEMENT_CLOCK_COLLECTION + '/' + payee)).toBe(false);
+      expect((await waitingFirstRecords(db, 110_000)).payouts.size).toBe(0);
+      const due = payeeSettlementDue(db, 30, 110_000);
+      expect(await due(payee)).toBe(true);
+      expect((await runMeterClaimInlet(db, { nowMs: 110_000, payeeDue: due })).registered).toBe(1);
+      const daily = await runSettlementCycle({ ...h.deps, standardPayeeDue: due }, nextRun(h, 'daily'));
+      expect(daily.claimsSettled).toBe(2);
+      expect(ledgerRow(h.store, ordinary.pe_id).settled).toBe(true);
+      expect(await payeeSettlementDue(db, 30, 120_000)(payee)).toBe(false);
+    });
+
+    it.each(['daily', 'paid'])('a %s inlet winning the race keeps the two payouts distinct', async rival => {
+      const h = makeHarness(), db = firestore(h);
+      withMeterVerifier(h);
+      const { claim, payee } = await seedFirstRecord(db, 109);
+      const ordinary = await seedMeterBatch(h, payee);
+      const first = await waitingFirstRecords(db, h.deps.now());
+      const inlet = await runMeterClaimInlet(db, { nowMs: h.deps.now(),
+        ...(rival === 'paid' ? { contributor: payee } : { payeeDue: payeeSettlementDue(db, 30, h.deps.now()) }) });
+      expect(inlet.registered).toBe(2);
+      const payout = payoutOf(h, claim.claim_key), other = payoutOf(h, ordinary.claimKey);
+      expect(first.payouts.has(payout)).toBe(true);
+      expect(first.payouts.has(other)).toBe(false);
+      expect(ledgerRow(h.store, other).first_record).toBeUndefined();
+      const cycle = nextRun(h, rival, rival === 'paid' ? { payee } : {});
+      expect((await runSettlementCycle(h.deps, cycle)).claimsSettled).toBe(2);
+      expect(await payeeSettlementDue(db, 30, 120_000)(payee)).toBe(false);
+      expect((await waitingFirstRecords(db, 120_000)).payouts.size).toBe(0);
+      const stale = nextRun(h, 'stale', { laneScope: 'standard', firstRecordPayouts: first.payouts });
+      expect((await runSettlementCycle(h.deps, stale)).claimsSettled).toBe(0);
+      expect(h.chain.broadcasts).toBe(1);
+    });
+
+    it.each([true, false])('keeps the clock through confirmation, reorg and repayment (existing %s)', async existing => {
+      const h = makeHarness(), db = firestore(h);
+      const { payee } = await seedFirstRecord(db, 102);
+      const path = PAYEE_SETTLEMENT_CLOCK_COLLECTION + '/' + payee;
+      const before = existing ? { payee, batch_id: 'previous', last_settled_at_ms: 8000 } : undefined;
+      if (before) h.store.set(path, before);
+      h.store.set('users/person', { wallet_address: payee });
+      const { config } = await prepare(h, 'first');
+      expect((await runSettlementCycle(h.deps, config)).claimsSettled).toBe(1);
+      const [batch] = batchDocs(h.store);
+      expect(batch.payee_clocks_before).toEqual({});
+      expect(h.store.get(path)).toEqual(before);
+      h.chain.reorgOut(batch.confirmed_tx_hash!, false);
+      const retry = await runSettlementCycle(h.deps, nextRun(h, 'recover', { firstRecordPayouts: new Map() }));
+      expect(retry.reconciliation?.appliedReorged).toBe(1);
+      expect(h.chain.claimSettled.size).toBe(1);
+      expect(h.store.get(path)).toEqual(before);
+      expect(await lastStandardSettlement(db, 'person')).toBe(existing ? 8000 : null);
+      expect(await payeeSettlementDue(db, 30, 120_000)(payee)).toBe(!existing);
+    });
+
+    it.each(['daily', 'first', 'paid'])('overlap with %s pays once, even after a crash after registration', async rival => {
+      const h = makeHarness(), db = firestore(h);
+      const { payee } = await seedFirstRecord(db, 103);
+      const initial = await prepare(h, 'interrupted');
+      expect(initial.inlet.registered).toBe(1);
+      expect(h.chain.broadcasts).toBe(0);
+      const a = await prepare(h, 'retry');
+      expect(a.inlet.registered).toBe(0);
+      expect(a.firstRecords.payouts.size).toBe(1);
+      const b = rival === 'first' ? (await prepare(h, 'again')).config
+        : nextRun(h, rival, rival === 'paid' ? { payee } : {});
+      const results = await Promise.all([runSettlementCycle(h.deps, b), runSettlementCycle(h.deps, a.config)]);
+      expect(results.map(r => r.stopReason).sort()).toEqual(['backlog_exhausted', 'lease_refused']);
+      expect(h.chain.claimSettled.size).toBe(1);
+      expect(h.chain.broadcasts).toBe(1);
+      expect((await waitingFirstRecords(db, 120_000)).payouts.size).toBe(0);
+    });
+
+    it('RED: blocked jurisdiction, a payee hold, and a demotion hold all stay unpaid beside a payable wallet', async () => {
+      const h = makeHarness(), db = firestore(h);
+      const blocked = await seedFirstRecord(db, 111);
+      const held = await seedFirstRecord(db, 112);
+      const demotion = await seedFirstRecord(db, 113);
+      const good = await seedFirstRecord(db, 114);
+      await db.collection('meter_pending_claims_v1').doc(demotion.claim.claim_key).update({
+        demotion_hold: { hold_id: 'check', reason: 'check', opened_at_ms: 1, expires_at_ms: 150_000 },
+      });
+      const check = jest.mocked(evaluateMintCompliance);
+      const prior = check.getMockImplementation()!;
+      check.mockImplementation(async (...args) => args[1] === blocked.payee
+        ? { policy: 'blocked', reason: 'jurisdiction_blocked', actor_country: 'KP', actor_region: null, deferred_context: null }
+        : prior(...args));
+      try {
+        const { config, inlet } = await prepare(h, 'first');
+        expect(inlet.registered).toBe(3);
+        await runSettlementCycle({ ...h.deps, payeeHold: async address => address === held.payee ? 'pending' : null }, config);
+        expect(h.chain.claimSettled.size).toBe(1);
+        expect(ledgerRow(h.store, payoutOf(h, good.claim.claim_key)).settled).toBe(true);
+        for (const unpaid of [blocked, held]) expect(ledgerRow(h.store, payoutOf(h, unpaid.claim.claim_key)).settled).toBe(false);
+        expect(h.store.get('meter_pending_claims_v1/' + demotion.claim.claim_key)?.state).toBe('pending');
+      } finally { check.mockImplementation(prior); }
+    });
+
+    const day = settlementBaseCycleId(0, Date.UTC(2027, 0, 1), {});
+    async function interruptDay(h: Harness, laneScope: 'genesis' | 'standard', after: bigint) {
+      h.chain.beforeObserve = () => {
+        if (cycleDoc(h.store, day)?.cursor_next === String(after)) throw new CrashError('lost worker');
+      };
+      await expect(runSettlementCycle(h.deps, nextRun(h, day, { laneScope }))).rejects.toThrow('lost worker');
+      h.chain.beforeObserve = null;
+      expect(cycleDoc(h.store, day)).toMatchObject({ status: 'active', cursor_next: String(after) });
+    }
+
+    it.each(['genesis', 'standard'] as const)('resumes an interrupted %s day after another cycle advanced the cursor', async lane => {
+      const h = makeHarness();
+      const claims = [1, 2, 3, 4].map(n => standardClaim(n, ADDR(400 + n)));
+      await registerClaimsBulk(h.db, claims, 50_000);
+      const paidBefore = lane === 'genesis' ? 0 : 3;
+      await interruptDay(h, lane, BigInt(paidBefore));
+      expect(h.chain.claimSettled.size).toBe(paidBefore);
+      await seedFirstRecord(firestore(h), 41);
+      const sweep = await prepare(h, day + '-first-1');
+      expect((await runSettlementCycle(h.deps, sweep.config)).claimsSettled).toBe(1);
+      const resumed = await runSettlementCycle(h.deps, nextRun(h, day, { laneScope: 'standard' }));
+      expect(resumed.stopReason).toBe('backlog_exhausted');
+      expect(resumed.cycleId).toBe(day + '-r2');
+      expect(resumed.claimsSettled).toBe(4 - paidBefore);
+      expect(h.chain.claimSettled.size).toBe(5);
+      expect(h.chain.broadcasts).toBe(3);
+      expect(claims.every(c => h.chain.claimSettled.has(c.claim_id))).toBe(true);
+    });
+
+    it('resumes after a broadcast failure adopted by a sweep and a paid payout', async () => {
+      const h = makeHarness();
+      await registerClaimsBulk(h.db, [genesisClaim(1, ADDR(18)), standardClaim(2, ADDR(19)), standardClaim(3, ADDR(20))], 50_000);
+      h.chain.failBroadcast = 'not sent';
+      expect((await runSettlementCycle(h.deps, nextRun(h, day, { laneScope: 'genesis' }))).stopReason).toBe('broadcast_failed');
+      h.chain.failBroadcast = null;
+      await seedFirstRecord(firestore(h), 42);
+      const sweep = await prepare(h, day + '-first-2');
+      expect((await runSettlementCycle(h.deps, sweep.config)).claimsSettled).toBe(1);
+      expect(h.chain.claimSettled.size).toBe(2);
+      const paid = nextRun(h, day + '-payout-request', { laneScope: 'standard', payee: ADDR(19) });
+      expect((await runSettlementCycle(h.deps, paid)).claimsSettled).toBe(1);
+      const resumed = await runSettlementCycle(h.deps, nextRun(h, day, { laneScope: 'standard' }));
+      expect(resumed.stopReason).toBe('backlog_exhausted');
+      expect(resumed.claimsSettled).toBe(1);
+      expect(h.chain.claimSettled.size).toBe(4);
+    });
+
+    it.each(['gap', 'foreign', 'unapplied', 'regression', 'wrong receipt'])('RED: never supersedes a day across %s', async fault => {
+      const h = makeHarness();
+      h.chain.cursor = 2n;
+      await registerClaimsBulk(h.db, [standardClaim(1, ADDR(70))], 50_000);
+      await interruptDay(h, 'genesis', 2n);
+      if (fault === 'gap') h.chain.cursor++;
+      await seedFirstRecord(firestore(h), 43);
+      const sweep = await prepare(h, day + '-first-3');
+      expect((await runSettlementCycle(h.deps, sweep.config)).claimsSettled).toBe(1);
+      const [batch] = batchDocs(h.store);
+      if (fault === 'foreign') h.store.set('pvt9_settlement_cycles_v1/' + batch.cycle_id, { ...cycleDoc(h.store, batch.cycle_id), signer: ADDR(99) });
+      if (fault === 'unapplied') h.store.set('pvt9_settlement_batches_v1/' + batch.batch_id, { ...batch, applied: false });
+      if (fault === 'wrong receipt') {
+        const unrelated = H(0x9999);
+        h.chain.receipts.set(unrelated, h.chain.receipts.get(batch.confirmed_tx_hash!)!);
+        h.store.set('pvt9_settlement_batches_v1/' + batch.batch_id, { ...batch, confirmed_tx_hash: unrelated });
+      }
+      if (fault === 'regression') h.chain.cursor = 1n;
+      const resumed = await runSettlementCycle(h.deps, nextRun(h, day, { laneScope: 'standard' }));
+      expect(resumed.stopReason).toBe('resumption_abort');
+      expect(h.chain.broadcasts).toBe(1);
+      expect(cycleDoc(h.store, day + '-r2')).toBeUndefined();
+    });
+
+    it.each(['sdn_unavailable', 'jurisdiction_unknown'] as const)('rechecks only a transient %s first record on the next sweep', async reason => {
+      const h = makeHarness(), db = firestore(h);
+      const record = await seedFirstRecord(db, 81);
+      const blocked = await seedFirstRecord(db, 82);
+      const ordinary = await seedMeterBatch(h, ADDR(83));
+      const check = jest.mocked(evaluateMintCompliance), prior = check.getMockImplementation()!;
+      check.mockImplementation(async (_actor, recipient) => ({
+        policy: 'blocked', reason: recipient === blocked.payee
+          ? (reason === 'jurisdiction_unknown' ? 'jurisdiction_unknown' : 'sdn_hit') : reason,
+        ...(recipient !== blocked.payee && reason === 'jurisdiction_unknown' ? { read_failed: true } : {}),
+        actor_country: null, actor_region: null, deferred_context: null,
+      }));
+      try {
+        withMeterVerifier(h);
+        expect((await runMeterClaimInlet(db, { nowMs: h.deps.now() })).registered).toBe(3);
+        await runSettlementCycle(h.deps, nextRun(h, day));
+        expect(h.chain.broadcasts).toBe(0);
+        const hold = (key: string) => ledgerRow(h.store, payoutOf(h, key)).hold as settlementStore.ClaimHold;
+        for (const key of [blocked.claim.claim_key, ordinary.claimKey]) {
+          expect(hold(key).retry_at_ms - hold(key).held_at_ms).toBe(6 * 3600_000);
+        }
+        expect(hold(record.claim.claim_key).retry_at_ms - hold(record.claim.claim_key).held_at_ms).toBeLessThanOrEqual(600_000);
+      } finally { check.mockImplementation(prior); }
+      await h.deps.sleep(600_000);
+      const retry = await prepare(h, day + '-first-4');
+      expect(retry.firstRecords.payouts.size).toBe(1);
+      expect((await runSettlementCycle(h.deps, retry.config)).claimsSettled).toBe(1);
+      expect(ledgerRow(h.store, payoutOf(h, record.claim.claim_key)).settled).toBe(true);
+    });
+
+    it('batches more than twenty waiting wallets without touching the daily cycle', async () => {
+      const h = makeHarness(), db = firestore(h);
+      for (let i = 1; i <= 32; i++) await seedFirstRecord(db, i);
+      const { config, inlet } = await prepare(h, 'first');
+      expect(inlet.registered).toBe(32);
+      expect((await runSettlementCycle(h.deps, config)).claimsSettled).toBe(32);
+      expect(h.chain.broadcasts).toBe(11);
+      expect(cycleDocs(h.store)).toHaveLength(1);
+      expect(cycleDoc(h.store)).toBeUndefined();
+    });
+  });
 
   it('registers, approves, settles and writes back a meter batch claim through ONE payout claim', async () => {
     const harness = makeHarness();

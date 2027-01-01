@@ -22,9 +22,17 @@ export function payeeSettlementDue(db: Firestore, days: number, nowMs: number): 
       let last: unknown = clock.data()?.last_settled_at_ms;
       if (!clock.exists) {
         // Compatibility only: existing ledger rows keep their original lifetime; no backfill.
-        const history = await db.collection('pvt9_claim_ledger_v1').where('contributor', '==', payee)
-          .where('lane', '==', 'standard').where('settled', '==', true).orderBy('settled_at', 'desc').limit(1).get();
-        last = history.docs[0]?.data().settled_at ?? null;
+        // A field inequality would drop legacy rows without a marker. Normally
+        // two rows suffice, even when a first record is the newest payment.
+        for (let limit = 2; ; limit *= 2) {
+          const history = await db.collection('pvt9_claim_ledger_v1').where('contributor', '==', payee)
+            .where('lane', '==', 'standard').where('settled', '==', true).orderBy('settled_at', 'desc').limit(limit).get();
+          const previous = history.docs.find(doc => doc.data().first_record !== true);
+          if (previous || history.docs.length < limit) {
+            last = previous?.data().settled_at ?? null;
+            break;
+          }
+        }
       }
       if (last === null) return true;
       if (!Number.isSafeInteger(last) || Number(last) < 0) throw new Error('payee_settlement_clock_invalid');

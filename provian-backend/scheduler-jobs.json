@@ -102,21 +102,21 @@
       "required": true,
       "job": "provian-pvt9-settlement",
       "schedule": "0 12 * * *",
-      "note": "Daily standard settlement pass. Each payee becomes due after its own last settlement plus PVT9_STANDARD_SETTLEMENT_INTERVAL_DAYS (default 30); Genesis remains daily and on-demand payout bypasses this interval."
+      "note": "Daily standard settlement pass. Other earnings are due on the first daily run and then PVT9_STANDARD_SETTLEMENT_INTERVAL_DAYS (default 30) UTC days after each payee’s own last ordinary settlement. First records do not move this clock. Genesis remains daily and on-demand payout bypasses the interval."
     },
     {
       "path": "/v1/internal/settlement/pvt9-genesis-run",
       "required": true,
       "job": "provian-pvt9-genesis-settlement",
       "schedule": "0 0 * * *",
-      "note": "PVT9 DAILY Genesis-only settlement (Genesis remains daily). Runs at 00:00 UTC. Same handler as pvt9-run with the lane FORCED to 'genesis': it settles the Genesis lane only and runs NO standard, top-up or meter inlet — standard earnings settle on a schedule Provian sets, currently every 30 days, or an on-demand payout. Genesis pays each wallet once, so a pass with nothing to settle sends nothing. Scheduler auth + the PVT9_SETTLEMENT_ARMED env gate; idempotent mint-once by claim_key. attemptDeadline=1800s, retries OFF (--max-retry-attempts=0,). If recreated, set --attempt-deadline=1800s --max-retry-attempts=0."
+      "note": "PVT9 DAILY Genesis-only settlement (Genesis remains daily). Runs at 00:00 UTC. Same handler as pvt9-run with the lane FORCED to 'genesis': it settles the Genesis lane only and runs NO standard, top-up or meter inlet. First records pay within the hour. Other standard earnings settle on a schedule Provian sets, currently every 30 days, or an on-demand payout. Genesis pays each wallet once, so a pass with nothing to settle sends nothing. Scheduler auth + the PVT9_SETTLEMENT_ARMED env gate; idempotent mint-once by claim_key. attemptDeadline=1800s, retries OFF (--max-retry-attempts=0,). If recreated, set --attempt-deadline=1800s --max-retry-attempts=0."
     },
     {
       "path": "/v1/internal/scheduler/payout-sweep",
       "required": true,
       "job": "provian-payout-sweep",
       "schedule": "*/10 * * * *",
-      "note": " on-demand payout sweep: finishes every $1 payout whose fee was charged but whose one-payee settlement is still waiting (signer busy, Base gas above the fee, an unconfirmed charge receipt). Idempotent per request (pvt_payout_requests_v1); a pass with nothing waiting reads one query and sends nothing. Scheduler auth."
+      "note": "Scheduler-authenticated sweep. Finishes every $1 payout whose fee was charged but whose one-payee settlement is still waiting (signer busy, Base gas above the fee, an unconfirmed charge receipt). Also retries deferred scheduled settlements and runs one standard settlement for waiting wallet first records, even without the paid payout service. An idle pass sends nothing."
     },
     {
       "path": "/v1/internal/scheduler/archive-sweep",

@@ -221,7 +221,7 @@ function rebuiltOver(
  */
 export function withoutAct(claim: MeterPendingClaim, relayPeId: string, nowMs: number): Record<string, unknown> | null {
   if (!claim.acts.some((a) => a.relay_pe_id === relayPeId)) return null;
-  const voided = { state: 'void', voided_by: `demotion:${relayPeId}`, voided_at_ms: nowMs };
+  const voided = { state: 'void', ...(claim.first_record_waiting ? { first_record_waiting: false } : {}), voided_by: `demotion:${relayPeId}`, voided_at_ms: nowMs };
   if (claim.unit !== 'batch' && claim.unit !== 'window') return voided;
   const acts = claim.acts.filter((a) => a.relay_pe_id !== relayPeId);
   if (acts.length === 0) return voided;

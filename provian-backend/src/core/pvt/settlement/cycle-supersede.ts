@@ -1,12 +1,10 @@
 /**
  * settlement runtime — un-wedging the refused UTC day.
  *
- * `runSettlement` derives its cycle id as `epoch{N}-{YYYY-MM-DD}`, so every run on one UTC
- * day shares ONE cycle id. Every stop except `broadcast_failed` closes the cycle, and
- * `acquireCycleLease` refuses a non-`active` cycle forever with `cycle_closed` so a single
- * `batch_approval_refused` / `batch_unsettleable` / `fee_limit` / `transaction_limit` stop
- * used to block EVERY later settlement run until UTC midnight. One ineligible PE in one
- * batch was enough. (Found by the fork harness.)
+ * Genesis and standard runs share the UTC day's base id. Paid payouts
+ * and first-record sweeps use separate ids but advance the same cursor.
+ * An interrupted day can resume on a fresh suffix only when applied
+ * batches from other cycles account for the entire forward gap.
  *
  * THE FIX, AND WHY IT IS SHAPED THIS WAY: on `cycle_closed`, supersede with a suffixed cycle
  * id (`-r2`, `-r3`, …) ONLY when the closed cycle has NO unresolved batch at all. This is
@@ -40,7 +38,13 @@
  * the fresh cycle exactly as backlog is on any other day.
  */
 
+import { decodeSettlementCalldata } from './batch-approval';
 import {
+  SETTLEMENT_BATCHES_COLLECTION,
+  SETTLEMENT_BATCH_SCHEMA,
+  readCycle,
+  type SettlementBatchDoc,
+  type SettlementCycleDoc,
   SETTLEMENT_CYCLES_COLLECTION,
   listUnresolvedBatches,
   type SettlementDb,
@@ -123,4 +127,53 @@ export async function resolveEffectiveCycleId(
     cycleId: suffixedCycleId(baseCycleId, MAX_CYCLE_SUPERSESSIONS),
     unresolvedStatuses: [],
   };
+}
+
+/** Called under both leases after reconciliation. Only an idle day cycle
+ * can yield to a new one. Walk backwards from the observed cursor using
+ * the finality index. Each interval must have one canonical applied owner,
+ * with the exact cursor range in its kernel calldata. No inference from
+ * the size of the gap, a nonce, or a batch that was merely broadcast. */
+export async function supersedableDayBase(
+  db: SettlementDb,
+  cycle: SettlementCycleDoc,
+  observed: bigint,
+  canonical: (batch: SettlementBatchDoc) => Promise<boolean>,
+): Promise<string | null> {
+  const day = /^(epoch[0-9]+-\d{4}-\d{2}-\d{2})(?:-r\d+)?$/.exec(cycle.cycle_id)?.[1];
+  const durable = BigInt(cycle.cursor_next);
+  if (!day || observed <= durable || observed > BigInt(Number.MAX_SAFE_INTEGER)
+    || (await listUnresolvedBatches(db, cycle.cycle_id)).length) return null;
+  let end = observed;
+  while (end > durable) {
+    const page = await db.collection(SETTLEMENT_BATCHES_COLLECTION).where('cursor_end_n', '==', Number(end)).get();
+    const candidates = page.docs.filter(doc => {
+      const data = doc.data();
+      return data?.status === 'confirmed' && data.applied === true;
+    });
+    if (candidates.length !== 1) return null;
+    const batch = candidates[0].data() as unknown as SettlementBatchDoc;
+    if (batch.schema_version !== SETTLEMENT_BATCH_SCHEMA || batch.batch_id !== candidates[0].id
+      || batch.cycle_id === cycle.cycle_id || batch.epoch !== cycle.epoch || batch.policy_hash !== cycle.policy_hash
+      || batch.finality_verified !== true || batch.cursor_end !== String(end)) return null;
+    // Tie the receipt to the successful settlement attempt that advanced
+    // this batch. A canonical receipt alone could belong to another send.
+    if (!batch.confirmed_tx_hash || !batch.attempts?.some(attempt =>
+      attempt.tx_hash === batch.confirmed_tx_hash && attempt.mined?.status === 'success'
+      && attempt.kind !== 'cancel' && attempt.mined.block_number === batch.confirmed_block_number)) return null;
+    const decoded = decodeSettlementCalldata(batch.calldata);
+    if (decoded.kind === 'undecodable' || decoded.kind !== batch.lane) return null;
+    const { header, claims } = decoded;
+    const start = header.finalizedCursorStart;
+    if (start < durable || start >= end || header.finalizedCursorEnd !== end || String(start) !== batch.cursor_start
+      || header.batchId.toLowerCase() !== batch.batch_id || header.epoch !== BigInt(cycle.epoch)
+      || header.policyHash.toLowerCase() !== cycle.policy_hash || claims.length !== batch.claim_count
+      || BigInt(claims.length) !== end - start) return null;
+    const owner = await readCycle(db, batch.cycle_id);
+    if (!owner || owner.cycle_id !== batch.cycle_id || owner.signer !== cycle.signer
+      || owner.epoch !== cycle.epoch || owner.policy_hash !== cycle.policy_hash
+      || BigInt(owner.cursor_start) > start || BigInt(owner.cursor_next) < end || !await canonical(batch)) return null;
+    end = start;
+  }
+  return day;
 }

@@ -68,7 +68,7 @@ The short model:
 
 1. An agent, device, robot, cloud runtime, or human performs verifiable work.
 2. The work becomes a contributor-owned PE: hash-chained, signed, metadata-first proof with an evidence-derived attestation tier.
-3. The settlement runtime aggregates acts of work and mints PVT in batches: standard earnings on a schedule Provian sets, currently every 30 days per payee and free, Genesis grants daily. Any payee can have its own earnings settled now for a flat $1 USDC service fee, never a price for PVT.
+3. The settlement runtime aggregates acts of work and mints PVT in batches: first records within the hour, other standard earnings on a schedule Provian sets, currently every 30 days per payee and free, Genesis grants daily. Any payee can have its own earnings settled now for a flat $1 USDC service fee, never a price for PVT.
 4. The contract enforces the split at the contract level.
 5. A PE may cite the upstream work it built on; each citation is an attribution edge in the citation graph, visible in both directions, that moves no value — consuming another PE's work costs the consumer nothing and pays the cited creator nothing.
 

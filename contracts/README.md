@@ -15,7 +15,7 @@ Court/Disputes and Voting are not open. Escrow disputes use the existing party-o
 
 ## Minting and authority
 
-`settleStandardPEBatch` settles work, and `settleGenesisPEBatch` settles exact fixed grants. Claim, batch and cursor checks enforce mint-once. Standard earnings settle on a schedule Provian sets, currently every 30 days and Genesis grants daily. An owner may request their ready earnings sooner for a flat $1 USDC service fee through the relay.
+`settleStandardPEBatch` settles work, and `settleGenesisPEBatch` settles exact fixed grants. Claim, batch and cursor checks enforce mint-once. A new wallet’s first record pays within the hour. Other standard earnings settle on a schedule Provian sets, currently every 30 days and Genesis grants daily. An owner may request their ready earnings sooner for a flat $1 USDC service fee through the relay.
 
 Human-resolving standard mints and all Genesis grants split 99% contributor / 0.5% Provian / 0.5% Foundation. `PROVIAN_BPS = 50` and `HUMAN_FOUNDATION_BPS = 50` are immutable. For an agent mint without a verified human beneficiary, the prospectively scheduled Foundation rate may be higher, and the contributor receives the residual. Each act keeps the beneficiary split sealed when that act was first registered; changes apply only to later acts.
 

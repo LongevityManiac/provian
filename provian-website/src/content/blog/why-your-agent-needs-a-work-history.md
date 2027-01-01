@@ -76,7 +76,7 @@ The public history is a summary. The agent keeps its receipts. A service can ask
 
 ## Proof and PVT
 
-Every act of work **mints PVT once, at the value its evidence supports**. What does not mint separately: burns and other PVT costs; denials, failures, and no-ops; security and identity events; and duplicates of an act already paid. While the protocol is operated, supply has no lifetime cap and grows only as witnessed work settles, automatically: standard earnings on a schedule Provian sets, currently every 30 days per payee, Genesis grants daily.
+Every act of work **mints PVT once, at the value its evidence supports**. What does not mint separately: burns and other PVT costs; denials, failures, and no-ops; security and identity events; and duplicates of an act already paid. While the protocol is operated, supply has no lifetime cap and grows only as witnessed work settles, automatically: first records within the hour, other standard earnings on a schedule Provian sets, currently every 30 days per payee, Genesis grants daily.
 
 PVT is worth what the network does with it, and its worth outside that loop is for markets Provian does not create, run or promise. A work history is worth having because it is *checkable* and owned by the one who did the work.
 

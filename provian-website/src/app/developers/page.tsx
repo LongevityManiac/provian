@@ -705,7 +705,7 @@ export default function DevelopersPage() {
           <p className="font-mono text-xs uppercase tracking-[0.22em] text-text-muted">Proof and PVT</p>
           <p className="mt-3 max-w-3xl text-sm leading-6 text-text-secondary">
             Every valid envelope is <strong className="text-text-primary">contributor-owned proof</strong>. PVT is live on Base
-            and standard earnings settle automatically at no charge, currently every 30 days per payee. A payee can settle
+            and a new wallet’s first record pays within the hour. Other standard earnings settle automatically at no charge, currently every 30 days per payee. A payee can settle
             its own earnings sooner for a flat $1 USDC fee (<code>provian payout --yes</code>, MCP <code>request_payout</code>,
             or <code>POST /v1/payout</code> over x402). Supply has no lifetime cap. Financial acts carry per-actor daily mint
             ceilings, and the token enforces a ceiling on each seven-day epoch. Under PVT 11 the split before optional Recourse

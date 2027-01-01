@@ -58,7 +58,7 @@ const chapters: Chapter[] = [
     title: 'Money from proof.',
     paragraphs: [
       'PVT is the currency minted from witnessed work. It lives on Base, a public blockchain. Every act of work mints once at its best-supported value. A second witness to the same act can strengthen the evidence without turning one act into two.',
-      'There was no pre-mine and no investor allocation. At settlement, before optional Recourse, contributors receive 99%, Provian Technologies half a percent and the Foundation half a percent. Standard earnings settle automatically, currently every 30 days per payee. Supply has no lifetime cap. There are limits on how much can be issued in a seven-day epoch. Provian operates no exchange and sets no price.',
+      'There was no pre-mine and no investor allocation. At settlement, before optional Recourse, contributors receive 99%, Provian Technologies half a percent and the Foundation half a percent. A new wallet’s first record pays within the hour. Other standard earnings settle automatically, currently every 30 days per payee. Supply has no lifetime cap. There are limits on how much can be issued in a seven-day epoch. Provian operates no exchange and sets no price.',
     ],
   },
   {

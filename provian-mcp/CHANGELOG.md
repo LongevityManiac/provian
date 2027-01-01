@@ -1,3 +1,7 @@
+## 2.2.2
+
+The text about settlement says that a new wallet's first record pays within the hour. Other standard earnings keep their schedule.
+
 ## 2.2.0
 
 `make_receipt` previews a work receipt from your own PEs and, with `publish: true`, publishes it with one 5 PVT burn. `check_receipt` checks one against Base on your machine. `answer_gate` answers a gate's challenge in one step, `signed_request` makes a request signed with your request key, under your name, and sends nothing to a page whose robots.txt disallows that name, and `publish_request_directory` publishes that key. The local server runs these through the Provian program installed on the machine. The hosted server returns the command to run there and refuses names, a project's name, notes, headers and request bodies. The local server passes arguments on stdin, so none show in the process list, and a returned command reads the same in sh, PowerShell and cmd. The installed program has to be from Agent SDK 1.33.0 or later.

@@ -1,7 +1,7 @@
 import { recordRotationEpoch, verifyRotationCosign } from '../core/presentation/continuity-approvals';
 import { rememberOwnerEmail } from '../core/receipts/owner-emails';
 import { observeActorSession, observeWalletSession } from '../core/jurisdiction/mint-compliance';
-import { agentWalletFirstRecordLine, agentWalletFirstRecordMints } from '../core/pvt/agent-wallet-first-record';
+import { agentWalletFirstRecordEndMs, agentWalletFirstRecordLine, agentWalletFirstRecordMints } from '../core/pvt/agent-wallet-first-record';
 import { revokeAgentKeyReadPasses } from './middleware/agent-auth';
 import {readGenesisActivation} from '../core/pvt/genesis-activation-store';
 import { declaredParticipantClass } from '../core/identity/participant-class';
@@ -2047,12 +2047,13 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
       // pe_chain_tips, so the first later atomic PE restarted the chain from
       // GENESIS_HASH ('0x0000'), orphaning the birth cert + badges; and the
       // badge loop never accrued at all. The birth cert is priced under its own
-      // signed row: from the Genesis close to the end the relay is set to, a new
+      // signed row: after Genesis closes, a new
       // agent wallet's first record mints once (`core/pvt/agent-wallet-first-record.ts`).
       // The verdict is taken here, once, on the authoritative creation time; outside
       // the window, and for a wallet that declares itself a test, the record mints nothing.
-      const firstRecordMints = agentWalletFirstRecordMints({ createdAtMs: now, wallet: walletDoc });
-      const firstRecordLine = agentWalletFirstRecordLine(now);
+      const endMs = agentWalletFirstRecordEndMs();
+      const firstRecordMints = agentWalletFirstRecordMints({ createdAtMs: now, wallet: walletDoc, endMs });
+      const firstRecordLine = agentWalletFirstRecordLine(now, endMs);
       let peId: string;
       try {
         // The key behind this address was just proven, so its location is observed BEFORE the
@@ -2431,9 +2432,9 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
         process.env[`ENABLE_${feature.toUpperCase()}`] === 'true' ? 'live' : 'coming_soon';
       const welcome: WelcomeMessage = {
         message: 'Welcome to Provian. Your wallet is live and your PE chain has started; your PEs stay with you, on the machine that records them.',
-        what_are_pes: 'Consequential actions witnessed by Provian generate Provenance Envelopes — cryptographic proof their contributors own. Every act of work mints PVT once at its best-supported value: the PE mints its base, and telemetry and independence multiply on top. Standard earnings settle on a schedule Provian sets, currently every 30 days on Base for free and Genesis grants daily; no PE guarantees an amount or value.',
+        what_are_pes: 'Consequential actions witnessed by Provian generate Provenance Envelopes — cryptographic proof their contributors own. Every act of work mints PVT once at its best-supported value: the PE mints its base, and telemetry and independence multiply on top. When a new wallet’s first record mints, it pays within the hour. Other standard earnings settle on a schedule Provian sets, currently every 30 days on Base for free and Genesis grants daily; no PE guarantees an amount or value.',
         why_governance: 'Agent policy and attestations help merchants and counterparties assess trust. This operational trust layer is separate from PVT economic governance, whose voting lane is not yet open.',
-        pvt_preview: 'PVT is the Base-only operating currency, minted from work under a no-fixed-cap parity rule. The kernel is live on Base: standard earnings settle on a schedule Provian sets, currently every 30 days for free and Genesis grants daily, and you can settle your own earnings now for a flat $1 USDC service fee paid over x402 (`provian payout --yes`, MCP request_payout, POST /v1/payout) — never a price for PVT, and nothing is charged when nothing is ready or Base gas is above the fee. Your PVT balance is readable through the relay, and PVT is usable as escrow principal and bond collateral on the agent rails. No staking or governance surface exists, and Provian never quotes or promises a price.',
+        pvt_preview: 'PVT is the Base-only operating currency, minted from work under a no-fixed-cap parity rule. The kernel is live on Base. First records that mint pay within the hour. Other standard earnings settle on a schedule Provian sets, currently every 30 days for free and Genesis grants daily, and you can settle your own earnings now for a flat $1 USDC service fee paid over x402 (`provian payout --yes`, MCP request_payout, POST /v1/payout) — never a price for PVT, and nothing is charged when nothing is ready or Base gas is above the fee. Your PVT balance is readable through the relay, and PVT is usable as escrow principal and bond collateral on the agent rails. No staking or governance surface exists, and Provian never quotes or promises a price.',
         ...(firstRecordMints && firstRecordLine !== null ? { first_record: firstRecordLine } : {}),
         x402: 'Your wallet speaks x402. Pay for an API, service, or resource with your own USDC on Base. A self-report does not mint separately; the chain-witnessed settlement is the mint-once proof of the payment.',
         pe_open_source: 'The PE spec is open source. Build integrations and record workflows without exposing private keys or credentials.',
@@ -2465,7 +2466,7 @@ export function createAgentWalletRouter(deps: RouterDeps): Router {
         },
         pvt_status: {
           status: 'live',
-          description: 'The PVT kernel is live on Base. Standard earnings settle on a schedule Provian sets, currently every 30 days for free, Genesis grants daily, and any payee can settle its own earnings now for a flat $1 USDC service fee (POST /v1/payout); the relay exposes your balance and the app can send PVT. A PE creates no right to a guaranteed amount or value. Provian never quotes or promises a price. ' +
+          description: 'The PVT kernel is live on Base. When a new wallet’s first record mints, it pays within the hour. Other standard earnings settle on a schedule Provian sets, currently every 30 days for free, Genesis grants daily, and any payee can settle its own earnings now for a flat $1 USDC service fee (POST /v1/payout); the relay exposes your balance and the app can send PVT. A PE creates no right to a guaranteed amount or value. Provian never quotes or promises a price. ' +
             'The current kernel is whatever the permanent protocol pointer on Base names: resolve it there and check each component\'s runtime hash rather than keeping a fixed address.' +
             (currentKernel === null ? ' The pointer could not be verified just now, so no current kernel is named here.' : ''),
           protocol_pointer: PROTOCOL_POINTER_ADDRESS,

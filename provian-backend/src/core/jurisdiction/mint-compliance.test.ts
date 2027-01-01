@@ -240,3 +240,20 @@ it('a concurrent evidence hold preserves the original blocking rule and starts c
   await db.runTransaction(async txn => { const commit = await prepareComplianceRetention(db, txn, plans, now); commit(); });
   expect(fake.store.get(`${SESSION_COLLECTION}/${HUMAN}`)?.retention_until_ms).toBeGreaterThan(now);
 });
+
+it.each(['agent_wallets', SESSION_COLLECTION, 'jurisdiction_policy'])('distinguishes a failed %s read from missing evidence while blocking both', async collection => {
+  const missing = await evaluateMintCompliance('actor', null, db);
+  expect(missing).toMatchObject({ reason: 'jurisdiction_unknown', policy: 'blocked' });
+  expect(missing).not.toHaveProperty('read_failed');
+  fake.store.set(SESSION_COLLECTION + '/' + ACTOR, { country: 'US', region: 'US-CA', address: ACTOR, observed_at_ms: now });
+  const original = fake.collection.bind(fake);
+  fake.collection = name => {
+    if (name === collection) throw new Error('unavailable');
+    return original(name);
+  };
+  expect(await evaluateMintCompliance('actor', null, db)).toMatchObject({
+    reason: 'jurisdiction_unknown', policy: 'blocked', read_failed: true,
+  });
+  fake.collection = original;
+  expect((await evaluateMintCompliance('actor', null, db)).policy).toBe('immediate');
+});

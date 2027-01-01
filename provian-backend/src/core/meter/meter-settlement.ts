@@ -1,5 +1,6 @@
+import type { FirstRecordScope } from './first-record-claims';
 import { retainComplianceDecisions } from '../jurisdiction/location-retention';
-import { evaluateMintCompliance } from '../jurisdiction/mint-compliance';
+import { evaluateMintCompliance, type MintCompliance } from '../jurisdiction/mint-compliance';
 import { isCarriedOverLegacyClaim } from './meter-claims';
 import { readyMeterClaimKeys, createIndexedMeterClaim, removeIndexedMeterClaims, updateIndexedReadiness } from './pending-claim-index';
 import { readPackedMeterKeyPages, withPrivateReadSession } from '../provenance/private-store';
@@ -103,6 +104,11 @@ export interface MeterInletReport {
   readonly held: number;
 }
 
+function complianceRefusal(compliance: MintCompliance): string {
+  return compliance.reason === 'jurisdiction_unknown' && compliance.read_failed === true
+    ? 'mint_compliance_jurisdiction_unknown_read_error' : `mint_compliance_${compliance.reason}`;
+}
+
 /**
  * One pending claim the inlet takes into a payout, as the scan read it: the version it read (its
  * `updateTime`, the precondition of the take), and — for a window parent only some of whose acts
@@ -150,6 +156,7 @@ function isTakeConflict(error: unknown): boolean {
 export type MeterInletOptions = {
     readonly nowMs: number;
     readonly pageSize?: number;
+    readonly firstRecords?: FirstRecordScope;
     readonly log?: (message: string) => void;
     /** — an on-demand payout registers only this payee's claims (lowercase address). */
     readonly contributor?: string;
@@ -174,12 +181,14 @@ async function runMeterClaimInletAttempt(db: Firestore, options: MeterInletOptio
   const toRegister: MeterPendingClaim[] = [];
   const registerSources = new Map<string, DocumentSnapshot>();
   const groups = new Map<string, PayoutGroup>();
-  const base = options.contributor !== undefined
+  const base = () => options.contributor !== undefined
     ? db.collection(METER_PENDING_CLAIMS_COLLECTION).where('contributor', '==', options.contributor.toLowerCase())
     : db.collection(METER_PENDING_CLAIMS_COLLECTION);
-  const query = base.where('state', '==', 'pending').orderBy('claim_key', 'asc');
-  const dueKeys = options.payeeDue && options.contributor === undefined ? await readyMeterClaimKeys(db, options.nowMs, options.payeeDue) : null;
-  const queries = dueKeys === null ? [query] : Array.from({length:Math.ceil(dueKeys.length / 30)}, (_, i) => query.where('claim_key', 'in', dueKeys.slice(i * 30, i * 30 + 30)));
+  const pending = () => base().where('state', '==', 'pending').orderBy('claim_key', 'asc');
+  const query = pending();
+  const dueKeys = options.firstRecords?.inletKeys ?? (options.payeeDue && options.contributor === undefined
+    ? await readyMeterClaimKeys(db, options.nowMs, options.payeeDue) : null);
+  const queries = dueKeys === null ? [query] : Array.from({length:Math.ceil(dueKeys.length / 30)}, (_, i) => pending().where('claim_key', 'in', dueKeys.slice(i * 30, i * 30 + 30)));
   // Scan at one pinned readTime. Physical alias order is immaterial until the complete set is read.
   for (const selected of queries) await scanQueryUnordered(selected, pageSize, async (doc) => {
     scanned += 1;
@@ -188,6 +197,9 @@ async function runMeterClaimInletAttempt(db: Firestore, options: MeterInletOptio
       tamperedDocs.push(doc);
       return;
     }
+    if (options.firstRecords && (claim.unit === 'payout'
+      ? options.firstRecords.payouts.get(doc.id) !== claim.claim_id
+      : claim.first_record_waiting !== true)) return;
     if (options.contributor !== undefined && claim.contributor.toLowerCase() !== options.contributor.toLowerCase()) return;
     if (options.payeeDue && !await options.payeeDue(claim.contributor)) { notReady += 1; return; }
     // A payout built by an earlier run whose registration did not complete: register it as is.
@@ -217,7 +229,8 @@ async function runMeterClaimInletAttempt(db: Firestore, options: MeterInletOptio
       notReady += 1;
       return;
     }
-    const groupKey = `${claim.leg}|${claim.contributor.toLowerCase()}|${claim.beneficiary_class}`;
+    // A daily or paid inlet racing a sweep must derive the identical singleton.
+    const groupKey = claim.first_record_waiting ? claim.claim_key : `${claim.leg}|${claim.contributor.toLowerCase()}|${claim.beneficiary_class}`;
     let group = groups.get(groupKey);
     if (group === undefined) {
       group = {
@@ -245,13 +258,15 @@ async function runMeterClaimInletAttempt(db: Firestore, options: MeterInletOptio
     });
     for (let i = 0; i < ordered.length; i += MAX_PAYOUT_MEMBERS) {
       const chunk = ordered.slice(i, i + MAX_PAYOUT_MEMBERS);
-      const payout = buildPayoutClaim({
+      const built = buildPayoutClaim({
         leg: group.leg,
         contributor: group.contributor,
         beneficiary_class: group.beneficiary_class,
         members: chunk.map(memberOf),
         created_at_ms: options.nowMs,
       });
+      const payout: MeterPendingClaim = chunk[0].claim.first_record_waiting ? { ...built, first_record: true } : built;
+      if (options.firstRecords && options.firstRecords.payouts.get(payout.claim_key) !== payout.claim_id) continue;
       // ONE atomic write takes the chunk. Every member must still be exactly the pending claim
       // this run's scan read — each write is conditioned on the version the scan read
       // (`lastUpdateTime`), so a claim voided or trimmed by a takeover, taken by a concurrent
@@ -296,6 +311,7 @@ async function runMeterClaimInletAttempt(db: Firestore, options: MeterInletOptio
       leg: claim.leg as PayoutLegRole,
       claim_id: claim.claim_id,
       lane: 'standard',
+      ...(claim.first_record || options.firstRecords ? { first_record: true } : {}),
       contributor: claim.contributor,
       beneficiary_class: claim.beneficiary_class as 0 | 1 | 2,
       record_points_atomic: claim.record_points_atomic,
@@ -462,7 +478,7 @@ async function verifyPayoutClaims(
         const compliance = await evaluateMintCompliance(party.actor, party.recipient, db);
         if (compliance.policy !== 'immediate') {
           await retainComplianceDecisions(db, party.eventIds, { userId: party.actor, beneficiary_routing_snapshot: { human_address: party.recipient } }, compliance);
-          failure = `mint_compliance_${compliance.reason}`; break;
+          failure = complianceRefusal(compliance); break;
         }
       }
       out.set(payout.claim_key, failure ? { ok: false, reason: failure } : approved.verdict);
@@ -521,7 +537,7 @@ async function verifyPayoutClaims(
       const compliance = parties.has(partyKey) ? null : await evaluateMintCompliance(m.actor_id, m.contributor, db);
       if (compliance !== null && compliance.policy !== 'immediate') {
         await retainComplianceDecisions(db, m.acts.map(a => a.relay_pe_id), { userId: m.actor_id, beneficiary_routing_snapshot: { human_address: m.contributor } }, compliance);
-        reason = `mint_compliance_${compliance.reason}`; break;
+        reason = complianceRefusal(compliance); break;
       }
       const priorIds = parties.get(partyKey)?.eventIds ?? [];
       parties.set(partyKey, { actor: m.actor_id, recipient: m.contributor, eventIds: [...new Set([...priorIds, ...m.acts.map(a => a.relay_pe_id)])] });
@@ -618,7 +634,7 @@ export async function verifyMeterClaimMembers(
     const compliance = await evaluateMintCompliance(claim.actor_id, claim.contributor, db);
     if (compliance.policy !== 'immediate') {
       await retainComplianceDecisions(db, claim.acts.map(a => a.relay_pe_id), { userId: claim.actor_id, beneficiary_routing_snapshot: { human_address: claim.contributor } }, compliance);
-      verdicts.set(member.pe_id, { ok: false, reason: `mint_compliance_${compliance.reason}` });
+      verdicts.set(member.pe_id, { ok: false, reason: complianceRefusal(compliance) });
       continue;
     }
     const derived = rederiveClaimId(claim, acts);
@@ -889,7 +905,7 @@ export async function settleMeterClaims(
           if (!m.exists) return;
           const member = m.data() as MeterPendingClaim;
           if (member.payout_key !== claim.claim_key) return;
-          writer.update(m.ref ?? chunk[j], settledFields, ...(m.updateTime ? [{ lastUpdateTime: m.updateTime }] : []));
+          writer.update(m.ref ?? chunk[j], member.first_record_waiting ? { ...settledFields, first_record_waiting: false } : settledFields, ...(m.updateTime ? [{ lastUpdateTime: m.updateTime }] : []));
           relayPeIds.push(...member.acts.map((a) => ({ id: a.relay_pe_id, batch: member.batch_hash, base: BASE_UNITS.has(member.unit) })));
           noteSettled(member);
         });
@@ -946,7 +962,8 @@ export async function revertMeterClaimsSettled(
           if (!m.exists) return;
           const member = m.data() as MeterPendingClaim;
           if (member.payout_key !== claim.claim_key || member.state !== 'settled') return;
-          writer.update(chunk[j], { state: 'aggregated', ...unsettled });
+          writer.update(chunk[j], { state: 'aggregated', ...unsettled,
+            ...(member.first_record_waiting === false ? { first_record_waiting: true } : {}) });
           relayPeIds.push(...member.acts.map((a) => ({ id: a.relay_pe_id, batch: member.batch_hash, base: BASE_UNITS.has(member.unit) })));
         });
         await writer.commit();

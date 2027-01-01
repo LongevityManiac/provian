@@ -1,3 +1,4 @@
+import { isFirstRecord } from './first-record-claims';
 import { withGitHubConfirmations } from '../witnesses/github-commit-receipt';
 import { COMMIT_CROSS_WITNESS_CORROBORATION_STATUS, recordIncumbentCommitCorroboration } from '../pvt/commit-takeover';
 import { meterCorroborationClaims, prepareMeterCorroboration } from './meter-corroboration';
@@ -480,7 +481,11 @@ export async function commitMeterBatch(db: Firestore, input: MeterBatchCommitInp
     for (const page of actPages) {
       txn.create(actPageRef(db, batchHash, page.page), { ...page });
     }
-    createIndexedMeterClaims(db, txn, [...claims, ...topups].map(claim => ({ ref: db.collection(METER_PENDING_CLAIMS_COLLECTION).doc(claim.claim_key), claim })));
+    // relayBatchOf seals a registration by itself. Mark only that base member,
+    // atomically with the act key and the ordinary pending index.
+    const birth = input.relayAuthored && batch.acts.length === 1 && isFirstRecord(batch.acts[0].action_type);
+    const baseClaims = birth ? claims.map(c => ({ ...c, first_record_waiting: true })) : claims;
+    createIndexedMeterClaims(db, txn, [...baseClaims, ...topups].map(claim => ({ ref: db.collection(METER_PENDING_CLAIMS_COLLECTION).doc(claim.claim_key), claim })));
     // The act's origin edges (31-day TTL) and their permanent per-pair citation counts.
     // Only a fresh act — one whose key this commit creates — writes them, so each edge
     // counts exactly once however often the batch is retried.

@@ -228,12 +228,12 @@ export default function AgentsPage() {
             Every envelope is <strong className="text-text-primary">proof the agent owns</strong>.{' '}
             Every act of work mints once at its best-supported value. A device can
             witness a commit and a code host can confirm its arrival. That is still one commit.
-            Standard earnings settle automatically, currently every 30 days per payee. An agent
+            Apart from the first record, standard earnings settle automatically, currently every 30 days per payee. An agent
             can settle ready earnings sooner for a flat $1 USDC service fee. PVT is live on Base.
             Provian sets no price and runs no exchange.
           </p>
           <p className="mt-4 max-w-4xl text-sm leading-7 text-text-secondary">
-            Through January 31, 2027, a new agent wallet’s first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. This starts when Genesis closes, on January 1, 2027 at 00:00 UTC.
+            {"A new agent wallet's first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. It pays within the hour. Using it takes a little ETH on Base for gas."}
           </p>
         </div>
       </section>

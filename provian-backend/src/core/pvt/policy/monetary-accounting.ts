@@ -1825,7 +1825,7 @@ function validateActionPolicy(action: ActionMonetaryPolicy, actionType: string):
     && action.fixedGrantSource !== 'genesis_campaign_reservation'
     // The server-authored wallet birth certificates are the explicit
     // standard-policy exceptions: a person's (device-rate-limited) and an
-    // agent's (window-bounded, `agent-wallet-first-record.ts`). Their fixed
+    // agent's (creation rule, `agent-wallet-first-record.ts`). Their fixed
     // base records are independent of hardware depth and distinct from Genesis.
     && actionType !== 'wallet_created'
     && actionType !== 'agent_wallet_created'

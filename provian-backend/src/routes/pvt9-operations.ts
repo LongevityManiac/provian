@@ -214,10 +214,13 @@ export function createPvt9OperationsRouter(deps: Pvt9OperationsDeps): Router {
       }
       res.json({ ...summary, alarm });
     } catch (error) {
-      if (!dryRun && error instanceof SettlementMonthPending) {
+      // The ten-minute sweep can own the signer when the daily job arrives.
+      // Preserve that scheduled run's scope until the signer is available.
+      if (!dryRun && (error instanceof SettlementMonthPending
+        || (error instanceof OperatorRefusal && error.reason === 'settlement_run_in_progress'))) {
         try {
           await deferScheduledMonth(deps.db, lane);
-          log('[pvt9-settlement-run] waiting for finalized UTC month: ' + lane);
+          log('[pvt9-settlement-run] waiting for finalized UTC month or signer: ' + lane);
           res.status(202).json({ deferred: error.message, lane });
         } catch (storageError) {
           console.error('[pvt9-settlement-run] SCHEDULED ALARM failed to save month wait', storageError);

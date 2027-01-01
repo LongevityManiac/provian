@@ -1,7 +1,7 @@
 /**
  * — on-demand payout.
  *
- * Standard earnings settle on a schedule Provian sets, currently 30 UTC calendar days after each payee’s last standard settlement, for free. A payee that wants its earnings
+ * A new wallet’s first record pays within the hour. Other standard earnings settle on a schedule Provian sets, currently 30 UTC calendar days after each payee’s last standard settlement, for free. A payee that wants its earnings
  * NOW pays a flat $1 USDC service fee and the relay runs one settlement for that payee alone.
  *
  * Order of operations — nothing is charged unless the settlement is coverable right now:
@@ -689,7 +689,7 @@ export function publicPayoutView(request: PayoutRequestDoc): Record<string, unkn
     settled_at_ms: request.settled_at_ms,
     settlement: request.settlement,
     note: request.state === 'settled'
-      ? 'Settled. Anything not ready yet settles on a schedule Provian sets, currently every 30 days.'
+      ? 'Settled. First records pay within the hour. Other earnings not ready yet settle on a schedule Provian sets, currently every 30 days.'
       : request.state === 'charge_failed'
         ? 'The fee was not taken. Nothing was charged.'
         : request.state === 'charging' || request.state === 'charge_unconfirmed'

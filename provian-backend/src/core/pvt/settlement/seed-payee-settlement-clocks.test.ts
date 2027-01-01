@@ -17,6 +17,10 @@ describe('initial standard settlement clocks', () => {
   it('preserves quiet payees whose ledger expired, retained application times, and newer concurrent clocks', async () => {
     const fake = createFakeFirestore(), db = fake as unknown as Firestore;
     await fake.collection('pvt9_settlement_batches_v1').doc('old').set(batch(1, A));
+    // RED: the latest confirmed batch for A paid only the first record.
+    await fake.collection('pvt9_settlement_batches_v1').doc('birth').set({
+      ...batch(3, A), interval_payees: [], settled_at_ms: 29 * DAY,
+    });
     await fake.collection('pvt9_settlement_batches_v1').doc('recent').set(batch(2, B));
     await fake.collection('pvt9_claim_ledger_v1').doc('recent').set({ lane: 'standard', settled: true, settled_batch_id: hash(2), settled_at: 20 * DAY });
     const time = jest.fn(async () => 5 * DAY);
@@ -39,6 +43,10 @@ describe('initial standard settlement clocks', () => {
   it('refuses unverifiable history instead of inventing a due date', async () => {
     const fake = createFakeFirestore(), db = fake as unknown as Firestore;
     await fake.collection('pvt9_settlement_batches_v1').doc('old').set(batch(1, A));
+    // RED: the latest confirmed batch for A paid only the first record.
+    await fake.collection('pvt9_settlement_batches_v1').doc('birth').set({
+      ...batch(3, A), interval_payees: [], settled_at_ms: 29 * DAY,
+    });
     await expect(seedPayeeSettlementClocks(db, async () => { throw new Error('receipt unavailable'); }, 30 * DAY)).rejects.toThrow('receipt unavailable');
     expect((await fake.collection('pvt9_payee_settlement_clocks_v1').doc(A).get()).exists).toBe(false);
   });

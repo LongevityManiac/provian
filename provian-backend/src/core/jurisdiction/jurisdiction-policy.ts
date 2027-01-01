@@ -11,7 +11,7 @@ export const INITIAL_JURISDICTION_POLICIES: Readonly<Record<string, Jurisdiction
 };
 let cache: { db: Firestore; expires: number; entries: Map<string, JurisdictionPolicyEntry> } | null = null;
 export async function resolveJurisdictionPolicy(countryCode: string | null | undefined, region?: string | null,
-  db: Firestore = relayDb()): Promise<JurisdictionMintPolicy | 'unknown'> {
+  db: Firestore = relayDb(), onReadFailure?: () => void): Promise<JurisdictionMintPolicy | 'unknown'> {
   if (!countryCode || !/^[A-Z]{2}$/.test(countryCode) || ['ZZ', 'XX'].includes(countryCode)) return 'unknown';
   // Occupied regions may be reported under either UA or RU. A country-only lookup is insufficient.
   if (['UA', 'RU'].includes(countryCode) && !region) return 'unknown';
@@ -30,7 +30,7 @@ export async function resolveJurisdictionPolicy(countryCode: string | null | und
     }
     const policies = [cache.entries.get(countryCode)?.policy, region ? cache.entries.get(region)?.policy : undefined];
     return policies.includes('blocked') ? 'blocked' : policies.includes('deferred') ? 'deferred' : 'immediate';
-  } catch { return 'unknown'; }
+  } catch { onReadFailure?.(); return 'unknown'; }
 }
 /** Public policy remains fail closed; callers needing recovery distinguish unavailable evidence. */
 export async function getJurisdictionPolicy(countryCode: string | null | undefined, region?: string | null,

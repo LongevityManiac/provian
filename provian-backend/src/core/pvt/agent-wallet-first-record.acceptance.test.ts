@@ -126,3 +126,43 @@ describe('an agent wallet\'s first record', () => {
     expect(row.mint_disposition).not.toBe('eligible');
   });
 });
+
+it.each([
+  ['wallet_created', false], ['agent_wallet_created', false], ['wallet_created', true],
+] as Array<[string, boolean]>)('the real %s meter commit wakes the sweep without a backfill (payee initially missing %s)', async (actionType, missing) => {
+  const { buildRelayActIntake, priceRelayAct, relayPeOf } = await import('../meter/meter-relay-authored');
+  const { waitingFirstRecords } = await import('../meter/first-record-claims');
+  const { runMeterClaimInlet } = await import('../meter/meter-settlement');
+  const db = mockDb as unknown as FirebaseFirestore.Firestore;
+  const nowMs = AGENT_WALLET_FIRST_RECORD_START_MS + 1;
+  const human = actionType === 'wallet_created';
+  const actorId = human ? 'user_person' : AGENT;
+  const wallet = { user_id: 'user_person', type: 'human', address: HUMAN_ADDR, status: 'active' };
+  if (!missing) mockDb.store.set('wallets/wallet_person', wallet);
+  expect((await waitingFirstRecords(db, nowMs)).payouts.size).toBe(0);
+  const accrual = birth({ actionType, timestamp: nowMs, userId: actorId, throwOnError: true,
+    durableReplaySource: undefined, ...(human ? { ownerType: 'human', deviceId: 'device_person', walletAddress: HUMAN_ADDR,
+      agentWalletFirstRecord: undefined, integrationSource: 'human_wallet_registration' } : {}) });
+  const pe = relayPeOf({ peId: accrual.peId, actorId, timestamp: nowMs, actionType, prevHash: '0'.repeat(64), content: {} });
+  const intake = buildRelayActIntake({ pe, actorId, accrual, sealed: [], nowMs });
+  await priceRelayAct(db, intake, { nowMs });
+  if (missing) {
+    const { resolveHeldAct } = await import('../meter/held-acts');
+    expect((await waitingFirstRecords(db, nowMs)).payouts.size).toBe(0);
+    expect((await resolveHeldAct(db, pe.pe_id, {}, { nowMs })).outcome).toBe('promotion_refused');
+    expect((await waitingFirstRecords(db, nowMs)).payouts.size).toBe(0);
+    mockDb.store.set('wallets/wallet_person', wallet);
+    expect((await resolveHeldAct(db, pe.pe_id, {}, { nowMs })).outcome).toBe('promoted');
+  }
+  const firstRecords = await waitingFirstRecords(db, nowMs);
+  expect(firstRecords.payouts.size).toBe(1);
+  const [payout] = firstRecords.payouts.keys();
+  expect((await runMeterClaimInlet(db, { firstRecords, nowMs })).registered).toBe(1);
+  expect(mockDb.store.get('pvt9_claim_ledger_v1/' + payout + '#sole')).toMatchObject({
+    contributor: human ? HUMAN_ADDR : ADDR, first_record: true, record_points_atomic: TWENTY.toString(),
+  });
+  // RED: replay can neither create a second payout nor register the same one twice.
+  await priceRelayAct(db, intake, { nowMs });
+  expect((await waitingFirstRecords(db, nowMs)).payouts).toEqual(firstRecords.payouts);
+  expect((await runMeterClaimInlet(db, { firstRecords, nowMs })).registered).toBe(0);
+});

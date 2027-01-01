@@ -1,6 +1,5 @@
 import { describe, it, expect } from '@jest/globals';
 import {
-  AGENT_WALLET_FIRST_RECORD_DEFAULT_END_MS as END,
   AGENT_WALLET_FIRST_RECORD_END_ENV as ENV,
   AGENT_WALLET_FIRST_RECORD_START_MS as START,
   agentWalletFirstRecordEndMs,
@@ -11,6 +10,7 @@ import {
 import { shouldEnqueueGenesisQualification, TEST_PLATFORM_VALUE } from './genesis-award-state-machine';
 import { PROPOSED_GENESIS_CAMPAIGN_POLICY } from './policy/proposed-genesis-policy';
 
+const END = Date.parse('2027-02-12T14:15:16Z');
 const REAL = { platform: 'openclaw' };
 
 describe('the window of an agent wallet\'s first record', () => {
@@ -20,10 +20,9 @@ describe('the window of an agent wallet\'s first record', () => {
     expect(agentWalletFirstRecordMints({ createdAtMs: atMs, wallet: REAL, endMs: END })).toBe(!genesis);
   });
 
-  it('is bound to the Genesis close and ends with January', () => {
+  it('is bound to the Genesis close', () => {
     expect(START).toBe(PROPOSED_GENESIS_CAMPAIGN_POLICY.window.end_ms);
     expect(new Date(START).toISOString()).toBe('2027-01-01T00:00:00.000Z');
-    expect(new Date(END).toISOString()).toBe('2027-02-01T00:00:00.000Z');
   });
 
   it.each([
@@ -40,9 +39,10 @@ describe('the window of an agent wallet\'s first record', () => {
 });
 
 describe('the end date is a relay setting', () => {
-  it('unset or blank → the default end', () => {
-    expect(agentWalletFirstRecordEndMs({})).toBe(END);
-    expect(agentWalletFirstRecordEndMs({ [ENV]: ' ' })).toBe(END);
+  it('unset or blank → no end', () => {
+    expect(agentWalletFirstRecordEndMs({})).toBe(Infinity);
+    expect(agentWalletFirstRecordEndMs({ [ENV]: ' ' })).toBe(Infinity);
+    expect(agentWalletFirstRecordOpenAt(Date.UTC(2050, 0, 1), agentWalletFirstRecordEndMs({ [ENV]: '' }))).toBe(true);
   });
 
   it('extends and stops', () => {
@@ -62,11 +62,11 @@ describe('the end date is a relay setting', () => {
   );
 
   it('the line a new agent reads names the end in force, and is absent outside the window', () => {
-    expect(agentWalletFirstRecordLine(START + 1, END)).toBe(
-      "Through January 31, 2027, a new agent wallet's first record mints 20 PVT. "
-      + 'The agent receives 19.8, enough to prove itself once.',
-    );
-    expect(agentWalletFirstRecordLine(START + 1, Date.parse('2027-03-01T00:00:00Z'))).toContain('Through February 28, 2027');
+    const line = "A new agent wallet's first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. It pays within the hour. Using it takes a little ETH on Base for gas.";
+    expect(agentWalletFirstRecordLine(START + 1, Infinity)).toBe(line);
+    const limited = agentWalletFirstRecordLine(END - 1, END);
+    expect(limited).toBe(line + ' Applies to wallets created before 2027-02-12T14:15:16.000Z.');
+    expect(limited).toMatch(/^[ -~]{1,300}$/);
     expect(agentWalletFirstRecordLine(START, END)).toBeNull();
     expect(agentWalletFirstRecordLine(END, END)).toBeNull();
   });

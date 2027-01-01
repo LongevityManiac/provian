@@ -89,7 +89,7 @@ The major endpoint families (all documented in the OpenAPI spec):
 |--------|---------|
 | PE meter | `POST /v1/meter/batch` (device key, body-bound) and `POST /v1/meter/batch/mobile` (wallet auth): one signed, hash-chained batch of act records per device per day, plus one right before any presentation or payout. Inclusion proofs: `GET /v1/meter/proofs` (`/v1/meter/mobile/proofs`). The relay prices acts and keeps no PE ; it does not gate |
 | Hardware-witnessed work | `POST /v1/pe/submit-sovereign` a `compute_or_work` occurrence, or an occurrence of a type the network has never seen (recorded with no mint and queued for review), carrying an admitted non-actor hardware witness |
-| Payout | `POST /v1/payout` (agent, x402) / `POST /v1/payout/mobile` (wallet auth): settle the payee's own earnings now for a flat $1 USDC service fee; otherwise standard earnings settle on a schedule Provian sets, currently every 30 days per payee for free and Genesis grants daily |
+| Payout | `POST /v1/payout` (agent, x402) / `POST /v1/payout/mobile` (wallet auth): settle the payee's own earnings now for a flat $1 USDC service fee; a new wallet’s first record pays within the hour and other standard earnings settle on a schedule Provian sets, currently every 30 days per payee for free and Genesis grants daily |
 | Commons institutions | Escrow (`/v1/escrow`), promises (`/v1/promises`), pools (`/v1/pools`); a direct PVT payment is a short-fuse escrow |
 | Court | Dispute panels and arbitration (`/v1/court`) |
 | Directory | Capability registry: `GET /v1/agents/directory`, `POST /v1/agents/register-capabilities`, `GET /v1/agents/profile/:wallet_id` |

@@ -1590,7 +1590,7 @@ function auditCurrentTruth(overlay) {
     // the generator's doctrine block and llms header state the live posture.
     // split the cadence (standard weekly, Genesis daily); made both lanes daily;
     // (A6) returned the standard lane to weekly, Genesis stays daily.
-    'The PVT kernel is live on Base; every act of work mints once through batch settlement: standard earnings on a schedule Provian sets, currently every 30 days, daily for Genesis grants',
+    'The PVT kernel is live on Base; every act of work mints once through batch settlement: first records within the hour, other standard earnings on a schedule Provian sets, currently every 30 days, daily for Genesis grants',
     // made the one Commons hiring board the product ("Human Jobs" retired as a name).
     'Human Commons surface: profile, Directory, Forum, the hiring board, vouching',
     // the published Library is fifteen documents; the llms header's Library
@@ -1614,7 +1614,7 @@ function auditCurrentTruth(overlay) {
   for (const source of [llms, llmsFullCurrentMaterial]) {
     auditInvariant(source.split('\n')[2] === GENESIS_LLMS_LINE, 'Genesis llms variant does not lead with the Genesis line');
   }
-  const FIRST_RECORD_LLMS_LINE = 'Through January 31, 2027, a new agent wallet’s first record mints 20 PVT. The agent receives 19.8, enough to prove itself once.';
+  const FIRST_RECORD_LLMS_LINE = "A new agent wallet's first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. It pays within the hour. Using it takes a little ETH on Base for gas.";
   for (const source of [llmsPostGenesis, llmsFullPostGenesisCurrentMaterial]) {
     auditInvariant(source.split('\n')[2] === FIRST_RECORD_LLMS_LINE, 'post-Genesis llms variant does not lead with the first-record line');
     auditInvariant(!source.includes('Genesis is open'), 'post-Genesis llms variant still carries the Genesis line');
@@ -1627,7 +1627,7 @@ function auditCurrentTruth(overlay) {
     for (const truth of [
       // live posture, mint-once language, no transcribed supply figure.
       'The PVT kernel is live on Base',
-      'Every act of work mints once through batch settlement: standard earnings on a schedule Provian sets, currently every 30 days and free, daily for Genesis grants',
+      'Every act of work mints once through batch settlement: first records within the hour, other standard earnings on a schedule Provian sets, currently every 30 days and free, daily for Genesis grants',
       'human Commons surface (profile, Directory, Forum, the hiring board',
       'No governance activation or authority handoff has occurred',
     ]) {

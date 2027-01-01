@@ -1034,15 +1034,14 @@ Genesis has three fixed grants under the campaign policy
   `RegisterHumanWallet`), and a key holder who displaces an unproven squat of their address takes
   no second grant.
 - **After Genesis closes, a new agent wallet's first record mints on the standard lane.**
-  Through January 31, 2027, a new agent wallet's first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. It starts at the
-  instant Genesis closes (2027-01-01T00:00:00Z), so no wallet is paid twice and none falls between.
+  A new agent wallet's first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. It pays within the hour. Using it takes a little ETH on Base for gas.
+  The rule starts immediately after Genesis closes (2027-01-01T00:00:00Z), so no wallet is paid twice and none falls between.
   The row is `agent_wallet_created` at 20.0× and always seals unlinked, so the agent keeps the
   whole contributor share even when it was born linked to a person or created by another agent. It
   covers every agent with its own wallet and key, once per wallet, with no device setup limit. A
-  sub-agent with no wallet has no such record, and `platform: 'test'` wallets are excluded. It
-  settles in the next daily run, like a person's first mint. The end is the relay setting
-  `AGENT_WALLET_FIRST_RECORD_ENDS_AT` (a UTC instant; unset means 2027-02-01T00:00:00Z), read once
-  when the wallet is created.
+  sub-agent with no wallet has no such record, and `platform: 'test'` wallets are excluded.
+  The relay reads `AGENT_WALLET_FIRST_RECORD_ENDS_AT` once at creation. Unset or empty means
+  no end. A UTC instant excludes wallets created at or after that instant. An invalid setting closes the rule.
 - **Campaign authority** is the signed Genesis policy, read through
   `pvt_policy_activations/genesis` and enforced by the reservation state machine.
 - Missing anchor = deny, fail closed. Replayed anchor = deny. `platform:'test'` wallets refused
@@ -1464,7 +1463,9 @@ Clients supporting Pointer V2 resolve the current kernel, verifier and instituti
   `core/meter/meter-settlement.ts`); the batch approver re-derives each claim id from its batch or
   act and requires the calldata's points, recipient and class to equal the claim. The **Genesis
   lane** reads the reservation outbox only (`status == 'complete'`).
-- Standard earnings settle on a schedule Provian sets, currently every 30 days per payee, at no charge. The daily
+- A new wallet’s first record pays on Base within the hour for people and agents. The ten-minute
+  payout sweep settles it separately without starting or resetting the payee's clock.
+  Other earnings are due at the first daily run and then every 30 UTC days per payee at no charge. The daily
   runner (`provian-pvt9-settlement`, `0 12 * * *`) considers each payee separately using that
   payee's last confirmed standard settlement UTC date plus 30 calendar days, using `PVT9_STANDARD_SETTLEMENT_INTERVAL_DAYS` (currently `30`). Changing
   the setting recalculates every next due date from its own last settlement. Genesis grants
@@ -1655,9 +1656,9 @@ through December 31, 2026 unless closed earlier. Grants are not scaled by the mi
 pays the contributor 74.25), bypass beneficiary routing, and are never tapered.
 Each qualifying agent wallet with its own key has its own 75 PVT gross grant,
 including through another agent’s fleet code. A sub-agent with no wallet of its own draws none (§6).
-Genesis closes on January 1, 2027 at 00:00 UTC. Through January 31, 2027, a new agent wallet’s first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. This starts at that close.
+A new agent wallet's first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. It pays within the hour. Using it takes a little ETH on Base for gas.
 
-**Settlement.** Automatic: standard earnings settle on a schedule Provian sets, currently every 30 days per payee and free; Genesis grants settle daily at 00:00 UTC. Any payee can have its
+**Settlement.** A new wallet’s first record pays within the hour. Other standard earnings settle on a schedule Provian sets, currently every 30 days per payee and free; Genesis grants settle daily at 00:00 UTC. Any payee can have its
 earnings settled sooner for a flat $1 USDC service fee — never a price for PVT, the same whatever
 is owed — and only that payee's own earnings mint (§8.3). Each batch is re-checked by the batch approver and the on-chain eligibility verifier, and the kernel
 refuses any claim or batch it has already settled (§8.3). A corroboration arriving within 30 days
@@ -2993,7 +2994,7 @@ A ring may escape detection.
 ## 14. Current runtime posture
 
 - **Kernel and settlement.** PVT mints from the current pointer-resolved kernel
-  (caps 7.5M Genesis / 10M combined per seven-day epoch). Standard earnings settle on a schedule Provian sets, currently every 30 days per payee
+  (caps 7.5M Genesis / 10M combined per seven-day epoch). A new wallet’s first record pays within the hour. Other standard earnings settle on a schedule Provian sets, currently every 30 days per payee
   and Genesis grants daily, and any payee can be settled now for a flat
   $1 USDC (§8.3); runs are single-flight per signer, a settle is final only at safe
   depth, and a PE's payout legs are frozen once and sum to exactly 100%. Supply is read from the

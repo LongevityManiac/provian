@@ -242,5 +242,11 @@ export interface MeterPendingClaim {
   readonly state: 'pending' | 'registered' | 'settled' | 'void' | 'aggregated';
   /** The payout claim that took this claim (state `aggregated`, or `settled` through it). Not in the integrity commitment. */
   readonly payout_key?: string;
+  /** Base member only. Remains indexed through aggregation and registration. */
+  readonly first_record_waiting?: boolean;
+  /** Alarm timing only. Null while withheld, then the first observed release. */
+  readonly first_record_payable_since_ms?: number | null;
+  /** A singleton payout of a first record, including an interrupted registration. */
+  readonly first_record?: true;
   readonly integrity_sha256: string;
 }

@@ -59,6 +59,7 @@ import {
 import { resolveEffectiveCycleId } from './cycle-supersede';
 import type { Firestore } from 'firebase-admin/firestore';
 import { createMeterClaimVerifier, runMeterClaimInlet, type MeterInletReport } from '../../meter/meter-settlement';
+import type { FirstRecordScope } from '../../meter/first-record-claims';
 import { payeeSettlementDue, standardSettlementIntervalDays } from './payee-settlement-interval';
 import { isMeterClaimKey } from '../../meter/meter-claims';
 import { createAttestationTopupInletSource } from './attestation-topup-inlet-source';
@@ -175,7 +176,7 @@ export function memoizedPayeeHold(read: (address: string) => Promise<string | nu
   };
 }
 
-function scheduledIssuancePayeeHold(db: Firestore): (address: string) => Promise<string | null> {
+export function scheduledIssuancePayeeHold(db: Firestore): (address: string) => Promise<string | null> {
   let checkpoint: Promise<number> | undefined;
   const finalizedBlock = () => checkpoint ??= createRecourseChainPort().finalizedBlock();
   return memoizedPayeeHold(address => issuancePayeeHold(db, address, finalizedBlock));
@@ -416,6 +417,8 @@ export interface SettlementRunOptions {
   readonly now?: () => number;
   /** The lane to SETTLE this run. Default 'both' (the operator-invoked run). */
   readonly lane?: SettlementLaneScope;
+  /** Internal sweep only, never taken from a request body. */
+  readonly firstRecords?: FirstRecordScope;
   /**
    * — an on-demand payout: settle ONLY this payee's standard-lane claims (lowercase
    * address). The global inlets are skipped (this payee's meter claims are registered alone) and
@@ -645,6 +648,14 @@ function emptyInletReport(): ClaimInletReport {
   };
 }
 
+/** A sweep has its own transaction limits and supersession chain per scheduler
+ * slot. Nonce ownership and cross-cycle recovery remain global. */
+export function settlementBaseCycleId(epoch: number, nowMs: number, scope: Pick<SettlementRunOptions, 'payee' | 'firstRecords'>): string {
+  const base = `epoch${epoch}-${new Date(nowMs).toISOString().slice(0, 10)}`;
+  if (scope.firstRecords) return base + `-first-${Math.floor(nowMs / 600_000)}`;
+  return scope.payee ? base + `-payout-${scope.payee.requestId}` : base;
+}
+
 /**
  * Inlet, then settlement.
  *
@@ -660,14 +671,15 @@ export async function runSettlement(
   const now = options.now ?? (() => Date.now());
   const target = await resolvePvt9Target(env);
   const { db } = options;
-  const payee = options.payee;
+  const { payee, firstRecords } = options;
+  if (payee && firstRecords) throw new Error('settlement_scope_conflict');
   if (payee !== undefined && !/^0x[0-9a-f]{40}$/.test(payee.address)) {
     throw new OperatorRefusal('payout_payee_invalid', 'an on-demand payout names one lowercase payee address');
   }
   if (payee !== undefined && !/^[a-z0-9_-]{6,80}$/.test(payee.requestId)) {
     throw new OperatorRefusal('payout_request_id_invalid', 'an on-demand payout carries its request id');
   }
-  const lane: SettlementLaneScope = payee !== undefined ? 'standard' : (options.lane ?? 'both');
+  const lane: SettlementLaneScope = payee !== undefined || firstRecords ? 'standard' : (options.lane ?? 'both');
   // Avoid repeating inlet scans or holding a signer while finality crosses midnight.
   // Keep the dry run and the existing unarmed / missing-key diagnostics intact.
   if (!options.dryRun && isArmed(env) && env[MINTER_KEY_ENV]?.trim() && env[APPROVER_KEY_ENV]?.trim()) {
@@ -676,14 +688,14 @@ export async function runSettlement(
       throw new Error('recourse_settlement_execution_stale');
     }
   }
-  const standardPayeeDue = payee === undefined
+  const standardPayeeDue = payee === undefined && !firstRecords
     ? payeeSettlementDue(db as unknown as Firestore, standardSettlementIntervalDays(env), now()) : undefined;
   if (lane !== 'both') log(`LANE SCOPE: this run settles the ${lane} lane only.`);
   if (payee !== undefined) log(`ON-DEMAND PAYOUT ${payee.requestId}: settling ${payee.address} only .`);
   // Standard earnings settle in daily runs on the operator-set per-payee interval, or on demand.
   // Genesis-only runs and on-demand payouts skip the global standard inlets; an on-demand
   // payout registers its own payee's claims alone.
-  const globalStandardInlets = payee === undefined && lane !== 'genesis';
+  const globalStandardInlets = payee === undefined && !firstRecords && lane !== 'genesis';
   const emptyInlet = (): ClaimInletReport => emptyInletReport();
 
   // (Finding B, C4): each lane resumes scanning where its previous
@@ -712,7 +724,7 @@ export async function runSettlement(
     );
     await saveInletCursor(db, 'standard', standardInlet.nextStartAfterKey, now());
   }
-  if (payee === undefined) {
+  if (payee === undefined && !firstRecords) {
     const genesisCursor = await loadInletCursor(db, 'genesis');
     genesisInlet = await runClaimInlet(
       { db, source: createGenesisInletSource({ db, log }), now, log },
@@ -736,12 +748,13 @@ export async function runSettlement(
   // PE METER : earnings recorded through signed batches wait as pending claims,
   // not pe_history rows. Registered here on the standard lane. Recovery escrow never holds earnings
   // an agent's claims register whether or not its key is escrowed.
-  // A Genesis-only run registers none (they wait for the weekly run); a payout registers its payee's.
+  // Genesis skips this inlet. A paid run names one payee and a first-record run names exact claims.
   const meterInlet = lane === 'genesis'
     ? null
     : await runMeterClaimInlet(db as unknown as Firestore, {
       nowMs: now(),
       log,
+      ...(firstRecords ? { firstRecords } : {}),
       ...(payee !== undefined ? { contributor: payee.address } : {}),
       ...(standardPayeeDue ? { payeeDue: standardPayeeDue } : {}),
     });
@@ -919,8 +932,7 @@ export async function runSettlement(
   // taken before anything reads a nonce or touches a batch, and handed (same worker id) to the
   // cycle runner, which renews it. A concurrent run is refused here, loudly.
   const workerId = newSettlementWorkerId(env);
-  const baseCycleId = `epoch${observation.lastOpenedEpoch}-${new Date(now()).toISOString().slice(0, 10)}`
-    + (payee !== undefined ? `-payout-${payee.requestId}` : '');
+  const baseCycleId = settlementBaseCycleId(observation.lastOpenedEpoch, now(), options);
   const leaseConfig = cycleConfig(baseCycleId, minter.address, lane, workerId);
   const signerLease = await acquireSignerLease(db, {
     signer: minter.address, workerId, nowMs: now(), leaseTtlMs: leaseConfig.leaseTtlMs,
@@ -982,6 +994,7 @@ export async function runSettlement(
       cycleDeps,
       {
         ...cycleConfig(cycleResolution.cycleId, minter.address, lane, workerId),
+        ...(firstRecords ? { firstRecordPayouts: firstRecords.payouts } : {}),
         ...(payee !== undefined ? { payee: payee.address } : {}),
       },
     );

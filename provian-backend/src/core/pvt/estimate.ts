@@ -249,7 +249,7 @@ export async function estimatePVT(
     linkageState,
     durableSubmissionPath: params.durableSubmissionPath === true,
     speechPassLive: params.speechPass !== false,
-    // The window the registration route applies, read at this instant.
+    // The creation rule the registration route applies, read at this instant.
     agentWalletFirstRecord: agentWalletFirstRecordOpenAt(Date.now()),
     ...(params.witnessClass ? { witnessClass: params.witnessClass } : {}),
     ...(params.genesisApprovalVerifier

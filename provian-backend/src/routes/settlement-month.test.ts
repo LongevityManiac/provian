@@ -15,6 +15,8 @@ jest.mock('../core/pvt/settlement/operator-runtime', () => ({
 const run = jest.mocked(runSettlement);
 const sweep = '/v1/internal/scheduler/payout-sweep';
 const collection = 'pvt_settlement_month_wait_v1';
+const wakeups = (fake: ReturnType<typeof createFakeFirestore>) =>
+  [...fake.store.keys()].filter(key => key !== 'meter_pending_index_coverage_v1/first_records').length;
 function server(db: Firestore, authorized = true) {
   const app = express();
   app.use(express.json());
@@ -38,22 +40,37 @@ it.each(['standard','genesis','both'] as const)('persists only %s scope, waits a
   for (let i=0;i<2;i++) {
     await server(db).post(path).send({ lane: lane === 'genesis' ? 'standard' : lane }).expect(202, { deferred:'settlement_month_pending',lane });
   }
-  expect(fake.store.size).toBe(1);
+  expect(wakeups(fake)).toBe(1);
   await server(db,false).post(sweep).expect(403);
   expect(run).toHaveBeenCalledTimes(2);
   await server(db).post(sweep).expect(200);
   run.mockRejectedValueOnce(new OperatorRefusal('settlement_run_in_progress','busy'));
   await server(db).post(sweep).expect(200);
-  expect(fake.store.size).toBe(1);
+  expect(wakeups(fake)).toBe(1);
   run.mockResolvedValue(completed(lane));
   await server(db).post(sweep).expect(200);
   await server(db).post(sweep).expect(200);
   expect(run).toHaveBeenCalledTimes(5);
-  expect(fake.store.size).toBe(0);
+  expect(wakeups(fake)).toBe(0);
   for (const [options] of run.mock.calls) {
     expect(options).toMatchObject({lane,dryRun:false});
     expect(options.payee).toBeUndefined();
   }
+});
+
+it('preserves a daily run when the sweep already has the signer', async () => {
+  const fake = createFakeFirestore();
+  const db = fake as unknown as Firestore;
+  run.mockRejectedValueOnce(new OperatorRefusal('settlement_run_in_progress', 'busy'));
+  await server(db).post(SETTLEMENT_RUN_PATH).send({lane:'standard'}).expect(202);
+  expect(wakeups(fake)).toBe(1);
+  run.mockResolvedValueOnce(completed('standard'));
+  await server(db).post(sweep).expect(200);
+  await server(db).post(sweep).expect(200);
+  expect(run).toHaveBeenCalledTimes(2);
+  expect(run.mock.calls[1][0]).toMatchObject({lane:'standard',dryRun:false});
+  expect(run.mock.calls[1][0].firstRecords).toBeUndefined();
+  expect(wakeups(fake)).toBe(0);
 });
 
 it('never turns a dry run, auth failure, stale ticket or failed persistence into a scheduled wakeup', async () => {
@@ -67,7 +84,7 @@ it('never turns a dry run, auth failure, stale ticket or failed persistence into
   await server(db).post(SETTLEMENT_RUN_PATH).expect(500, {error:'settlement_run_failed'});
   run.mockRejectedValueOnce(new SettlementMonthPending());
   await server(db).post(SETTLEMENT_RUN_PATH).expect(500, {error:'settlement_wait_not_saved',alarm:true});
-  expect(fake.store.size).toBe(0);
+  expect(wakeups(fake)).toBe(0);
 });
 
 it('honors the live worker, recovers an abandoned wakeup and refuses corrupted scope', async () => {
@@ -84,7 +101,7 @@ it('honors the live worker, recovers an abandoned wakeup and refuses corrupted s
   run.mockResolvedValueOnce(completed('standard'));
   await server(db).post(sweep).expect(200);
   expect(run).toHaveBeenCalledTimes(1);
-  expect(fake.store.size).toBe(0);
+  expect(wakeups(fake)).toBe(0);
 });
 
 it('alarms once on a stopped cycle without consuming the daily retry budget or starving another lane', async () => {

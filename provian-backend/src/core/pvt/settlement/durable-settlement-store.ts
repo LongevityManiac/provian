@@ -230,6 +230,8 @@ export interface ClaimLedgerRow {
   readonly settled_tx_hash: string | null;
   readonly created_at: number;
   readonly settled_at: number | null;
+  /** This payment neither starts nor restarts the standard interval. */
+  readonly first_record?: true;
   /** Operational coordination only; never part of a claim or settlement digest. */
   readonly reserved_batch_id?: string | null;
   /** Terminal pre-settlement removal proved by a checked-in bug detector. */
@@ -389,6 +391,7 @@ export function ledgerRowFromInput(input: NewClaimInput, nowMs: number): ClaimLe
   if (input.lane === 'standard') {
     return {
       ...base,
+      ...(input.first_record ? { first_record: true as const } : {}),
       beneficiary_class: input.beneficiary_class,
       record_points_atomic: input.record_points_atomic,
     };
@@ -1195,6 +1198,8 @@ export interface SettlementBatchDoc {
   /** First confirmed application clock; repairs preserve it. */
   readonly settled_at_ms?: number;
   readonly payees?: readonly string[];
+  /** Absent on historical batches. A mixed batch advances only ordinary payees. */
+  readonly interval_payees?: readonly string[];
   readonly payee_clocks_before?: Readonly<Record<string, Record<string, unknown> | null>>;
   readonly writebacks_complete: boolean;
   readonly created_at: number;
@@ -1245,6 +1250,7 @@ export async function reserveBatch(
     totalMintedAtomic: bigint;
     calldata: string;
     members: readonly BatchMemberRecord[];
+    firstRecordPayouts?: ReadonlyMap<string, string>;
   },
 ): Promise<ReserveBatchResult> {
   if (!isSettleableHash(params.batchId)) throw new Error('reserveBatch: invalid batch id');
@@ -1289,6 +1295,15 @@ export async function reserveBatch(
     if (demotionSnaps.some((snap) => snap.exists) || unsettleable.length > 0) {
       return { kind: 'refused', reason: 'claim_not_settleable', claimKeys: unsettleable };
     }
+    const firstRecords = memberSnaps.map(s => {
+      const row = s.data();
+      if (!params.firstRecordPayouts) return row?.first_record === true;
+      return row?.lane === 'standard' && row.leg === 'sole' && typeof row.pe_id === 'string'
+        && typeof row.claim_id === 'string' && params.firstRecordPayouts.get(row.pe_id) === row.claim_id;
+    });
+    if (params.firstRecordPayouts && firstRecords.includes(false)) return { kind: 'refused', reason: 'claim_not_settleable' };
+    const intervalPayees = memberSnaps.filter((_, i) => !firstRecords[i]).map(s => s.data()?.contributor)
+      .filter((p): p is string => typeof p === 'string');
     const nonce = cycle.next_nonce;
     const batch: SettlementBatchDoc = {
       schema_version: SETTLEMENT_BATCH_SCHEMA,
@@ -1305,6 +1320,7 @@ export async function reserveBatch(
       reserved_nonce: nonce,
       calldata: params.calldata,
       members: params.members,
+      ...(firstRecords.includes(true) ? { interval_payees: [...new Set(intervalPayees)] } : {}),
       payees: [...new Set(memberSnaps.map(s => s.data()?.contributor).filter((p): p is string => typeof p === 'string'))],
       status: 'reserved',
       dead_reason: null,
@@ -1319,9 +1335,10 @@ export async function reserveBatch(
       ...cursorEndIndexOf(params.cursorEnd),
     };
     txn.create(batchRef, batch as unknown as Record<string, unknown>);
-    for (const ref of memberRefs) {
-      txn.set(ref, { reserved_batch_id: batch.batch_id }, { merge: true });
-    }
+    memberRefs.forEach((ref, i) => {
+      // Also covers a singleton registered before the first-record sweep existed.
+      txn.set(ref, { reserved_batch_id: batch.batch_id, ...(firstRecords[i] ? { first_record: true } : {}) }, { merge: true });
+    });
     txn.set(cycleRef, {
       ...cycle,
       next_nonce: nonce + 1,
@@ -1725,12 +1742,13 @@ export async function applyConfirmedBatch(
     const actualFee = BigInt(attempt.mined.gas_used) * BigInt(attempt.mined.effective_gas_price_wei);
     const worstCaseFee = attempt.observed ? 0n : BigInt(attempt.max_fee_per_gas_wei) * BigInt(attempt.gas_limit);
     const reserved = BigInt(cycle.consumed.fee_wei_reserved);
+    const clockPayees = batch.interval_payees ?? batch.payees ?? [];
     const clockRefs = batch.lane === 'standard'
-      ? (batch.payees ?? []).map(p => db.collection(PAYEE_SETTLEMENT_CLOCK_COLLECTION).doc(p)) : [];
+      ? clockPayees.map(p => db.collection(PAYEE_SETTLEMENT_CLOCK_COLLECTION).doc(p)) : [];
     const clockSnaps = await Promise.all(clockRefs.map(ref => txn.get(ref)));
     const clocksBefore: Record<string, Record<string, unknown> | null> = {};
     clockRefs.forEach((ref, i) => {
-      const payee = (batch.payees ?? [])[i];
+      const payee = clockPayees[i];
       clocksBefore[payee] = clockSnaps[i].data() ?? null;
       txn.set(ref, { payee, batch_id: batch.batch_id, last_settled_at_ms: params.nowMs });
     });
@@ -2367,11 +2385,16 @@ export async function holdClaims(
       if (row.settled !== false) return false;
       if (typeof row.reserved_batch_id === 'string' && row.reserved_batch_id.length > 0) return false;
       const count = (row.hold?.count ?? 0) + 1;
+      // Shorten only a single transient approval refusal on a first record.
+      // Mixed reasons, unknown evidence and actual blocks retain full backoff.
+      const transient = row.first_record === true && hold.reason === 'candidate_ineligible'
+        && (hold.detail === 'mint_compliance_jurisdiction_unknown_read_error'
+          || hold.detail === 'mint_compliance_sdn_unavailable');
       const next: ClaimHold = {
         reason: hold.reason,
         detail: hold.detail.slice(0, 500),
         held_at_ms: params.nowMs,
-        retry_at_ms: params.nowMs + claimHoldBackoffMs(count),
+        retry_at_ms: params.nowMs + (transient ? 5 * 60_000 : claimHoldBackoffMs(count)),
         count,
       };
       // `held` is a flat, equality-queryable mirror of `hold !== null`: the reconciler asks the

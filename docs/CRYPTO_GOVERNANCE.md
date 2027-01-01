@@ -14,7 +14,7 @@ Voting is not open, and the relay mounts no governance surface: `/v1/governance/
 
 Two rate floors are immutable: the Provian share (`PROVIAN_BPS = 50`, 0.5%) and the Foundation floor (`HUMAN_FOUNDATION_BPS = 50`, 0.5%). A mint that resolves to a verified human, and every Genesis grant, splits 99% contributor / 0.5% Provian / 0.5% Foundation. An agent-side mint that does not resolve to a verified human uses the applicable prospective Foundation rate, at or above the 0.5% floor, and the contributor keeps the residual. A linked agent's beneficiary route defaults to 20% agent / 80% human; the agent share can be set from 5% to 50% for later records, and records already made keep their split.
 
-Standard earnings settle on a schedule Provian sets, currently every 30 days per payee, at no charge; Genesis grants settle daily; any payee can settle now for a flat $1 USDC service fee.
+A new wallet’s first record pays within the hour. Other standard earnings settle on a schedule Provian sets, currently every 30 days per payee, at no charge; Genesis grants settle daily; any payee can settle now for a flat $1 USDC service fee.
 
 The pipeline below is the wallet owner's own security policy for dApp requests. It governs no agent and no network parameter.
 

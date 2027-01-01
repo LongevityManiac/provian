@@ -30,6 +30,7 @@ import {
   type PayoutResponse,
 } from '../core/payout/on-demand-payout';
 import { encodeHeaderJson, PAYOUT_NETWORK, payoutPaymentRequired } from '../core/payout/payout-terms';
+import { sweepFirstRecords } from '../core/pvt/settlement/first-record-sweep';
 import { retryScheduledMonths } from '../core/pvt/settlement/month-retry';
 import { resolveHumanPayee } from '../core/payout/human-payee';
 import { enqueueRelayTask, type RelayTask } from '../core/witnesses/github-task-queue';
@@ -224,12 +225,7 @@ export function createPayoutRouter(deps: PayoutRouterDeps): Router {
       return;
     }
     try {
-      // Advance already-paid requests first. Scheduled month waits are independent
-      // of the fee service and cannot originate from an individual payout request.
-      const summary = await (async () => {
-        const payout = deps.payoutDeps();
-        return payout === null ? { skipped: 'payout_not_configured' } : sweepPayouts(payout);
-      })().finally(() => retryScheduledMonths(deps.db));
+      const summary = await runPayoutSweep(deps);
       res.json(summary);
     } catch (error) {
       console.error('[payout-sweep] FAILED', error instanceof Error ? error.message : error);
@@ -238,4 +234,19 @@ export function createPayoutRouter(deps: PayoutRouterDeps): Router {
   });
 
   return router;
+}
+
+/** Scheduler-authenticated caller only. Keep the three users of the signer serial.
+ * Each gets its turn even after a failure, which still reaches the scheduler. */
+export async function runPayoutSweep(deps: Pick<PayoutRouterDeps, 'db' | 'payoutDeps'>) {
+  try {
+    const payout = deps.payoutDeps();
+    return payout === null ? { skipped: 'payout_not_configured' } : await sweepPayouts(payout);
+  } finally {
+    try {
+      await retryScheduledMonths(deps.db);
+    } finally {
+      await sweepFirstRecords(deps.db);
+    }
+  }
 }

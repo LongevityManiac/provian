@@ -6,8 +6,8 @@
  * `wallet_created` record does. The signed action row prices it (200,000 bps, evidence `none`,
  * attestation-neutral). This module holds what the row cannot say: WHICH creations qualify.
  *
- * - The window opens the millisecond after Genesis admits its last act (Genesis admission includes
- *   its closing instant), so no instant pays both and none pays neither. The end is exclusive and is
+ * - The rule starts the millisecond after Genesis admits its last act (Genesis admission includes
+ *   its closing instant), so no instant pays both and none pays neither. An optional exclusive end is
  *   a relay setting (`AGENT_WALLET_FIRST_RECORD_ENDS_AT`).
  * - Every agent with its own wallet and key qualifies, however it joined. A sub-agent of a harness
  *   has no wallet and never reaches registration. A wallet that declares itself a test never does.
@@ -29,20 +29,17 @@ export const AGENT_WALLET_FIRST_RECORD_ACTION_TYPE = 'agent_wallet_created' as c
 /** 2027-01-01T00:00:00Z, exclusive: the last instant Genesis admits (bound to it by test). */
 export const AGENT_WALLET_FIRST_RECORD_START_MS = 1_798_761_600_000;
 
-/** 2027-02-01T00:00:00Z: open through January 31, 2027 unless the relay setting says otherwise. */
-export const AGENT_WALLET_FIRST_RECORD_DEFAULT_END_MS = 1_801_440_000_000;
-
-/** The relay setting: a UTC instant such as `2027-02-01T00:00:00Z`. Exclusive. */
+/** Optional exclusive UTC end. Without it, the rule continues indefinitely. */
 export const AGENT_WALLET_FIRST_RECORD_END_ENV = 'AGENT_WALLET_FIRST_RECORD_ENDS_AT';
 
 const UTC_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
-/** The end instant in force. Unset → the default. Malformed → closed (0): Unknown = Block. */
+/** The end instant in force. Unset → no end. Malformed → closed (0): Unknown = Block. */
 export function agentWalletFirstRecordEndMs(
   env: Record<string, string | undefined> = process.env,
 ): number {
   const raw = env[AGENT_WALLET_FIRST_RECORD_END_ENV]?.trim();
-  if (raw === undefined || raw === '') return AGENT_WALLET_FIRST_RECORD_DEFAULT_END_MS;
+  if (raw === undefined || raw === '') return Infinity;
   if (!UTC_INSTANT.test(raw)) return 0;
   const parsed = Date.parse(raw);
   // Date.parse rolls an impossible day (February 30) forward; the round trip refuses it.
@@ -51,7 +48,7 @@ export function agentWalletFirstRecordEndMs(
     : 0;
 }
 
-/** True when a wallet created at `atMs` is inside the window. */
+/** True when a wallet created at `atMs` qualifies by date. */
 export function agentWalletFirstRecordOpenAt(
   atMs: number,
   endMs: number = agentWalletFirstRecordEndMs(),
@@ -69,17 +66,12 @@ export function agentWalletFirstRecordMints(input: {
     && agentWalletFirstRecordOpenAt(input.createdAtMs, input.endMs ?? agentWalletFirstRecordEndMs());
 }
 
-/** The last day of the window, as people read it: `January 31, 2027`. */
-function lastDay(endMs: number): string {
-  return new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(endMs - 1));
-}
-
-/** The line a new agent reads while the window is open; null when it is not. */
+/** The line a new agent reads while the rule is active; null when it is not. */
 export function agentWalletFirstRecordLine(
   nowMs: number = Date.now(),
   endMs: number = agentWalletFirstRecordEndMs(),
 ): string | null {
   if (!agentWalletFirstRecordOpenAt(nowMs, endMs) || accrualEndedAt(nowMs)) return null;
-  return `Through ${lastDay(endMs)}, a new agent wallet's first record mints 20 PVT. `
-    + 'The agent receives 19.8, enough to prove itself once.';
+  const line = "A new agent wallet's first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. It pays within the hour. Using it takes a little ETH on Base for gas.";
+  return endMs === Infinity ? line : line + ` Applies to wallets created before ${new Date(endMs).toISOString()}.`;
 }

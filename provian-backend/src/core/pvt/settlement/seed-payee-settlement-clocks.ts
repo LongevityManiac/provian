@@ -13,6 +13,7 @@ export async function seedPayeeSettlementClocks(db: Firestore,
   const retained = new Map<string, number>();
   await scanQueryUnordered(db.collection('pvt9_claim_ledger_v1').where('lane', '==', 'standard').where('settled', '==', true), 250, async doc => {
     const row = doc.data();
+    if (row.first_record === true) return;
     if (typeof row.settled_batch_id !== 'string' || !Number.isSafeInteger(row.settled_at) || row.settled_at < 0) throw new Error('payee_clock_legacy_time_invalid');
     retained.set(row.settled_batch_id, Math.max(retained.get(row.settled_batch_id) ?? 0, Number(row.settled_at)));
   });
@@ -20,6 +21,7 @@ export async function seedPayeeSettlementClocks(db: Firestore,
   await scanQueryUnordered(db.collection('pvt9_settlement_batches_v1').where('lane', '==', 'standard')
     .where('status', '==', 'confirmed').where('applied', '==', true), 250, async doc => {
     const batch = doc.data() as SettlementBatchDoc;
+    if (batch.interval_payees?.length === 0) return;
     const decoded = decodeSettlementCalldata(batch.calldata);
     if (decoded.kind !== 'standard' || decoded.header.batchId.toLowerCase() !== batch.batch_id.toLowerCase()) throw new Error('payee_clock_legacy_batch_invalid');
     const chainTime = await confirmedTime(batch);
@@ -29,6 +31,7 @@ export async function seedPayeeSettlementClocks(db: Firestore,
     for (const recipient of decoded.recipients) {
       const payee = recipient.contributor.toLowerCase();
       if (!/^0x[a-f0-9]{40}$/.test(payee)) throw new Error('payee_clock_legacy_payee_invalid');
+      if (batch.interval_payees && !batch.interval_payees.includes(payee)) continue;
       if (time > (latest.get(payee)?.time ?? -1)) latest.set(payee, { time, batchId: batch.batch_id });
     }
   });

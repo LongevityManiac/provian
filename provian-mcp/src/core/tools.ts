@@ -129,7 +129,7 @@ import type {
 } from './types';
 
 /** Version reported by both transports. Keep in sync with provian-mcp/package.json. */
-export const PROVIAN_MCP_VERSION = '2.2.1';
+export const PROVIAN_MCP_VERSION = '2.2.2';
 export const PROVIAN_MCP_SERVER_NAME = 'provian';
 
 const ELIGIBILITY_DISCLAIMER =
@@ -2862,13 +2862,13 @@ const getPvtBalance: ProvianToolDef = {
   },
 };
 
-// On-demand payout. Standard earnings settle on a schedule Provian sets, currently every 30 days for free;
+// On-demand payout. A new wallet’s first record pays within the hour. Other standard earnings settle on a schedule Provian sets, currently every 30 days for free;
 // the $1 USDC fee settles this agent's earnings now. The MCP server holds no key, so the tool
 // quotes and relays a payment the agent signed (or points at `provian payout --yes`, which signs).
 const requestPayoutTool: ProvianToolDef = {
   name: 'request_payout',
   description:
-    'Settle YOUR PVT earnings now instead of waiting for the free scheduled settlement, currently every 30 days, for a flat $1 USDC service fee ' +
+    'A new wallet’s first record pays within the hour. Settle YOUR other PVT earnings now instead of waiting for the free scheduled settlement, currently every 30 days, for a flat $1 USDC service fee ' +
     '(x402, exact scheme, USDC on Base, paid from your own wallet to Provian; it is the same fee whatever you are owed and it ' +
     'is never a price for PVT). With no arguments it QUOTES: what is ready to settle and the x402 requirement to sign — ' +
     'nothing is charged, and nothing is ever charged when nothing is ready or Base gas is above the fee. To pay, sign the ' +

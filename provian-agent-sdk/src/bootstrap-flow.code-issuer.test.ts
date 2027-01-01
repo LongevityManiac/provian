@@ -71,7 +71,7 @@ describe('what a new wallet\'s first record mints', () => {
     walletId: 'w', address: '0x1', recoveryEscrowed: true, deviceRegistered: true, observerStarted: true,
     commonsJoined: false, linkRequested: true, linkStatus: 'linked', notes: [],
   };
-  const line = "Through January 31, 2027, a new agent wallet's first record mints 20 PVT. The agent receives 19.8, enough to prove itself once.";
+  const line = "A new agent wallet's first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. It pays within the hour. Using it takes a little ETH on Base for gas.";
   it('prints the relay\'s own sentence, and says nothing when the relay sent none', () => {
     expect(firstRecordLineOf({ first_record: line })).toBe(line);
     expect(renderBootstrapOutcome({ ...base, firstRecordLine: line }).stdout).toContain(`    ${line}`);
