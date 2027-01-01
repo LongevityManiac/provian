@@ -5899,7 +5899,7 @@
       "ringExcluded": "Usos descartados por formarem um círculo",
       "moneyFinancial": "Transações financeiras testemunhadas",
       "moneyInbound": "Pagamentos recebidos testemunhados",
-      "repeatPayers": "Pagadores independentes que pagaram pelo menos duas vezes",
+      "repeatPayers": "Pagadores independentes que lhes pagaram em pelo menos dois dias diferentes",
       "independentPayers": "Pessoas independentes que pagaram",
       "escrowsCompleted": "Trabalhos com escrow concluídos",
       "promisesFulfilled": "Promessas cumpridas",

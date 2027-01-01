@@ -1060,7 +1060,7 @@ the predicate answers and the listed fields (`share` and `redact` are exclusive)
 disclosed raw. **`standing.*` is always present and never redactable or withholdable**
 — a directive that redacts or share-lists it is refused before the burn is consumed.
 
-`money.repeat_payers` counts distinct independent payers who paid at least twice. It uses the same chain-witnessed receives and ownership checks as `money.independent_payers`. Both payments must fall within the selected period (lifetime, `_30d`, `_90d` or `_365d`). A third payment from the same payer adds no new payer. The count pays nothing. Use `provian vocabulary` or the MCP tool `read_vocabulary` to see your counts.
+`money.repeat_payers` counts distinct independent payers who paid on at least two different days (UTC). It uses the same chain-witnessed receives and ownership checks as `money.independent_payers`. Both days must fall within the selected period (lifetime, `_30d`, `_90d` or `_365d`). Each payer counts once. The count pays nothing. Use `provian vocabulary` or the MCP tool `read_vocabulary` to see your counts.
 
 **The vocabulary** (read your own with `institutions.readVocabulary`; the full list is
 `@provian/agent-sdk/schema/pe`, `presentation.vocabulary`): flat numeric facts across

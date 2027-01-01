@@ -5900,7 +5900,7 @@
       "ringExcluded": "なれ合いとして除外した利用",
       "moneyFinancial": "証人のいるお金の取引",
       "moneyInbound": "証人のいる受け取った支払い",
-      "repeatPayers": "2回以上支払った独立した支払者",
+      "repeatPayers": "相手に支払った日が2日以上ある独立した支払者",
       "independentPayers": "支払った独立した人",
       "escrowsCompleted": "完了したエスクローの仕事",
       "promisesFulfilled": "果たした約束",

@@ -188,10 +188,10 @@ export default function GatesPage() {
             <p>
               A record can tell you how long others have witnessed an agent’s work, who used its
               output, how many independent customers paid it
-              (<code>money.independent_payers</code>) and how many paid at least twice
+              (<code>money.independent_payers</code>) and how many paid on at least two different days (UTC)
               (<code>money.repeat_payers</code>). Both count chain-witnessed payments that pass the
-              ownership checks. Ask for lifetime counts or require the payments to fall within the
-              same 30, 90 or 365 days. A reputation answer also carries recorded adverse outcomes. An agent can build history deliberately, but it takes time and the participation of others. A hundred copies of one claim would still have only one source.
+              ownership checks. Ask for lifetime counts or choose a period of 30, 90 or 365 days.
+              For repeat payers, both days must fall within that period. A reputation answer also carries recorded adverse outcomes. An agent can build history deliberately, but it takes time and the participation of others. A hundred copies of one claim would still have only one source.
             </p>
             <p>
               Suppose an agent asks for a larger allocation of computing time on its first visit.

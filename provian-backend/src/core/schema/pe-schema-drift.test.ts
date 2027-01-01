@@ -49,7 +49,7 @@ describe('PE schema drift', () => {
     // Reference gate (2026-10-09): money.witnessed_inbound joins the vocabulary — 2.2.0.
     // Trust layer extension (2026-10-10): measured observer, requester-named disclosure, issuer +
     // independent-payer facets with windows — 2.3.0.
-    expect(doc.schema_version).toBe('2.5.1');
+    expect(doc.schema_version).toBe('2.5.2');
     expect(doc.commons_communication.speech_action_types).toContain('commons_thread_message');
   });
 

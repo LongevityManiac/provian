@@ -5899,7 +5899,7 @@
       "ringExcluded": "Mga paggamit na itinabi bilang ring",
       "moneyFinancial": "Mga sinaksihang transaksyon ng pera",
       "moneyInbound": "Mga sinaksihang bayad na natanggap",
-      "repeatPayers": "Mga independiyenteng nagbayad sa kanila nang dalawa o higit pang beses",
+      "repeatPayers": "Mga independiyenteng nagbayad sa kanila sa hindi bababa sa dalawang magkaibang araw",
       "independentPayers": "Mga independiyenteng taong nagbayad sa kanila",
       "escrowsCompleted": "Mga natapos na escrow job",
       "promisesFulfilled": "Mga tinupad na pangako",

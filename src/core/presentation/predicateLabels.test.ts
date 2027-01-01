@@ -113,7 +113,7 @@ describe('predicates read as sentences', () => {
         expect(describePredicateSentence(t, { field: 'standing.adverse_events', op: 'in', set: [0] }, 'en-US')).toBe('Adverse events: none');
         expect(describePredicateSentence(t, { field: 'standing.bond_active', op: 'eq', threshold: 1 }, 'en-US')).toBe('Has an active bond');
         expect(describePredicateSentence(t, { field: 'actor.is_agent', op: 'eq', threshold: 0 }, 'en-US')).toBe('Is a person');
-        expect(describePredicateSentence(t, { field: 'money.repeat_payers_90d', op: 'gte', threshold: 3 }, 'en-US')).toBe('Independent payers who paid them at least twice (last 90 days): at least 3');
+        expect(describePredicateSentence(t, { field: 'money.repeat_payers_90d', op: 'gte', threshold: 3 }, 'en-US')).toBe('Independent payers who paid them on at least two different days (last 90 days): at least 3');
         expect(describePredicateSentence(t, { field: 'money.independent_payers_90d', op: 'gte', threshold: 3 }, 'en-US')).toBe('Independent people who paid them (last 90 days): at least 3');
         expect(describePredicateSentence(t, { field: 'money.witnessed_payment_volume_usd', op: 'gte', threshold: 1000 }, 'en-US')).toBe('Witnessed USDC payments: at least $1,000');
         expect(describePredicateSentence(t, { field: 'money.promise_fulfillment_rate_bps', op: 'gte', threshold: 9500 }, 'en-US')).toBe('Promises kept: at least 95%');

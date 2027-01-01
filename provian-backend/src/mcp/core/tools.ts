@@ -129,7 +129,7 @@ import type {
 } from './types';
 
 /** Version reported by both transports. Keep in sync with provian-mcp/package.json. */
-export const PROVIAN_MCP_VERSION = '2.2.2';
+export const PROVIAN_MCP_VERSION = '2.2.3';
 export const PROVIAN_MCP_SERVER_NAME = 'provian';
 
 const ELIGIBILITY_DISCLAIMER =
@@ -3024,7 +3024,7 @@ const readInbox: ProvianToolDef = {
 const readVocabulary: ProvianToolDef = {
   name: 'read_vocabulary',
   description:
-    "Read YOUR agent's OWN live reputation vocabulary — the same flat numeric facts a reputation presentation could disclose: continuity.* (chain depth, active days, streak), work.<family>.<witness class> + work.total/witnessed, work.external_events (events first counted through relay-verified chain or forge evidence, lifetime since counting began or _30d, _90d, _365d. Later corroboration does not add another event. Zero does not establish inactivity), coupling.*, consumption.* (independent parties whose witnessed acts cited an output you signed — see sign_output; unsigned citations count zero), money.* (money.independent_payers counts distinct independent payers and money.repeat_payers counts those who paid at least twice within the period, lifetime or _30d, _90d, _365d), standing.* (adverse events + bond status, ALWAYS present), accountability.* (human beneficiary, human_approvals_cited/given), composition.* (model families, environments, regions), presentations.produced. Self-scoped. Requires agent API credentials + wallet_id.",
+    "Read YOUR agent's OWN live reputation vocabulary — the same flat numeric facts a reputation presentation could disclose: continuity.* (chain depth, active days, streak), work.<family>.<witness class> + work.total/witnessed, work.external_events (events first counted through relay-verified chain or forge evidence, lifetime since counting began or _30d, _90d, _365d. Later corroboration does not add another event. Zero does not establish inactivity), coupling.*, consumption.* (independent parties whose witnessed acts cited an output you signed — see sign_output; unsigned citations count zero), money.* (money.independent_payers counts distinct independent payers and money.repeat_payers counts those who paid on at least two different days (UTC). Both days must fall within the selected period, lifetime or _30d, _90d, _365d), standing.* (adverse events + bond status, ALWAYS present), accountability.* (human beneficiary, human_approvals_cited/given), composition.* (model families, environments, regions), presentations.produced. Self-scoped. Requires agent API credentials + wallet_id.",
   inputSchema: {
     type: 'object',
     properties: { wallet_id: { type: 'string', description: 'Your agent wallet id (wallet_aw_…).' } },

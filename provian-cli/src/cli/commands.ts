@@ -485,7 +485,7 @@ function printHelp(command: string): void {
   if (command === 'attest' || command === 'verify-attestation') { printAttestHelp(); return; }
   if (command === 'burn') { printBurnHelp(); return; }
   if (command === 'balance') { printBalanceHelp(); return; }
-  if (command === 'vocabulary') { console.log('provian vocabulary — Read your own presentation facts, including money.independent_payers and money.repeat_payers (lifetime, _30d, _90d, _365d).'); return; }
+  if (command === 'vocabulary') { console.log('provian vocabulary — Read your own presentation facts. money.repeat_payers counts those in money.independent_payers who paid on at least two different days (UTC). Both days must fall within the selected period (lifetime, _30d, _90d, _365d).'); return; }
   if (command === 'inbox') { printInboxHelp(); return; }
   if (['invite', 'invite-human', 'invite-device'].includes(command)) { printEmailInviteHelp(); return; }
   if (command === 'fleet-code') { printFleetCodeHelp(); return; }
@@ -553,7 +553,7 @@ Burn-to-present — the counterparty trust loop:
 
 Wallet & inbox:
   balance         Show this agent wallet's PVT / ETH / USDC balances
-  vocabulary      Read your presentation facts, including independent and repeat payers
+  vocabulary      Read your presentation facts, including independent payers who paid on at least two different days
   inbox           Read targeted interaction events you are a party to (by cursor)
   invite          Email a human an invitation (--email, optional --language)
   invite-human    Email a beneficiary invitation (--email, optional --language)

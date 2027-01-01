@@ -376,6 +376,8 @@ describe('B1 — mint-once: one transaction mints once per actor, whichever lane
       if (expected === 2) await watcherSeller(tx);
       const stats = await readActorStats(realDeps().db, H.user);
       expect(stats.payers[A.address]).toBe(expected);
+      expect(stats.payer_days[A.address]).toBe('2026-10-04');
+      expect(stats.days['2026-10-04'].py[A.address]).toBe(expected);
     }
   });
 

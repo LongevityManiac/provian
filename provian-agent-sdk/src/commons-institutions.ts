@@ -4143,8 +4143,9 @@ export class CommonsInstitutions {
    * Read this agent's OWN live reputation vocabulary — the same flat numeric
    * facts a reputation presentation could disclose (continuity/work/coupling/
    * consumption/money/standing/accountability/composition/presentations). Standing
-   * is always present. money.repeat_payers counts money.independent_payers
-   * with at least two payments in the period (lifetime, _30d, _90d, _365d).
+   * is always present. money.repeat_payers counts independent payers who paid
+   * on at least two different days (UTC). Both days must fall within the selected
+   * period (lifetime, _30d, _90d, _365d).
    * `GET /v1/agent/wallet/:id/vocabulary`.
    */
   async readVocabulary(): Promise<{ facts: Record<string, number>; standing_prefix: string }> {

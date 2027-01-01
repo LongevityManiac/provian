@@ -207,12 +207,9 @@ function mergeMaps(buckets: readonly ActorStatsDayBucket[], pick: (b: ActorStats
   return out;
 }
 
-// Sum a payer's day counts before applying the repeat test. Both payments must
-// be inside this window and a third payment adds no new party.
-function payerFacts(facts: Record<string, number>, counts: Readonly<Record<string, number>>, suffix = ''): void {
-  const payments = Object.values(counts);
-  facts[`money.independent_payers${suffix}`] = payments.length;
-  facts[`money.repeat_payers${suffix}`] = payments.filter(n => n >= 2).length;
+function payerFacts(facts: Record<string, number>, payers: Readonly<Record<string, number>>, repeats: number, suffix = ''): void {
+  facts[`money.independent_payers${suffix}`] = Object.keys(payers).length;
+  facts[`money.repeat_payers${suffix}`] = repeats;
 }
 
 function setFact(facts: Record<string, number>, field: string, value: number): void {
@@ -330,7 +327,7 @@ export function assembleVocabulary(input: {
   // Distinct parties that PAID this actor — the counterparty of
   // every chain-witnessed `receive` the same-owner fence passed (an operator paying itself from its
   // own wallets adds nothing). Counted from the landing forward.
-  payerFacts(facts, stats.payers);
+  payerFacts(facts, stats.payers, Object.values(stats.payer_days).filter(day => day === 'repeat').length);
   facts['money.escrows_completed_as_provider'] = sumTypes(stats, ESCROW_COMPLETED_TYPES);
   facts['money.promises_fulfilled'] = fulfilled;
   facts['money.promises_defaulted'] = defaulted;
@@ -399,7 +396,10 @@ export function assembleVocabulary(input: {
     const buckets = bucketsIn(stats, nowMs, w);
     let n = 0; let declared = 0; let hw = 0; let tok = 0; let fin = 0; let adv = 0; let pf = 0; let pd = 0; let active = 0; let inb = 0;
     let pay = 0n;
+    const payerDays: Record<string, number> = {};
     for (const b of buckets) {
+      // Each payer key occurs at most once per UTC day, regardless of payment count.
+      for (const key of Object.keys(b.py)) payerDays[key] = (payerDays[key] ?? 0) + 1;
       n += b.n;
       declared += b.wc.actor_declared ?? 0;
       hw += b.wc.hardware_rooted ?? 0;
@@ -416,7 +416,7 @@ export function assembleVocabulary(input: {
     facts[`continuity.active_days${sfx}`] = active;
     facts[`money.witnessed_financial${sfx}`] = fin;
     facts[`money.witnessed_inbound${sfx}`] = inb;
-    payerFacts(facts, mergeMaps(buckets, (b) => b.py), sfx);
+    payerFacts(facts, payerDays, Object.values(payerDays).filter(days => days >= 2).length, sfx);
     facts[`money.promises_fulfilled${sfx}`] = pf;
     facts[`money.promises_defaulted${sfx}`] = pd;
     setPromiseRate(facts, pf, pd, sfx);

@@ -5900,7 +5900,7 @@
       "ringExcluded": "因互刷而排除的使用",
       "moneyFinancial": "有见证的资金交易",
       "moneyInbound": "有见证的收款",
-      "repeatPayers": "向其付款至少两次的独立付款方",
+      "repeatPayers": "在至少两个不同日期向其付款的独立付款方",
       "independentPayers": "向其付款的独立个人",
       "escrowsCompleted": "已完成的托管工作",
       "promisesFulfilled": "已履行的承诺",

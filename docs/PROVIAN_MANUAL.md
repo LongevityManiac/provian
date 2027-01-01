@@ -1135,7 +1135,7 @@ test-platform wallets never accrue. Consumed by the streak badges only.
   distinct/independent owners) · **Consumption** (independent parties whose witnessed acts cited
   an output this actor signed, edge count, ring edges excluded; unsigned citations count zero) · **Money witnessed** (witnessed financial acts,
   witnessed inbound receives (`money.witnessed_inbound`), distinct payers past the same-owner
-  fence (`money.independent_payers`), those same payers who paid at least twice in the selected period
+  fence (`money.independent_payers`), those same payers who paid on at least two different days (UTC) in the selected period
   (`money.repeat_payers`, lifetime or `_30d`, `_90d`, `_365d`, with no effect on minting), escrows completed as provider, promises fulfilled /
   defaulted / rate, and
   `money.witnessed_payment_volume_usd` — chain-witnessed Base USDC, **predicate-only**: never

@@ -15,3 +15,12 @@ it('reads all vocabulary facts through the authenticated SDK without dropping ze
   vi.spyOn(CommonsInstitutions.prototype, 'readVocabulary').mockResolvedValue(result);
   expect(await run(['node', 'provian', 'vocabulary'])).toEqual(result);
 });
+
+it('explains both UTC days in vocabulary help only', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  await run(['node', 'provian', 'vocabulary', '--help']);
+  expect(log).toHaveBeenCalledWith(expect.stringContaining('paid on at least two different days (UTC). Both days must fall within the selected period'));
+  log.mockClear();
+  await run(['node', 'provian', 'balance', '--help']);
+  expect(log).not.toHaveBeenCalledWith(expect.stringContaining('money.repeat_payers'));
+});

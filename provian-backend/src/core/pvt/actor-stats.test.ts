@@ -1,6 +1,6 @@
 /** Actor stats: the reputation vocabulary's incrementally-maintained counters. */
 import {
-  applyActorStatsBump, emptyActorStats, deriveCompositionSignals, modelFamilyOf, attestationRank, statsKey,
+  derivePayerDays, emptyDayBucket, applyActorStatsBump, emptyActorStats, deriveCompositionSignals, modelFamilyOf, attestationRank, statsKey,
   bumpActorStats, readActorStats, coerceActorStats, serializeActorStats, measurementKey, hardwareMeasurementOf,
   ACTOR_STATS_MAX_FACET_KEYS, ACTOR_STATS_MAX_DAY_FACET_KEYS, ACTOR_STATS_COLLECTION, ACTOR_STATS_DAY_WINDOW_DAYS,
   ACTOR_STATS_SCHEMA_V1, utcDayKey, issuerKey, inboundPayerKey, withInboundPayer, encodeDayBucket, decodeDayBucket,
@@ -520,6 +520,46 @@ describe('2026-10-10 inbound payers — chain-witnessed receives the same-owner 
     expect(relay.days[utcDayKey(T0)].inb).toBe(1); // still an inbound row (same rule as money.witnessed_inbound)
   });
 
+  it('derives days only from known payers and decodes partial or malformed maps strictly', () => {
+    const payers = { both: 2, same: 2, pruned: 3, unknown: 2, single: 1 };
+    const days = {
+      '2026-09-15': { ...emptyDayBucket(), py: { both: 1, same: 2, pruned: 2, extra: 1 } },
+      '2026-09-16': { ...emptyDayBucket(), py: { both: 1, extra: 1 } },
+    };
+    const derived = { both: 'repeat', same: '2026-09-15', pruned: 'repeat' };
+    expect(derivePayerDays(payers, days)).toEqual(derived);
+    const raw = serializeActorStats({ ...emptyActorStats('a'), payers, days });
+    expect(coerceActorStats('a', { ...raw, payer_days: {
+      unknown: '2026-02-29', single: 1, same: 'REPEAT', extra: 'repeat',
+    } }).payer_days).toEqual(derived);
+    const decoded = coerceActorStats('a', { ...raw, payer_days: { unknown: 'repeat', single: '2024-02-29' } });
+    expect(decoded.payer_days).toEqual({ ...derived, unknown: 'repeat', single: '2024-02-29' });
+    expect(coerceActorStats('a', serializeActorStats(decoded))).toEqual(decoded);
+  });
+
+  it('preserves repeat status across pruning and reconstructs missing state from a retained day', () => {
+    const receive = (ts: number) => bump({ actionType: 'receive', family: 'financial',
+      witnessClass: 'chain_witnessed', timestampMs: ts, composition: withInboundPayer(null, PAYER_A) });
+    const first = applyActorStatsBump(emptyActorStats('a'), receive(T0), T0);
+    const later = T0 + 400 * DAY;
+    for (const skip of [{ continuity: true }, { repeatedObservation: true }]) {
+      const ignored = applyActorStatsBump(first, { ...receive(later), ...skip }, later);
+      expect(ignored.payer_days).toEqual({ [PAYER_A]: utcDayKey(T0) });
+      expect(ignored.payers).toEqual(first.payers);
+    }
+    const second = applyActorStatsBump(first, receive(later), later);
+    expect(second.payer_days).toEqual({ [PAYER_A]: 'repeat' });
+    expect(Object.keys(second.days)).toEqual([utcDayKey(later)]);
+    const withoutDays = serializeActorStats(second);
+    delete withoutDays.payer_days;
+    expect(coerceActorStats('a', withoutDays)).toEqual(second);
+    const pruned = applyActorStatsBump(second, bump({ timestampMs: later + 400 * DAY }), later + 400 * DAY);
+    expect(coerceActorStats('a', serializeActorStats(pruned)).payer_days).toEqual(second.payer_days);
+    const unknown = coerceActorStats('a', { ...withoutDays, days: {} });
+    expect(unknown.payer_days).toEqual({});
+    expect(applyActorStatsBump(unknown, receive(later), later).payer_days).toEqual({ [PAYER_A]: utcDayKey(later) });
+  });
+
   it('payer maps are bounded (lifetime wider than per day) and the day bucket round-trips its new members', () => {
     let s = emptyActorStats('a');
     for (let i = 0; i < ACTOR_STATS_MAX_PAYER_KEYS + 5; i++) {
@@ -527,6 +567,7 @@ describe('2026-10-10 inbound payers — chain-witnessed receives the same-owner 
       s = applyActorStatsBump(s, bump({ actionType: 'receive', family: 'financial', witnessClass: 'chain_witnessed', composition: withInboundPayer(null, payer) }), T0);
     }
     expect(Object.keys(s.payers).length).toBe(ACTOR_STATS_MAX_PAYER_KEYS);
+    expect(Object.keys(s.payer_days)).toEqual(Object.keys(s.payers));
     expect(Object.keys(s.days[utcDayKey(T0)].py).length).toBe(ACTOR_STATS_MAX_DAY_PAYER_KEYS);
     const b = s.days[utcDayKey(T0)];
     const decoded = decodeDayBucket(encodeDayBucket(b))!;
@@ -537,6 +578,7 @@ describe('2026-10-10 inbound payers — chain-witnessed receives the same-owner 
     expect(decodeDayBucket('{"n":2,"fin":1}')).toMatchObject({ n: 2, fin: 1, inb: 0, is: {}, py: {} });
     const reread = coerceActorStats('a', serializeActorStats(s));
     expect(reread.payers).toEqual(s.payers);
+    expect(reread.payer_days).toEqual(s.payer_days);
     expect(reread.days[utcDayKey(T0)].py).toEqual(b.py);
   });
 });

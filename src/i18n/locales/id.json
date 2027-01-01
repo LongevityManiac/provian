@@ -5899,7 +5899,7 @@
       "ringExcluded": "Pemakaian yang disisihkan karena berputar dalam lingkaran",
       "moneyFinancial": "Transaksi uang yang disaksikan",
       "moneyInbound": "Pembayaran masuk yang disaksikan",
-      "repeatPayers": "Pembayar independen yang membayar mereka setidaknya dua kali",
+      "repeatPayers": "Pembayar independen yang membayar mereka pada setidaknya dua hari yang berbeda",
       "independentPayers": "Orang independen yang membayar mereka",
       "escrowsCompleted": "Pekerjaan escrow yang selesai",
       "promisesFulfilled": "Janji yang ditepati",

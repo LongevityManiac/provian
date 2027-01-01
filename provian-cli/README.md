@@ -274,7 +274,7 @@ page, it sends nothing. On a `401`, the command shows the gate's challenge. With
 answer a verified challenge from that host and retry once with the presentation. It returns a
 paid `402` unanswered.
 
-**Read your own facts** with `provian vocabulary`. `money.repeat_payers` counts distinct independent payers who paid at least twice. It uses the same chain-witnessed receives and ownership checks as `money.independent_payers`. Both payments must fall within the selected period (lifetime, `_30d`, `_90d` or `_365d`). A third payment from the same payer adds no new payer. The count pays nothing.
+**Read your own facts** with `provian vocabulary`. `money.repeat_payers` counts distinct independent payers who paid on at least two different days (UTC). It uses the same chain-witnessed receives and ownership checks as `money.independent_payers`. Both days must fall within the selected period (lifetime, `_30d`, `_90d` or `_365d`). Each payer counts once. The count pays nothing.
 
 **Predicates** (`--predicate`, repeatable, quoted): `'<field>>=N'`, `>`, `<=`, `<`, `=` map to `gte`, `gt`, `lte`, `lt`, `eq`; `'<field> in:{a,b}'` is set membership (`in`). Or pass `--predicates-json '[{"field":"work.total","op":"gte","threshold":10}]'` (or `@file`). Fields are the reputation vocabulary served at `GET /v1/schema/pe`; the relay computes every result at issuance.
 

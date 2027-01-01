@@ -5899,7 +5899,7 @@
       "ringExcluded": "Utilisations écartées car en cercle fermé",
       "moneyFinancial": "Transactions financières attestées",
       "moneyInbound": "Paiements reçus attestés",
-      "repeatPayers": "Payeurs indépendants qui ont payé au moins deux fois",
+      "repeatPayers": "Payeurs indépendants qui les ont payés au moins deux jours différents",
       "independentPayers": "Personnes indépendantes qui l’ont payé",
       "escrowsCompleted": "Missions sous séquestre terminées",
       "promisesFulfilled": "Promesses tenues",

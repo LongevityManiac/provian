@@ -5899,7 +5899,7 @@
       "ringExcluded": "Lượt dùng bị loại vì là vòng khép kín",
       "moneyFinancial": "Giao dịch tiền được chứng kiến",
       "moneyInbound": "Khoản tiền nhận được đã được chứng kiến",
-      "repeatPayers": "Bên độc lập đã trả tiền cho họ ít nhất hai lần",
+      "repeatPayers": "Các bên độc lập đã trả tiền cho họ vào ít nhất hai ngày khác nhau",
       "independentPayers": "Người độc lập đã trả tiền cho họ",
       "escrowsCompleted": "Công việc ký quỹ đã hoàn thành",
       "promisesFulfilled": "Lời hứa đã giữ",

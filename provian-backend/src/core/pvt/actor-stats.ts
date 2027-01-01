@@ -25,7 +25,7 @@
  * v2 is complete from its first PE.
  *
  * Firestore field names are never dotted here (a dotted key is a field PATH in `update`), so the
- * family×class map uses `__` and every write is a whole-document transactional `set`. The day
+ * family×class map uses `__` and each bump is a whole-document transactional `set`. The day
  * buckets are persisted as compact JSON strings (one string field per day): 366 buckets of nested
  * maps would otherwise cost tens of thousands of automatic single-field index entries against
  * Firestore's 40,000-per-document ceiling.
@@ -349,6 +349,8 @@ export interface ActorStatsDoc {
    * wallets never counts). Address-distinct, not identity-distinct beyond the fence.
    */
   readonly payers: Readonly<Record<string, number>>;
+  /** First known UTC payment day, or 'repeat' once a different day is observed. Survives pruning. */
+  readonly payer_days: Readonly<Record<string, string>>;
   /** Chain-witnessed Base USDC volume, atomic units (decimal string; BigInt-summed). */
   readonly payment_volume_atomic: string;
   /** Live history, one bucket per UTC day, pruned to the last {@link ACTOR_STATS_DAY_WINDOW_DAYS}. */
@@ -396,6 +398,7 @@ export function emptyActorStats(actorId: string): ActorStatsDoc {
     measurements: {},
     issuers: {},
     payers: {},
+    payer_days: {},
     payment_volume_atomic: '0',
     days: {},
     history_complete: true,
@@ -864,6 +867,14 @@ export function applyActorStatsBump(current: ActorStatsDoc, bump: ActorStatsBump
   // to the seal time), and only inside the retained window.
   const oldestDay = windowStartDay(nowMs, ACTOR_STATS_DAY_WINDOW_DAYS);
   const bucketDay = utcDayKey(Math.min(ts, nowMs));
+  const payers = bumpKey(current.payers, payer, ACTOR_STATS_MAX_PAYER_KEYS);
+  let payerDays = current.payer_days;
+  if (payer !== null && Object.prototype.hasOwnProperty.call(payers, payer)) {
+    const prior = payerDays[payer];
+    if (prior === undefined) payerDays = { ...payerDays, [payer]: bucketDay };
+    else if (prior !== bucketDay && prior !== 'repeat') payerDays = { ...payerDays, [payer]: 'repeat' };
+  }
+
   const days = pruneDays(current.days, oldestDay);
   if (bucketDay >= oldestDay) {
     const b = days[bucketDay] ?? emptyDayBucket();
@@ -919,7 +930,8 @@ export function applyActorStatsBump(current: ActorStatsDoc, bump: ActorStatsBump
     regions: bumpKey(current.regions, region, ACTOR_STATS_MAX_FACET_KEYS),
     measurements: bumpKey(current.measurements, measurement, ACTOR_STATS_MAX_FACET_KEYS),
     issuers: bumpKey(current.issuers, issuer, ACTOR_STATS_MAX_FACET_KEYS),
-    payers: bumpKey(current.payers, payer, ACTOR_STATS_MAX_PAYER_KEYS),
+    payers,
+    payer_days: payerDays,
     payment_volume_atomic: addAtomic(current.payment_volume_atomic, payAtomic),
     days,
     updated_at_ms: nowMs,
@@ -1001,12 +1013,47 @@ export function serializeActorStats(doc: ActorStatsDoc): Record<string, unknown>
   return { ...doc, days };
 }
 
+function validDay(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) && utcDayKey(ms) === value;
+}
+
+/** A payer never leaves a retained bucket. A lifetime excess over the only
+ * known day's count therefore proves another day. Without a day we cannot tell. */
+export function derivePayerDays(
+  payers: ActorStatsDoc['payers'], days: ActorStatsDoc['days'],
+): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const [day, bucket] of Object.entries(days)) {
+    if (!validDay(day)) continue;
+    for (const [payer, count] of Object.entries(bucket.py)) {
+      if (!Object.prototype.hasOwnProperty.call(payers, payer)) continue;
+      if (Object.prototype.hasOwnProperty.call(result, payer) || payers[payer] > count) result[payer] = 'repeat';
+      else if (payers[payer] === count) result[payer] = day;
+    }
+  }
+  return result;
+}
+
+function readPayerDays(raw: unknown, payers: ActorStatsDoc['payers'], days: ActorStatsDoc['days']): Record<string, string> {
+  const stored = asRecord(raw);
+  const result: Record<string, string> = {};
+  const keys = Object.keys(payers);
+  for (const payer of keys) {
+    const value = stored?.[payer];
+    if (value === 'repeat' || validDay(value)) result[payer] = value;
+  }
+  return Object.keys(result).length === keys.length ? result : { ...derivePayerDays(payers, days), ...result };
+}
+
 function coerceStats(actorId: string, raw: unknown): ActorStatsDoc {
   const base = emptyActorStats(actorId);
   const d = asRecord(raw);
   if (!d) return base;
   const num = (v: unknown, dflt: number) => (typeof v === 'number' && Number.isFinite(v) ? v : dflt);
   const isV2 = d.schema_version === ACTOR_STATS_SCHEMA;
+  const payers = isV2 ? numMap(d.payers) : {};
   const days: Record<string, ActorStatsDayBucket> = {};
   if (isV2) {
     for (const [day, bucket] of Object.entries(asRecord(d.days) ?? {})) {
@@ -1049,7 +1096,8 @@ function coerceStats(actorId: string, raw: unknown): ActorStatsDoc {
     regions: isV2 ? numMap(d.regions) : {},
     measurements: isV2 ? numMap(d.measurements) : {},
     issuers: isV2 ? numMap(d.issuers) : {},
-    payers: isV2 ? numMap(d.payers) : {},
+    payers,
+    payer_days: readPayerDays(d.payer_days, payers, days),
     payment_volume_atomic: isV2 ? (readAtomicSignal(d.payment_volume_atomic) ?? '0') : '0',
     days,
     // A v1 document (or a v2 one not marked complete) has no complete v2 history.

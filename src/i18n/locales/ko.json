@@ -5900,7 +5900,7 @@
       "ringExcluded": "담합으로 보고 제외한 사용",
       "moneyFinancial": "증인이 있는 금전 거래",
       "moneyInbound": "증인이 있는 받은 결제",
-      "repeatPayers": "두 번 이상 결제한 독립된 결제자",
+      "repeatPayers": "상대방에게 결제한 날이 이틀 이상인 독립 결제자",
       "independentPayers": "결제한 독립된 사람",
       "escrowsCompleted": "완료한 에스크로 작업",
       "promisesFulfilled": "지킨 약속",

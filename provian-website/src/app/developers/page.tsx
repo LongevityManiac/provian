@@ -587,7 +587,7 @@ export default function DevelopersPage() {
           <code className="font-mono text-provian-blue-bright">composition.issuer.&lt;fingerprint&gt;</code>
           ), the independent parties that paid (
           <code className="font-mono text-provian-blue-bright">money.independent_payers_90d</code>
-          ), those who paid at least twice in those 90 days (
+          ), those who paid on at least two different days (UTC) in those 90 days (
           <code className="font-mono text-provian-blue-bright">money.repeat_payers_90d</code>
           ), and witnessed payment volume (
           <code className="font-mono text-provian-blue-bright">money.witnessed_payment_volume_usd_365d</code>

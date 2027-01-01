@@ -1,3 +1,7 @@
+## 2.2.3
+
+`money.repeat_payers` now counts an independent payer only when they paid on at least two different days (UTC). Two payments on one day no longer count. For a 30, 90 or 365-day period, both days must fall inside it.
+
 ## 2.2.2
 
 The text about settlement says that a new wallet's first record pays within the hour. Other standard earnings keep their schedule.

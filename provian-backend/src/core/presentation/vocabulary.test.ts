@@ -570,7 +570,41 @@ describe('2026-10-10 money.independent_payers + money.witnessed_inbound windows'
     return s;
   }
 
-  it('counts each repeat payer once with both payments inside the same window', () => {
+  const midnight = Date.UTC(2026, 8, 16);
+  const hour = DAY / 24;
+  const suffixes = ['', '_30d', '_90d', '_365d'];
+  it.each([
+    ['one minute on the same day', [midnight, midnight + 60_000], [0, 0, 0, 0]],
+    ['23 hours on the same day', [midnight - DAY, midnight - hour], [0, 0, 0, 0]],
+    ['one minute across midnight', [midnight - 60_000, midnight], [1, 1, 1, 1]],
+    ['a third day', [T0 - 2 * DAY, T0 - DAY, T0], [1, 1, 1, 1]],
+    ['outside 30 days', [T0 - 30 * DAY, T0, T0], [1, 0, 1, 1]],
+    ['outside 90 days', [T0 - 90 * DAY, T0, T0], [1, 0, 0, 1]],
+    ['outside 365 days', [T0 - 365 * DAY, T0, T0], [1, 0, 0, 0]],
+    ['a future timestamp clamped to today', [T0, T0 + DAY], [0, 0, 0, 0]],
+  ] as const)('counts UTC days in either order for %s', (_, times, repeats) => {
+    for (const order of [times, [...times].reverse()]) {
+      let stats = emptyActorStats('alice');
+      for (const timestampMs of order) {
+        stats = applyActorStatsBump(stats, b({ actionType: 'receive', family: 'financial', witnessClass: 'chain_witnessed',
+          timestampMs, composition: withInboundPayer(null, PAYER_A) }), T0);
+      }
+      const facts = assembleVocabulary({ ...base, stats });
+      expect(suffixes.map(s => facts['money.independent_payers' + s])).toEqual([1, 1, 1, 1]);
+      expect(suffixes.map(s => facts['money.repeat_payers' + s])).toEqual(repeats);
+    }
+  });
+
+  it('keeps lifetime payers after both buckets expire, with no window credit', () => {
+    let stats = railStats();
+    const nowMs = T0 + 400 * DAY;
+    stats = applyActorStatsBump(stats, b({ timestampMs: nowMs }), nowMs);
+    const facts = assembleVocabulary({ ...base, stats: coerceActorStats('alice', serializeActorStats(stats)), nowMs });
+    expect(suffixes.map(s => facts['money.independent_payers' + s])).toEqual([2, 0, 0, 0]);
+    expect(suffixes.map(s => facts['money.repeat_payers' + s])).toEqual([1, 0, 0, 0]);
+  });
+
+  it('counts each repeat payer once with both days inside the same window', () => {
     let stats = railStats();
     for (const [age, payer] of [[1, PAYER_A], [0, PAYER_B], [100, 'third'], [101, 'third'], [366, 'old'], [367, 'old']] as const) {
       stats = applyActorStatsBump(stats, b({ actionType: 'receive', family: 'financial', witnessClass: 'chain_witnessed', timestampMs: T0 - age * DAY, composition: withInboundPayer(null, payer) }), T0);
@@ -596,15 +630,18 @@ describe('2026-10-10 money.independent_payers + money.witnessed_inbound windows'
     // RED (the single-operator case): three receives all from the operator's own wallets — every one
     // caught by the fence — read inbound 3, independent payers 0, in every window.
     let own = emptyActorStats('op');
-    for (let i = 0; i < 3; i++) own = applyActorStatsBump(own, b({ actionType: 'receive', family: 'financial', witnessClass: 'chain_witnessed', composition: withInboundPayer(null, null) }), T0);
+    for (let i = 0; i < 3; i++) own = applyActorStatsBump(own, b({ actionType: 'receive', family: 'financial',
+      timestampMs: T0 - i * DAY, witnessClass: 'chain_witnessed', composition: withInboundPayer(null, null) }), T0);
     const o = assembleVocabulary({ ...base, stats: own });
     expect(o['money.witnessed_inbound']).toBe(3);
-    expect(o['money.independent_payers']).toBe(0);
-    expect(o['money.repeat_payers']).toBe(0);
-    expect(o['money.independent_payers_90d']).toBe(0);
-    // RED: a payer on a non-chain lane counts nothing.
-    const relay = applyActorStatsBump(emptyActorStats('r'), b({ actionType: 'receive', family: 'financial', witnessClass: 'relay_verified', composition: withInboundPayer(null, PAYER_A) }), T0);
-    expect(assembleVocabulary({ ...base, stats: relay })['money.independent_payers']).toBe(0);
+    // RED: a payer on a non-chain lane counts nothing, even on two days.
+    let relay = emptyActorStats('r');
+    for (const timestampMs of [T0 - DAY, T0]) relay = applyActorStatsBump(relay, b({ actionType: 'receive',
+      family: 'financial', timestampMs, witnessClass: 'relay_verified', composition: withInboundPayer(null, PAYER_A) }), T0);
+    for (const facts of [o, assembleVocabulary({ ...base, stats: relay })]) {
+      expect(suffixes.map(s => facts['money.independent_payers' + s])).toEqual([0, 0, 0, 0]);
+      expect(suffixes.map(s => facts['money.repeat_payers' + s])).toEqual([0, 0, 0, 0]);
+    }
     expect(assembleVocabulary({ ...base, stats: emptyActorStats('z') })['money.independent_payers']).toBe(0);
   });
 
