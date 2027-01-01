@@ -5,6 +5,7 @@
  * removes them and the key.
  */
 import { gcm } from '@noble/ciphers/aes';
+import { sha256 } from '@noble/hashes/sha256';
 import { utf8ToBytes } from '@noble/hashes/utils';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
@@ -17,6 +18,11 @@ const KEY_ITEM = 'provian_receipt_store_key';
 const KEY_OPTIONS = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 const DIR = 'work_receipts';
 const ID = /^rcp_[0-9a-f]{32}$/;
+const FILE = /^(rcp_[0-9a-f]{32})\.(draft|summary|deleted)$/;
+/** A file says which key and wallet wrote it: `r1.<tag>.<iv>.<sealed>`. */
+const TAGGED = /^r1\.([A-Za-z0-9_-]{16})\.([A-Za-z0-9_-]{16})\.([A-Za-z0-9_-]+)$/;
+/** The first files had no tag. They are older than requests from other apps, so none of them answers one. */
+const UNTAGGED = /^([A-Za-z0-9_-]{16})\.([A-Za-z0-9_-]+)$/;
 
 export interface ReceiptFiles {
     read(name: string): Promise<string | null>;
@@ -44,13 +50,18 @@ export interface ReceiptSummary {
 
 /**
  * What is kept of a deleted draft that another app asked for and that was signed for its burn: enough
- * to return the receipt if Provian turns out to have published it. No names, notes or lines.
+ * to return the receipt if Provian turns out to have published it. `asker` holds the app's address and
+ * the names of the projects the person chose, because the app is told them. No client, notes or lines.
+ * It is removed once the receipt can no longer be published (`lookAtDeleted` in `receiptPublish`).
  */
 export interface DeletedReceipt {
     readonly receipt_id: string;
     readonly address: string;
     readonly link_key: string;
     readonly asker: ReceiptAsker;
+    readonly deleted_at_ms: number;
+    /** The burn it was signed for. Nothing else can publish it. */
+    readonly burn_tx: string;
 }
 
 export function summaryOf(state: ReceiptState): ReceiptSummary {
@@ -98,17 +109,30 @@ export class ReceiptStore {
         return this.key;
     }
 
-    private async put(name: string, value: unknown): Promise<void> {
+    /** Says which key and wallet wrote a file, to nobody who does not hold that key. */
+    private async tagOf(address: string): Promise<string> {
+        const key = await this.storeKey();
+        return toBase64Url(sha256(new Uint8Array([...key, ...utf8ToBytes(address.toLowerCase())])).slice(0, 12));
+    }
+
+    private async put(name: string, value: unknown, address: string): Promise<void> {
         const iv = randomBytes(12);
         const sealed = gcm(await this.storeKey(), iv, utf8ToBytes(name)).encrypt(utf8ToBytes(JSON.stringify(value)));
-        await this.files.write(name, `${toBase64Url(iv)}.${toBase64Url(sealed)}`);
+        await this.files.write(name, `r1.${await this.tagOf(address)}.${toBase64Url(iv)}.${toBase64Url(sealed)}`);
     }
 
     private async get(name: string): Promise<unknown> {
         const text = await this.files.read(name);
         if (text === null) return null;
-        const [iv, sealed] = text.split('.');
+        const [iv, sealed] = (TAGGED.exec(text)?.slice(2) ?? UNTAGGED.exec(text)?.slice(1) ?? []) as (string | undefined)[];
+        if (iv === undefined || sealed === undefined) throw new Error('receipt_file_damaged');
         return JSON.parse(new TextDecoder().decode(gcm(await this.storeKey(), fromBase64Url(iv), utf8ToBytes(name)).decrypt(fromBase64Url(sealed)))) as unknown;
+    }
+
+    /** Whether a file is there and does not open. Throws when the files or the key can't be read at all. */
+    private async shut(name: string): Promise<boolean> {
+        await this.storeKey();
+        return await this.files.read(name) !== null && await this.get(name).then(() => false, () => true) && await this.files.read(name) !== null;
     }
 
     async load(receiptId: string): Promise<ReceiptState | null> {
@@ -127,57 +151,99 @@ export class ReceiptStore {
         await alone(async () => {
             const held = await this.load(state.receipt_id);
             if (!releasing && held !== null && KEPT.some((k) => held[k] !== undefined && state[k] === undefined)) throw new ReceiptBuildError('DRAFT_CHANGED');
-            await this.put(`${state.receipt_id}.draft`, state);
-            await this.put(`${state.receipt_id}.summary`, summaryOf(state));
+            await this.put(`${state.receipt_id}.draft`, state, state.issuer.address);
+            await this.put(`${state.receipt_id}.summary`, summaryOf(state), state.issuer.address);
         });
+    }
+
+    /** What the list shows of one receipt, from its draft when its summary does not open. */
+    private async summaryIn(name: string): Promise<ReceiptSummary | null> {
+        const summary = await this.get(name).catch(() => null) as ReceiptSummary | null;
+        if (summary !== null) return summary;
+        const state = await this.load(name.slice(0, -'.summary'.length));
+        return state === null ? null : summaryOf(state);
     }
 
     /** Every readable receipt this wallet made here, newest first. */
     async list(address: string): Promise<ReceiptSummary[]> {
+        await this.storeKey();
         const names = (await this.files.list()).filter((n) => n.endsWith('.summary'));
-        const all = await Promise.all(names.map((n) => this.get(n).catch(() => null) as Promise<ReceiptSummary | null>));
+        const all = await Promise.all(names.map((n) => this.summaryIn(n).catch(() => null)));
         return all.filter((s): s is ReceiptSummary => s !== null && s.address === address.toLowerCase())
             .sort((a, b) => b.created_at_ms - a.created_at_ms);
     }
 
     /**
-     * The receipt already made here for this request, published or not. One that can never be
-     * published doesn't count, so the app can ask again. One that can't be read might be the answer, so
-     * it stops the search with `DRAFTS_UNREADABLE`: a second receipt would burn a second time.
+     * The receipts here that do not open, whoever made them: saved under a key this device no longer
+     * has, or damaged. They can only be removed.
      */
-    async findAsked(address: string, asker: { readonly host: string; readonly state: string }): Promise<string | null> {
-        const all = await this.every('.summary', async (name) => {
-            const summary = await this.get(name).catch(() => null) as ReceiptSummary | null;
-            if (summary !== null) return summary;
-            const state = await this.load(name.slice(0, -'.summary'.length));
-            return state === null ? null : summaryOf(state);
-        });
+    async unreadable(): Promise<string[]> {
+        const names = (await this.files.list()).filter((n) => FILE.test(n));
+        const shut = new Set((await Promise.all(names.map(async (n) => (await this.shut(n) ? [n] : [])))).flat());
+        const ids = new Set(names.map((n) => n.slice(0, n.indexOf('.'))));
+        return [...ids].filter((id) => {
+            const live = [`${id}.draft`, `${id}.summary`].filter((n) => names.includes(n));
+            return shut.has(`${id}.deleted`) || (live.length > 0 && live.every((n) => shut.has(n)));
+        }).sort();
+    }
+
+    /** Whether this receipt's draft is here and does not open. Its summary may still list it. */
+    async draftShut(receiptId: string): Promise<boolean> {
+        return ID.test(receiptId) && this.shut(`${receiptId}.draft`);
+    }
+
+    /** Remove everything kept of one receipt. */
+    async forget(receiptId: string): Promise<void> {
+        if (!ID.test(receiptId)) return;
+        for (const kind of ['summary', 'draft', 'deleted']) await this.files.remove(`${receiptId}.${kind}`);
+    }
+
+    /**
+     * The receipt already made here for this request, and whether it is published. One that can never be
+     * published doesn't count, so the app can ask again. One of this wallet's that can't be read might be
+     * the answer, so it stops the search with `DRAFTS_UNREADABLE`: a second receipt would burn a second time.
+     */
+    async findAsked(address: string, asker: { readonly host: string; readonly state: string }): Promise<{ readonly receiptId: string; readonly published: boolean } | null> {
+        const all = await this.every('.summary', address, (name) => this.summaryIn(name));
         const made = all.filter((s) => s.address === address.toLowerCase() && s.asker?.host === asker.host && s.asker.state === asker.state);
-        return (made.find((s) => s.published !== undefined) ?? made.find((s) => !s.burn_free))?.receipt_id ?? null;
+        const found = made.find((s) => s.published !== undefined) ?? made.find((s) => !s.burn_free);
+        return found === undefined ? null : { receiptId: found.receipt_id, published: found.published !== undefined };
     }
 
-    /** Deleted drafts made for this request that Provian may have published. */
-    async findDeleted(address: string, asker: { readonly host: string; readonly state: string }): Promise<DeletedReceipt[]> {
-        const all = await this.every('.deleted', (name) => this.get(name) as Promise<DeletedReceipt | null>);
-        return all.filter((d) => d.address === address.toLowerCase() && d.asker.host === asker.host && d.asker.state === asker.state);
+    /** This wallet's deleted drafts that Provian may have published. */
+    async deleted(address: string): Promise<DeletedReceipt[]> {
+        const all = await this.every('.deleted', address, (name) => this.get(name) as Promise<DeletedReceipt | null>);
+        return all.filter((d) => d.address === address.toLowerCase());
+    }
+    async removeDeleted(receiptId: string): Promise<void> {
+        if (ID.test(receiptId)) await this.files.remove(`${receiptId}.deleted`);
     }
 
-    /** Every file of one kind, or `DRAFTS_UNREADABLE` when one is there and does not open. */
-    private async every<T>(kind: string, read: (name: string) => Promise<T | null>): Promise<T[]> {
+    /**
+     * Every file of one kind that opens. `DRAFTS_UNREADABLE` when one does not and this key and wallet may
+     * have written it. One written under another key, as after moving to a new phone, can't ever open here
+     * and stands in no request's way; `unreadable` lists it.
+     */
+    private async every<T extends object>(kind: string, address: string, read: (name: string) => Promise<T | null>): Promise<T[]> {
+        const tag = await this.tagOf(address);
         const names = (await this.files.list()).filter((n) => n.endsWith(kind));
         const all = await Promise.all(names.map(async (name) => {
             const found = await read(name).catch(() => null);
+            if (found !== null) return found;
+            const text = await this.files.read(name);
             // Another tab may have removed it meanwhile.
-            if (found === null && await this.files.read(name) !== null) throw new ReceiptBuildError('DRAFTS_UNREADABLE');
-            return found;
+            if (text === null || UNTAGGED.test(text)) return null;
+            const wrote = TAGGED.exec(text)?.[1];
+            if (wrote === undefined || wrote === tag) throw new ReceiptBuildError('DRAFTS_UNREADABLE');
+            return null;
         }));
-        return all.filter((x): x is Awaited<T> => x !== null) as T[];
+        return all.flatMap((x) => (x === null ? [] : [x as T]));
     }
 
     /** Remove a draft. `left` is what to keep of it. */
     async remove(receiptId: string, left?: DeletedReceipt): Promise<void> {
         if (!ID.test(receiptId)) return;
-        if (left !== undefined) await this.put(`${receiptId}.deleted`, left);
+        if (left !== undefined) await this.put(`${receiptId}.deleted`, left, left.address);
         await this.files.remove(`${receiptId}.summary`);
         await this.files.remove(`${receiptId}.draft`);
     }

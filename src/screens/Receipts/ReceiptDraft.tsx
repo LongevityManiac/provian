@@ -6,23 +6,26 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Text, TextInput, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import { useFocusEffect, useNavigation, type NavigationProp } from '@react-navigation/native';
+import { StackActions, useFocusEffect, useNavigation, type NavigationProp } from '@react-navigation/native';
 import { useTranslation } from 'react-i18next';
 import { ActionTouchable, PrimaryAction, SecondaryAction } from '../../components/ScreenActions';
 import { COLORS } from '../../constants/theme';
 import {
     actsNotAnchored, addNote, hiddenCount, lineOf, ReceiptBuildError, RECEIPT_NAME_MAX, RECEIPT_NOTE_MAX, removeNote, setHidden, setNames,
-    type ReceiptNames, type ReceiptState,
+    type ReceiptAsker, type ReceiptNames, type ReceiptState,
 } from '../../core/receipts/receiptBuild';
 import {
     burnPlan, publishStageOf, pvtText, ReceiptPublishError, watchPublish, type BurnFunds, type PublishedReceipt, type PublishStage,
 } from '../../core/receipts/receiptPublish';
-import { buyEthOnBase, declineRequest, discardDraft, openDraft, publishDraft, receiptFloor, receiptFunds } from '../../core/receipts/receiptRuntime';
+import {
+    buyEthOnBase, declineRequest, discardDraft, findAsked, openDraft, publishDraft, receiptFloor, receiptFunds, type ReturnableReceipt,
+} from '../../core/receipts/receiptRuntime';
 import { receiptStore } from '../../core/receipts/receiptStore';
 import { lineWords, spanText } from '../../core/receipts/receiptWords';
 import { errorDisplayCopy } from '../../i18n/displayCopy';
 import { BiometricAuthError } from '../../core/security/requireBiometric';
 import type { AppParamList } from '../../navigation/types';
+import AskedAnswer from './AskedAnswer';
 import AskerCard from './AskerCard';
 import LeftOutList from './LeftOutList';
 import { ReceiptFrame, receiptStyles as styles } from './receiptStyles';
@@ -52,6 +55,10 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
     /** True while a publish or a deletion holds this draft, so nothing here saves it. */
     const publishing = useRef(stage !== null);
     const [deleting, setDeleting] = useState(false);
+    /** The draft is deleted, and the app that asked has not been told yet. */
+    const [gone, setGone] = useState(false);
+    /** An earlier receipt for the same request, published after its draft was deleted. */
+    const [earlier, setEarlier] = useState<ReturnableReceipt | null>(null);
     // This wallet's store: after a wipe it is closed, and nothing typed here is written back.
     const [store] = useState(receiptStore);
 
@@ -126,6 +133,10 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
             const kept = await reload(error instanceof ReceiptBuildError && error.code === 'DRAFT_CHANGED');
             const funded = await readWallet();
             const code = error instanceof ReceiptPublishError ? error.code : null;
+            if (code === 'ASKED_ALREADY' && initial.asker !== undefined) {
+                const made = await findAsked(initial.asker).catch(() => null);
+                if (made !== null && 'deleted' in made) setEarlier(made.deleted);
+            }
             setLost(code !== null && BURN_AGAIN.includes(code));
             if (code !== null) {
                 // The card for a short wallet says it, with the balance.
@@ -170,6 +181,20 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
     // Once its burn is made Provian may already hold the receipt, so the app is not told there is none.
     const declines = asker !== undefined && (state.fixed !== true || state.burn_free === true);
     const removeLabel = declines ? t('workReceipts.request.decline', { host: asker.host }) : t('workReceipts.deleteDraft');
+    /** Tell the app there is no receipt. The screen stays until that worked, or the person leaves it. */
+    const decline = async (to: ReceiptAsker): Promise<void> => {
+        setDeleting(true);
+        setProblem(null);
+        try {
+            const made = await declineRequest(to, to.host);
+            if (made === null) onBack();
+            else if ('deleted' in made) setEarlier(made.deleted);
+            else navigation.dispatch(StackActions.replace('WorkReceipt', { receiptId: made.receiptId }));
+        } catch (error) {
+            setProblem(t(error instanceof ReceiptBuildError ? `workReceipts.problem.${error.code}` : 'common.error'));
+        }
+        setDeleting(false);
+    };
     const discard = async (): Promise<void> => {
         if (publishing.current) return;
         publishing.current = true;
@@ -184,10 +209,10 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
                 await reload(true);
                 setProblem(t('workReceipts.problem.DRAFT_CHANGED'));
             } else {
-                onBack();
                 // Typed text is not saved on the way out: that would bring the draft back.
-                if (declines) await declineRequest(asker, asker.host);
-                return;
+                if (!declines) return onBack();
+                setGone(true);
+                return await decline(asker);
             }
         } catch (error) {
             setProblem(t(error instanceof ReceiptPublishError ? `workReceipts.error.${error.code}` : 'workReceipts.saveFailed'));
@@ -222,6 +247,20 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
     // While it publishes the burn may already be gone from the balance.
     const short = busy ? null : plan.short;
 
+    if (asker !== undefined && earlier !== null) {
+        return <AskedAnswer title={t('workReceipts.request.title')} app={asker.app} host={asker.host} receipt={earlier} unneeded={!gone} onBack={onBack} />;
+    }
+    if (asker !== undefined && gone) return (
+        <ReceiptFrame title={t('workReceipts.request.title')} onBack={onBack}>
+            <AskerCard app={asker.app} host={asker.host} brought={false} />
+            <Text style={styles.text} testID="not-told">{t('workReceipts.request.notTold', { host: asker.host })}</Text>
+            {problem !== null && <Text accessibilityRole="alert" style={styles.problem}>{problem}</Text>}
+            {deleting ? <ActivityIndicator color={COLORS.primaryLight} /> : <>
+                <PrimaryAction label={t('common.tryAgain')} onPress={() => void decline(asker)} />
+                <SecondaryAction label={t('common.close')} onPress={onBack} />
+            </>}
+        </ReceiptFrame>
+    );
     return (
         <ReceiptFrame title={t('workReceipts.draftTitle')} onBack={onBack}>
             {asker !== undefined && <AskerCard app={asker.app} host={asker.host} records={asker.records} brought={state.lines.some((l) => l.asked)} />}

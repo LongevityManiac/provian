@@ -6,7 +6,7 @@ import en from '../../i18n/locales/en.json';
 
 const FIVE = 5n * 10n ** 18n;
 const h = vi.hoisted(() => ({
-    openDraft: vi.fn(), publishDraft: vi.fn(), funds: vi.fn(), stage: vi.fn(), watch: vi.fn(), save: vi.fn(), discard: vi.fn(), alert: vi.fn(),
+    openDraft: vi.fn(), publishDraft: vi.fn(), funds: vi.fn(), stage: vi.fn(), watch: vi.fn(), save: vi.fn(), discard: vi.fn(), alert: vi.fn(), goBack: vi.fn(), shut: vi.fn(), unreadable: vi.fn(), remove: vi.fn(),
 }));
 vi.mock('react-native', async () => {
     const { createElement } = await import('react');
@@ -30,16 +30,17 @@ vi.mock('react-i18next', () => {
 vi.mock('@react-navigation/native', async () => {
     const { useEffect } = await import('react');
     return {
-        useNavigation: () => ({ navigate: vi.fn(), goBack: vi.fn() }), useRoute: () => ({ params: { receiptId: 'rcp_1' } }),
+        useNavigation: () => ({ navigate: vi.fn(), goBack: h.goBack }), useRoute: () => ({ params: { receiptId: 'rcp_1' } }),
         useFocusEffect: (run: () => void) => useEffect(run, [run]),
     };
 });
+vi.mock('../../store/walletStore', () => ({ useWalletStore: (pick: (s: { address: string }) => unknown) => pick({ address: '0x1' }) }));
 vi.mock('expo-clipboard', () => ({ setStringAsync: vi.fn() }));
 vi.mock('../../components/ScreenActions', async () => {
     const { createElement } = await import('react');
     const button = ({ label, accessibilityLabel, onPress, children, testID }: { label?: string; accessibilityLabel?: string; onPress: () => void; children?: unknown; testID?: string }) =>
         createElement('button', { onClick: onPress, 'aria-label': accessibilityLabel ?? label, 'data-testid': testID }, (label ?? children) as never);
-    return { ActionTouchable: button, PrimaryAction: button, SecondaryAction: button };
+    return { ActionTouchable: button, PrimaryAction: button, SecondaryAction: button, DestinationRow: button };
 });
 vi.mock('./receiptStyles', async () => {
     const { createElement } = await import('react');
@@ -49,8 +50,9 @@ vi.mock('../../core/security/requireBiometric', () => ({ BiometricAuthError: cla
 vi.mock('../../core/receipts/receiptRuntime', () => ({
     openDraft: h.openDraft, publishDraft: h.publishDraft, receiptFloor: async () => FIVE, receiptFunds: h.funds, buyEthOnBase: vi.fn(),
     refreshReceipt: async () => null, downloadEvidence: vi.fn(), discardDraft: h.discard,
+    receiptUnreadable: h.shut, unreadableReceipts: h.unreadable, removeUnreadable: h.remove,
 }));
-vi.mock('../../core/receipts/receiptStore', () => ({ receiptStore: () => ({ save: h.save }) }));
+vi.mock('../../core/receipts/receiptStore', () => ({ receiptStore: () => ({ save: h.save, list: async () => [] }) }));
 vi.mock('../../core/receipts/receiptPublish', async (original) => ({
     ...await original<typeof import('../../core/receipts/receiptPublish')>(), publishStageOf: h.stage, watchPublish: h.watch,
 }));
@@ -58,6 +60,7 @@ vi.mock('../../core/receipts/receiptPublish', async (original) => ({
 import { ReceiptBuildError, type ReceiptState } from '../../core/receipts/receiptBuild';
 import { ReceiptPublishError, type PublishStage } from '../../core/receipts/receiptPublish';
 import WorkReceiptScreen from './WorkReceiptScreen';
+import WorkReceiptsScreen from './WorkReceiptsScreen';
 
 const draft: ReceiptState = {
     v: 1, receipt_id: 'rcp_1', created_at_ms: 1, issuer: { kind: 'person', address: `0x${'ab'.repeat(20)}` }, actor_id: 'user_1',
@@ -78,10 +81,10 @@ const button = (label: string): HTMLElement | null => page.querySelector(`button
 async function press(label: string): Promise<void> {
     await act(async () => { button(label)?.click(); });
 }
-async function open(): Promise<void> {
+async function open(screen: () => React.ReactElement = WorkReceiptScreen): Promise<void> {
     page = document.createElement('div');
     root = createRoot(page);
-    await act(async () => { root.render(React.createElement(WorkReceiptScreen)); });
+    await act(async () => { root.render(React.createElement(screen)); });
 }
 const FINISH = words.finishButton;
 const BURN = words.burnButton.replace('{{amount}}', '5');
@@ -90,6 +93,11 @@ beforeEach(() => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     h.openDraft.mockReset().mockResolvedValue(draft);
     h.publishDraft.mockReset();
+    h.goBack.mockReset();
+    h.alert.mockReset();
+    h.shut.mockReset().mockResolvedValue(false);
+    h.unreadable.mockReset().mockResolvedValue([]);
+    h.remove.mockReset().mockResolvedValue(undefined);
     h.funds.mockReset().mockResolvedValue({ pvt: 0n, eth: 1n, gas: 0n });
     h.stage.mockReset().mockReturnValue(null);
     h.watch.mockReset().mockReturnValue(null);
@@ -200,5 +208,43 @@ describe('a draft changed in another tab', () => {
         expect(h.discard).toHaveBeenCalledTimes(1);
         await act(async () => { root.render(null); });
         expect(h.save).not.toHaveBeenCalled();
+    });
+});
+
+describe('a receipt that can\'t be opened', () => {
+    const choose = (n: number): Promise<void> => act(async () => { (h.alert.mock.lastCall?.[2] as { onPress?: () => void }[])[n].onPress?.(); });
+
+    it('RED: is on the list, and goes only after the person reads what that can cost', async () => {
+        h.unreadable.mockResolvedValue(['rcp_7']);
+        await open(WorkReceiptsScreen);
+        expect(text()).toContain('rcp_7');
+        expect(text()).toContain(words.unreadable.note);
+        expect(text()).not.toContain(words.empty);
+        await press(words.unreadable.remove);
+        expect(h.alert.mock.calls[0].slice(0, 2)).toEqual([words.unreadable.askTitle, words.unreadable.ask]);
+        expect(words.unreadable.ask).toMatch(/can burn PVT a second time/);
+        await choose(0);
+        expect(h.remove).not.toHaveBeenCalled();
+        h.unreadable.mockResolvedValue([]);
+        await choose(1);
+        expect(h.remove).toHaveBeenCalledWith('rcp_7');
+        expect(text()).not.toContain('rcp_7');
+    });
+
+    it('RED: one that is still listed can be removed from its own screen, but not one that only failed to load', async () => {
+        h.openDraft.mockRejectedValue(new Error('x'));
+        await open();
+        expect(text()).toContain(words.loadFailed);
+        expect(button(words.unreadable.remove)).toBeNull();
+        await act(async () => { root.unmount(); });
+        h.shut.mockResolvedValue(true);
+        await open();
+        await press(words.unreadable.remove);
+        h.remove.mockRejectedValueOnce(new Error('x'));
+        await choose(1);
+        expect(text()).toContain(words.unreadable.failed);
+        expect(h.goBack).not.toHaveBeenCalled();
+        await choose(1);
+        expect(h.goBack).toHaveBeenCalledTimes(1);
     });
 });

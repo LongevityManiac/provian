@@ -47,7 +47,8 @@ const say = (text: string): string => text.replace('{{agent}}', h.a.current);
 const agent = (wallet_id: string, over: object = {}) => ({ wallet_id, agent_id: 'atlas', display_name: 'Atlas', owner_halted: false, ...over });
 const named = (status: number, body: object) => ({ ok: status < 300, status, json: async () => body });
 const CLAIMED = named(200, { name: 'Atlas', name_normalized: 'atlas', agent_id: 'atlas', wallet_id: ATLAS });
-const AGENT_PAGE = { replace: 'AgentDetail', params: { agentId: 'atlas', agentWalletId: ATLAS } };
+/** The agent's page, with the hostname the link named. A wallet id is no hostname, and is not passed on. */
+const agentPage = (host?: string) => ({ replace: 'AgentDetail', params: { agentId: 'atlas', agentWalletId: ATLAS, ...(host === undefined ? {} : { haltLinkHost: host }) } });
 
 interface Root { render(node: React.ReactNode): void; unmount(): void }
 const { createRoot } = await vi.importActual<{ createRoot(at: Element): Root }>('react-dom/client');
@@ -77,7 +78,7 @@ afterEach(async () => {
 describe('a link to an agent\'s halt control', () => {
     it.each(['atlas.provian.ai', 'aw-6c5e74b0-5202-414a-96d6-818d0a126ac5.provian.ai', ATLAS])('takes the owner to the agent\'s own page: %s', async (a) => {
         await open(a);
-        expect(h.dispatch.mock.calls).toEqual([[AGENT_PAGE]]);
+        expect(h.dispatch.mock.calls).toEqual([[agentPage(a === ATLAS ? undefined : a)]]);
         expect(h.linked).toHaveBeenCalledWith({ throwOnError: true });
         // Only a name needs looking up, on the public route, with no account credential.
         expect(h.fetch.mock.calls).toEqual(a === 'atlas.provian.ai' ? [[expect.stringMatching(/^https:\/\/relay\.test\/v1\/names\/atlas\?_=\d+$/), { method: 'GET', cache: 'no-store' }]] : []);
@@ -86,13 +87,13 @@ describe('a link to an agent\'s halt control', () => {
     it('opens the page of a halted agent too, without saying which way to go', async () => {
         h.linked.mockResolvedValue({ linked_agents: [agent(ATLAS, { owner_halted: true })] });
         await open(ATLAS);
-        expect(h.dispatch.mock.calls).toEqual([[AGENT_PAGE]]);
+        expect(h.dispatch.mock.calls).toEqual([[agentPage()]]);
     });
 
     it('RED: two agents that chose the same id are told apart by wallet', async () => {
         h.linked.mockResolvedValue({ linked_agents: [agent(OTHER), agent(ATLAS)] });
         await open(ATLAS);
-        expect(h.dispatch).toHaveBeenCalledWith(AGENT_PAGE);
+        expect(h.dispatch).toHaveBeenCalledWith(agentPage());
     });
 
     it.each(['atlas.provian.ai', 'aw-6c5e74b0-5202-414a-96d6-818d0a126ac5.provian.ai', ATLAS])('RED: tells anyone else that only the owner can, and names the agent asked for: %s', async (a) => {
@@ -126,7 +127,7 @@ describe('a link to an agent\'s halt control', () => {
         expect(text()).not.toContain(words.notOwnerTitle);
         expect(h.dispatch).not.toHaveBeenCalled();
         await press(en.common.tryAgain);
-        expect(h.dispatch.mock.calls).toEqual([[AGENT_PAGE]]);
+        expect(h.dispatch.mock.calls).toEqual([[agentPage(a === ATLAS ? undefined : a)]]);
     });
 
     it.each(['', 'atlas', 'evil.example', `${ATLAS}&action=halt`])('RED: a link that names no agent is refused and asks the relay nothing: %s', async (a) => {

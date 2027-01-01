@@ -6,7 +6,7 @@ import en from '../../i18n/locales/en.json';
 
 const FIVE = 5n * 10n ** 18n;
 const h = vi.hoisted(() => ({
-    params: { current: {} as Record<string, string> }, dispatch: vi.fn(), goBack: vi.fn(), focused: vi.fn(),
+    params: { current: {} as Record<string, string> }, dispatch: vi.fn(), navigate: vi.fn(), goBack: vi.fn(), unreadable: vi.fn(), removeUnreadable: vi.fn(), focused: vi.fn(),
     findAsked: vi.fn(), makeAskedDraft: vi.fn(), recordsOpen: vi.fn(), readRecords: vi.fn(), returnToAsker: vi.fn(), declineRequest: vi.fn(), discardDraft: vi.fn(), projects: vi.fn(),
     openDraft: vi.fn(), publishDraft: vi.fn(), alert: vi.fn(), refresh: vi.fn(),
 }));
@@ -28,7 +28,7 @@ vi.mock('react-i18next', () => {
 });
 vi.mock('@react-navigation/native', async () => {
     const { useEffect } = await import('react');
-    const navigation = { navigate: vi.fn(), goBack: h.goBack, dispatch: h.dispatch, isFocused: h.focused };
+    const navigation = { navigate: h.navigate, goBack: h.goBack, dispatch: h.dispatch, isFocused: h.focused };
     return {
         useNavigation: () => navigation, useRoute: () => ({ params: h.params.current }), useFocusEffect: (run: () => void) => useEffect(run, [run]),
         StackActions: { replace: (name: string, params: unknown) => ({ replace: name, params }) },
@@ -51,6 +51,7 @@ vi.mock('../../core/receipts/receiptRuntime', () => ({
     findAsked: h.findAsked, makeAskedDraft: h.makeAskedDraft, recordsOpen: h.recordsOpen, readRecords: h.readRecords, projectsIn: h.projects,
     returnToAsker: h.returnToAsker, declineRequest: h.declineRequest, discardDraft: h.discardDraft, openDraft: h.openDraft, publishDraft: h.publishDraft,
     receiptFloor: async () => FIVE, receiptFunds: async () => ({ pvt: 2n * FIVE, eth: 1n, gas: 0n }), buyEthOnBase: vi.fn(), refreshReceipt: h.refresh, downloadEvidence: vi.fn(),
+    receiptUnreadable: async () => false, unreadableReceipts: h.unreadable, removeUnreadable: h.removeUnreadable,
 }));
 vi.mock('../../core/receipts/receiptStore', () => ({ receiptStore: () => ({ save: vi.fn(async () => undefined) }) }));
 vi.mock('../../core/receipts/receiptPublish', async (original) => ({
@@ -223,6 +224,9 @@ describe('a request that may already have its receipt', () => {
         h.findAsked.mockRejectedValue(problem('DRAFTS_UNREADABLE'));
         await ask();
         expect(text()).toContain(words.problem.DRAFTS_UNREADABLE);
+        // The way out: the person can see that receipt and remove it.
+        await press(words.title);
+        expect(h.navigate).toHaveBeenCalledWith('WorkReceipts');
         h.declineRequest.mockRejectedValue(problem('ASKED_UNKNOWN'));
         await press(DECLINE);
         expect(text()).toContain(words.problem.ASKED_UNKNOWN);
@@ -368,5 +372,48 @@ describe('its draft', () => {
         expect(text()).toContain(words.problem.DRAFT_CHANGED);
         expect(h.declineRequest).not.toHaveBeenCalled();
         expect([button(DECLINE), button(words.deleteDraft) === null]).toEqual([null, false]);
+    });
+
+    it('RED: a no that could not be sent is said, and the screen stays until it is', async () => {
+        await receipt(draft);
+        await press(DECLINE);
+        h.declineRequest.mockRejectedValueOnce(new ReceiptBuildError('ASKED_UNKNOWN')).mockRejectedValueOnce(new Error('no browser')).mockRejectedValueOnce(new ReceiptBuildError('ASKED_PENDING'));
+        await confirmRemoval();
+        expect(h.goBack).not.toHaveBeenCalled();
+        expect(text()).toContain(withHost(words.request.notTold));
+        expect(text()).toContain(words.problem.ASKED_UNKNOWN);
+        await press(en.common.tryAgain);
+        expect(text()).toContain(en.common.error);
+        await press(en.common.tryAgain);
+        expect(text()).toContain(words.problem.ASKED_PENDING);
+        expect(h.goBack).not.toHaveBeenCalled();
+        // Control: once it is sent the screen goes, and the draft was deleted once.
+        await press(en.common.tryAgain);
+        expect(h.goBack).toHaveBeenCalledTimes(1);
+        expect([h.discardDraft.mock.calls.length, h.declineRequest.mock.calls.length]).toEqual([1, 4]);
+    });
+
+    const earlier = { receipt_id: 'rcp_0', link_key: 'k0', asker, published: { at_ms: 1, status: 'confirmed', digest: 'd' } };
+    it('RED: a no for a request whose earlier receipt is out gives that receipt instead', async () => {
+        await receipt(draft);
+        await press(DECLINE);
+        h.declineRequest.mockResolvedValue({ deleted: earlier });
+        await confirmRemoval();
+        expect(text()).toContain(withHost(words.request.published));
+        expect(text()).not.toContain(words.error.ASKED_ALREADY); // its draft is gone
+        await press(BACK);
+        expect(h.returnToAsker).toHaveBeenCalledWith(earlier);
+    });
+
+    it('RED: publishing one whose earlier receipt is out offers that receipt, and asks for no burn', async () => {
+        await receipt(draft);
+        h.publishDraft.mockRejectedValue(new ReceiptPublishError('ASKED_ALREADY', false));
+        h.findAsked.mockResolvedValue({ deleted: earlier });
+        await press(BURN);
+        expect(text()).toContain(words.error.ASKED_ALREADY);
+        expect(button(BURN)).toBeNull();
+        expect(h.returnToAsker).not.toHaveBeenCalled();
+        await press(BACK);
+        expect(h.returnToAsker).toHaveBeenCalledWith(earlier);
     });
 });

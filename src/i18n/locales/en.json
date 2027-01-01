@@ -2489,7 +2489,10 @@
     "haltLiftBiometric": "Confirm to let {{agent}} back in",
     "haltFailed": "That didn't go through",
     "haltTryAgain": "Nothing changed. Check your connection and try again.",
-    "haltClock": "Nothing changed. Your device's clock is off by more than five minutes. Correct it and try again."
+    "haltClock": "Nothing changed. Your device's clock is off by more than five minutes. Correct it and try again.",
+    "haltUnknownTitle": "Provian didn't confirm it",
+    "haltUnknown": "Your request may have reached Provian. Refresh this page to see whether {{agent}} is stopped. It is safe to try again.",
+    "haltFromLink": "The link you opened names {{host}}."
   },
   "biometricSetup": {
     "stepVerifyIdentity": "Verify your identity",
@@ -6162,8 +6165,9 @@
       "LINE_NOT_FOUND": "That line is not on this receipt.",
       "ACCOUNT_UNKNOWN": "Connect this wallet to Provian first, then try again.",
       "DRAFT_CHANGED": "This draft changed since you opened it. Check it, then publish.",
-      "DRAFTS_UNREADABLE": "A receipt saved on this device could not be read. It may already answer this request, so nothing was made or sent. Try again.",
-      "ASKED_UNKNOWN": "The app could not check whether this request already has a receipt, so nothing was made or sent. Try again."
+      "DRAFTS_UNREADABLE": "A receipt saved on this device can't be opened. It may already answer this request, so nothing was made or sent. You can remove it under Work receipts.",
+      "ASKED_UNKNOWN": "The app could not check whether this request already has a receipt, so nothing was made or sent. Try again.",
+      "ASKED_PENDING": "A receipt you deleted for this request may still be published, so nothing was sent. Try again in an hour."
     },
     "error": {
       "DRAFT_NOT_FOUND": "This draft is not on this device.",
@@ -6188,7 +6192,9 @@
       "RECEIPT_CHANGED": "Provian could not confirm who saw some of this work, so the lines changed. Check them, then finish. There is no second burn.",
       "NOTHING_LEFT": "Provian could not confirm who saw this work, so there is nothing left to show. Your burn is saved for your next receipt.",
       "ID_TAKEN": "Provian already has a different receipt with this number. Make a new draft.",
-      "REFUSED": "Provian did not accept this receipt. Your burn is saved for your next receipt."
+      "REFUSED": "Provian did not accept this receipt. Your burn is saved for your next receipt.",
+      "ASKED_ALREADY": "An earlier receipt for this request was published after all, so this one isn't needed. No new burn was made.",
+      "ASKED_PENDING": "A receipt you deleted for this request may still be published, so no new burn was made. Try again in an hour."
     },
     "linkTitle": "Link for your client",
     "linkNote": "The part after # opens the names and notes. Give the whole link only to people who may read them. Keep a copy: Provian can't recover it.",
@@ -6233,7 +6239,16 @@
       "published": "Published. Your receipt goes to {{host}} when you return.",
       "refusedTitle": "This request can't be used",
       "refused": "The link is incomplete or asks for something Provian does not accept. No receipt was made and nothing was sent. Go back to the app and try again.",
-      "refusedCode": "For the app's developer: {{code}}"
+      "refusedCode": "For the app's developer: {{code}}",
+      "notTold": "Your draft is deleted. {{host}} has not been told yet."
+    },
+    "unreadable": {
+      "title": "Can't be opened",
+      "note": "These receipts were saved under a key this device no longer has, or their files are damaged. If one was published, its link still works.",
+      "remove": "Remove",
+      "askTitle": "Remove this receipt?",
+      "ask": "It can't be opened again on this device. If an app asked for it, it may already be published, and making it again can burn PVT a second time.",
+      "failed": "It could not be removed. Try again."
     }
   },
   "agentHaltLink": {

@@ -26,6 +26,27 @@ describe('receipt drafts on this device', () => {
         expect(await new ReceiptStore(files).load(state.receipt_id)).toEqual(state);
     });
 
+    it('still opens a file written before files named their key', async () => {
+        const files = memoryFiles();
+        const store = new ReceiptStore(files);
+        const state = await draft();
+        await store.save(state);
+        for (const [name, text] of files.held) files.held.set(name, text.split('.').slice(2).join('.'));
+        expect(await store.load(state.receipt_id)).toEqual(state);
+        expect((await store.list(ADDRESS)).map((s) => s.receipt_id)).toEqual([state.receipt_id]);
+        expect(await store.unreadable()).toEqual([]);
+    });
+
+    it('a file does not say which wallet made it to anyone without the key', async () => {
+        const [one, two] = [memoryFiles(), memoryFiles()];
+        const state = await draft();
+        await new ReceiptStore(one).save(state);
+        await SecureStore.deleteItemAsync('provian_receipt_store_key');
+        await new ReceiptStore(two).save(state);
+        const tags = [one, two].map((f) => (f.held.get(`${state.receipt_id}.draft`) as string).split('.')[1]);
+        expect(tags[0]).not.toBe(tags[1]);
+    });
+
     it('RED: a file moved to another receipt\'s name does not open', async () => {
         const files = memoryFiles();
         const store = new ReceiptStore(files);
@@ -45,6 +66,10 @@ describe('receipt drafts on this device', () => {
         for (const s of [older, newer, another]) await store.save(s);
         files.held.set(`rcp_${'1'.repeat(32)}.summary`, 'AAAA.AAAA');
         expect((await store.list(ADDRESS)).map((s) => s.receipt_id)).toEqual([newer.receipt_id, older.receipt_id]);
+        // One whose summary alone is damaged is still listed, from its draft.
+        files.held.set(`${newer.receipt_id}.summary`, 'AAAA.AAAA');
+        expect((await store.list(ADDRESS)).map((s) => s.receipt_id)).toEqual([newer.receipt_id, older.receipt_id]);
+        expect(await store.unreadable()).toEqual([`rcp_${'1'.repeat(32)}`]);
         await store.remove(newer.receipt_id);
         expect((await store.list(ADDRESS)).map((s) => s.receipt_id)).toEqual([older.receipt_id]);
     });

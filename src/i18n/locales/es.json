@@ -2489,7 +2489,10 @@
     "haltLiftBiometric": "Confirma para dejar entrar de nuevo a {{agent}}",
     "haltFailed": "No se completó",
     "haltTryAgain": "No cambió nada. Revisa tu conexión e inténtalo de nuevo.",
-    "haltClock": "No cambió nada. El reloj de tu dispositivo está desfasado más de cinco minutos. Corrígelo e inténtalo de nuevo."
+    "haltClock": "No cambió nada. El reloj de tu dispositivo está desfasado más de cinco minutos. Corrígelo e inténtalo de nuevo.",
+    "haltUnknownTitle": "Provian no lo confirmó",
+    "haltUnknown": "Puede que tu solicitud haya llegado a Provian. Actualiza esta página para ver si {{agent}} está detenido. Puedes volver a intentarlo sin riesgo.",
+    "haltFromLink": "El enlace que abriste nombra a {{host}}."
   },
   "biometricSetup": {
     "stepVerifyIdentity": "Verifica tu identidad",
@@ -6162,8 +6165,9 @@
       "LINE_NOT_FOUND": "Esa línea no está en este recibo.",
       "ACCOUNT_UNKNOWN": "Primero conecta esta billetera a Provian y vuelve a intentarlo.",
       "DRAFT_CHANGED": "Este borrador cambió desde que lo abriste. Revísalo y publica.",
-      "DRAFTS_UNREADABLE": "No se pudo leer un recibo guardado en este dispositivo. Puede que ya responda a esta solicitud, así que no se creó ni se envió nada. Inténtalo de nuevo.",
-      "ASKED_UNKNOWN": "La app no pudo comprobar si esta solicitud ya tiene un recibo, así que no se creó ni se envió nada. Inténtalo de nuevo."
+      "DRAFTS_UNREADABLE": "Un recibo guardado en este dispositivo no se puede abrir. Puede que ya responda a esta solicitud, así que no se creó ni se envió nada. Puedes quitarlo en Recibos de trabajo.",
+      "ASKED_UNKNOWN": "La app no pudo comprobar si esta solicitud ya tiene un recibo, así que no se creó ni se envió nada. Inténtalo de nuevo.",
+      "ASKED_PENDING": "Un recibo que eliminaste para esta solicitud todavía podría publicarse, así que no se envió nada. Inténtalo de nuevo dentro de una hora."
     },
     "error": {
       "DRAFT_NOT_FOUND": "Este borrador no está en este dispositivo.",
@@ -6188,7 +6192,9 @@
       "RECEIPT_CHANGED": "Provian no pudo confirmar quién vio parte de este trabajo, así que las líneas cambiaron. Revísalas y termina. No hay una segunda quema.",
       "NOTHING_LEFT": "Provian no pudo confirmar quién vio este trabajo, así que no queda nada que mostrar. Tu quema está guardada para tu próximo recibo.",
       "ID_TAKEN": "Provian ya tiene un recibo distinto con este número. Crea un borrador nuevo.",
-      "REFUSED": "Provian no aceptó este recibo. Tu quema está guardada para tu próximo recibo."
+      "REFUSED": "Provian no aceptó este recibo. Tu quema está guardada para tu próximo recibo.",
+      "ASKED_ALREADY": "Al final se publicó un recibo anterior para esta solicitud, así que este no hace falta. No se hizo ninguna quema nueva.",
+      "ASKED_PENDING": "Un recibo que eliminaste para esta solicitud todavía podría publicarse, así que no se hizo ninguna quema nueva. Inténtalo de nuevo dentro de una hora."
     },
     "linkTitle": "Enlace para tu cliente",
     "linkNote": "La parte después de # abre los nombres y las notas. Da el enlace completo solo a quien pueda leerlos. Guarda una copia: Provian no puede recuperarlo.",
@@ -6233,7 +6239,16 @@
       "published": "Publicado. Tu recibo va a {{host}} cuando vuelvas.",
       "refusedTitle": "Esta solicitud no se puede usar",
       "refused": "El enlace está incompleto o pide algo que Provian no acepta. No se creó ningún recibo ni se envió nada. Vuelve a la aplicación e inténtalo de nuevo.",
-      "refusedCode": "Para quien desarrolla la aplicación: {{code}}"
+      "refusedCode": "Para quien desarrolla la aplicación: {{code}}",
+      "notTold": "Tu borrador está eliminado. Todavía no se ha avisado a {{host}}."
+    },
+    "unreadable": {
+      "title": "No se pueden abrir",
+      "note": "Estos recibos se guardaron con una clave que este dispositivo ya no tiene, o sus archivos están dañados. Si alguno se publicó, su enlace sigue funcionando.",
+      "remove": "Quitar",
+      "askTitle": "¿Quitar este recibo?",
+      "ask": "Ya no se puede abrir en este dispositivo. Si lo pidió una app, puede que ya esté publicado, y volver a hacerlo puede quemar PVT por segunda vez.",
+      "failed": "No se pudo quitar. Inténtalo de nuevo."
     }
   },
   "agentHaltLink": {

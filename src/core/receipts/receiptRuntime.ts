@@ -24,10 +24,10 @@ import { withBrowserLock } from '../../platform/web/webMeterFiles';
 import { receiptReturnUrl, type ReceiptLinkRequest } from '../meter/receipt-request';
 import { accountIn, draftReceipt, projectsIn, ReceiptBuildError, type DraftRequest, type LeftOut, type OpenBatches, type ReceiptAsker, type ReceiptState } from './receiptBuild';
 import {
-    adoptFreeBurn, deletedButPublished, discardReceipt, openDraft as openStoredDraft, publishReceipt, pvtText, readReceipt, receiptRelay, RECEIPT_MIN_BURN_ATOMIC,
-    type BurnFunds, type Discarded, type PublishDeps, type PublishedReceipt, type PublishedReceiptView, type PublishStage,
+    adoptFreeBurn, discardReceipt, lookAtDeleted, openDraft as openStoredDraft, publishReceipt, pvtText, readReceipt, receiptRelay, RECEIPT_MIN_BURN_ATOMIC,
+    type BurnFunds, type Discarded, type PublishDeps, type PublishedReceipt, type PublishedReceiptView, type PublishStage, type ReturnableReceipt,
 } from './receiptPublish';
-import { receiptStore, type ReceiptStore } from './receiptStore';
+import { receiptStore, type DeletedReceipt, type ReceiptStore } from './receiptStore';
 
 const BASE = PVT9_TOKEN.chainId;
 /** What a PVT burn uses on Base when the node will not simulate one, as with an empty wallet. */
@@ -85,29 +85,31 @@ export async function makeDraft(collected: CollectedPes, request: DraftRequest):
     return adoptFreeBurn(draft, { store, address });
 }
 
-/** A published receipt with the app to return it to. */
-export type ReturnableReceipt = Pick<ReceiptState, 'receipt_id' | 'link_key' | 'asker' | 'published'>;
+export type { ReturnableReceipt };
 /** The receipt a request already has: one kept here, or one that was published although its draft was deleted here. */
 export type AskedReceipt = { readonly receiptId: string } | { readonly deleted: ReturnableReceipt };
+
+/** The receipt for a request, and the deleted ones for it that may still be published. A published one always comes first. */
+async function lookForAsked(asker: { readonly host: string; readonly state: string }): Promise<{ readonly made: AskedReceipt | null; readonly open: readonly DeletedReceipt[] }> {
+    const address = walletAddress();
+    try {
+        const store = receiptStore();
+        const kept = await store.findAsked(address, asker);
+        const here = kept === null ? null : { receiptId: kept.receiptId };
+        if (kept?.published === true) return { made: here, open: [] };
+        const { published, open } = await lookAtDeleted(asker, { store, address, relay: relay() });
+        return { made: published === null ? here : { deleted: published }, open };
+    } catch (error) {
+        throw error instanceof ReceiptBuildError ? error : new ReceiptBuildError('ASKED_UNKNOWN');
+    }
+}
 
 /**
  * The receipt this device already made for another app's request, or null when there is none. Throws
  * when that can't be told, because a second receipt for one request would burn a second time.
  */
 export async function findAsked(asker: { readonly host: string; readonly state: string }): Promise<AskedReceipt | null> {
-    const address = walletAddress();
-    try {
-        const store = receiptStore();
-        const receiptId = await store.findAsked(address, asker);
-        if (receiptId !== null) return { receiptId };
-        for (const deleted of await store.findDeleted(address, asker)) {
-            const published = await deletedButPublished(deleted, relay());
-            if (published !== null) return { deleted: { receipt_id: deleted.receipt_id, link_key: deleted.link_key, asker: deleted.asker, published } };
-        }
-        return null;
-    } catch (error) {
-        throw error instanceof ReceiptBuildError ? error : new ReceiptBuildError('ASKED_UNKNOWN');
-    }
+    return (await lookForAsked(asker)).made;
 }
 
 /** One at a time in every tab: finding a request's receipt, and what follows when there is none. */
@@ -142,12 +144,37 @@ export async function returnToAsker(state: ReturnableReceipt): Promise<void> {
 export async function declineAsker(asker: Pick<ReceiptAsker, 'return_url' | 'state'>): Promise<void> {
     await leaveTo(receiptReturnUrl(asker, { status: 'declined' }));
 }
-/** Say no to a request that has no receipt. When it has one, here or from another tab, that is the answer and nothing is sent. */
+/**
+ * Say no to a request that has no receipt. When it has one, here or from another tab, that is the answer
+ * and nothing is sent. While a deleted one may still be published, this throws `ASKED_PENDING` and nothing
+ * is sent: "declined" could turn out false.
+ */
 export function declineRequest(request: Pick<ReceiptLinkRequest, 'return_url' | 'state'>, host: string): Promise<AskedReceipt | null> {
     return aloneAsking(async () => {
-        const made = await findAsked({ host, state: request.state });
-        if (made === null) await declineAsker(request);
-        return made;
+        const { made, open } = await lookForAsked({ host, state: request.state });
+        if (made !== null) return made;
+        for (const { burn_tx } of open) {
+            // A burn that failed publishes nothing.
+            if (await burnOutcome(burn_tx).catch(() => 'pending' as const) !== 'reverted') throw new ReceiptBuildError('ASKED_PENDING');
+        }
+        await declineAsker(request);
+        return null;
+    });
+}
+
+/** Receipts on this device that can't be opened. They can only be removed. */
+export function unreadableReceipts(): Promise<string[]> {
+    return receiptStore().unreadable();
+}
+/** Whether one receipt's draft is here and can't be opened. */
+export function receiptUnreadable(receiptId: string): Promise<boolean> {
+    return receiptStore().draftShut(receiptId);
+}
+/** Remove a receipt that can't be opened. One that opens after all stays. */
+export function removeUnreadable(receiptId: string): Promise<void> {
+    return withBrowserLock(`provian-receipt:${receiptId}`, async () => {
+        const store = receiptStore();
+        if (await store.draftShut(receiptId) || (await store.unreadable()).includes(receiptId)) await store.forget(receiptId);
     });
 }
 

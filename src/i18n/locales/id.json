@@ -2489,7 +2489,10 @@
     "haltLiftBiometric": "Konfirmasi untuk mengizinkan {{agent}} masuk lagi",
     "haltFailed": "Tidak berhasil",
     "haltTryAgain": "Tidak ada yang berubah. Periksa koneksi Anda lalu coba lagi.",
-    "haltClock": "Tidak ada yang berubah. Jam perangkat Anda meleset lebih dari lima menit. Perbaiki lalu coba lagi."
+    "haltClock": "Tidak ada yang berubah. Jam perangkat Anda meleset lebih dari lima menit. Perbaiki lalu coba lagi.",
+    "haltUnknownTitle": "Provian belum mengonfirmasi",
+    "haltUnknown": "Permintaan Anda mungkin sudah sampai ke Provian. Muat ulang halaman ini untuk melihat apakah {{agent}} sudah dihentikan. Aman untuk mencoba lagi.",
+    "haltFromLink": "Tautan yang Anda buka menyebut {{host}}."
   },
   "biometricSetup": {
     "stepVerifyIdentity": "Verifikasi identitas Anda",
@@ -6162,8 +6165,9 @@
       "LINE_NOT_FOUND": "Baris itu tidak ada di tanda terima ini.",
       "ACCOUNT_UNKNOWN": "Hubungkan dompet ini ke Provian dulu, lalu coba lagi.",
       "DRAFT_CHANGED": "Draf ini berubah sejak Anda membukanya. Periksa, lalu terbitkan.",
-      "DRAFTS_UNREADABLE": "Satu tanda terima yang tersimpan di perangkat ini tidak bisa dibaca. Mungkin itu sudah menjawab permintaan ini, jadi tidak ada yang dibuat atau dikirim. Coba lagi.",
-      "ASKED_UNKNOWN": "Aplikasi tidak bisa memeriksa apakah permintaan ini sudah punya tanda terima, jadi tidak ada yang dibuat atau dikirim. Coba lagi."
+      "DRAFTS_UNREADABLE": "Satu tanda terima yang tersimpan di perangkat ini tidak bisa dibuka. Mungkin itu sudah menjawab permintaan ini, jadi tidak ada yang dibuat atau dikirim. Anda bisa menghapusnya di Tanda terima kerja.",
+      "ASKED_UNKNOWN": "Aplikasi tidak bisa memeriksa apakah permintaan ini sudah punya tanda terima, jadi tidak ada yang dibuat atau dikirim. Coba lagi.",
+      "ASKED_PENDING": "Tanda terima yang Anda hapus untuk permintaan ini mungkin masih akan terbit, jadi tidak ada yang dikirim. Coba lagi satu jam lagi."
     },
     "error": {
       "DRAFT_NOT_FOUND": "Draf ini tidak ada di perangkat ini.",
@@ -6188,7 +6192,9 @@
       "RECEIPT_CHANGED": "Provian tidak bisa mengonfirmasi siapa yang melihat sebagian pekerjaan ini, jadi barisnya berubah. Periksa, lalu selesaikan. Tidak ada pembakaran kedua.",
       "NOTHING_LEFT": "Provian tidak bisa mengonfirmasi siapa yang melihat pekerjaan ini, jadi tidak ada yang tersisa untuk ditampilkan. Pembakaran Anda tersimpan untuk tanda terima berikutnya.",
       "ID_TAKEN": "Provian sudah punya tanda terima lain dengan nomor ini. Buat draf baru.",
-      "REFUSED": "Provian tidak menerima tanda terima ini. Pembakaran Anda tersimpan untuk tanda terima berikutnya."
+      "REFUSED": "Provian tidak menerima tanda terima ini. Pembakaran Anda tersimpan untuk tanda terima berikutnya.",
+      "ASKED_ALREADY": "Tanda terima sebelumnya untuk permintaan ini ternyata sudah terbit, jadi yang ini tidak diperlukan. Tidak ada pembakaran baru.",
+      "ASKED_PENDING": "Tanda terima yang Anda hapus untuk permintaan ini mungkin masih akan terbit, jadi tidak ada pembakaran baru. Coba lagi satu jam lagi."
     },
     "linkTitle": "Tautan untuk klien Anda",
     "linkNote": "Bagian setelah # membuka nama dan catatan. Berikan tautan lengkap hanya kepada orang yang boleh membacanya. Simpan salinannya: Provian tidak bisa memulihkannya.",
@@ -6233,7 +6239,16 @@
       "published": "Diterbitkan. Tanda terima Anda dikirim ke {{host}} saat Anda kembali.",
       "refusedTitle": "Permintaan ini tidak bisa digunakan",
       "refused": "Tautannya tidak lengkap atau meminta sesuatu yang tidak diterima Provian. Tidak ada tanda terima yang dibuat dan tidak ada yang dikirim. Kembali ke aplikasi dan coba lagi.",
-      "refusedCode": "Untuk pengembang aplikasi: {{code}}"
+      "refusedCode": "Untuk pengembang aplikasi: {{code}}",
+      "notTold": "Draf Anda sudah dihapus. {{host}} belum diberi tahu."
+    },
+    "unreadable": {
+      "title": "Tidak bisa dibuka",
+      "note": "Tanda terima ini disimpan dengan kunci yang tidak lagi dimiliki perangkat ini, atau berkasnya rusak. Jika ada yang sudah terbit, tautannya tetap berfungsi.",
+      "remove": "Hapus",
+      "askTitle": "Hapus tanda terima ini?",
+      "ask": "Tanda terima ini tidak bisa dibuka lagi di perangkat ini. Jika diminta oleh sebuah aplikasi, mungkin sudah terbit, dan membuatnya lagi bisa membakar PVT untuk kedua kalinya.",
+      "failed": "Tidak bisa dihapus. Coba lagi."
     }
   },
   "agentHaltLink": {

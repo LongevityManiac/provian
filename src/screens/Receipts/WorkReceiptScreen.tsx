@@ -6,11 +6,12 @@ import { useTranslation } from 'react-i18next';
 import { SecondaryAction } from '../../components/ScreenActions';
 import { COLORS } from '../../constants/theme';
 import type { ReceiptState } from '../../core/receipts/receiptBuild';
-import { openDraft } from '../../core/receipts/receiptRuntime';
+import { openDraft, receiptUnreadable } from '../../core/receipts/receiptRuntime';
 import type { AppParamList } from '../../navigation/types';
 import PublishedReceipt from './PublishedReceipt';
 import ReceiptDraft from './ReceiptDraft';
 import { ReceiptFrame, receiptStyles as styles } from './receiptStyles';
+import UnreadableReceipts from './UnreadableReceipts';
 
 export default function WorkReceiptScreen(): React.ReactElement {
     const { t } = useTranslation();
@@ -18,13 +19,13 @@ export default function WorkReceiptScreen(): React.ReactElement {
     const [returning, setReturning] = useState(false);
     const { receiptId } = useRoute<RouteProp<AppParamList, 'WorkReceipt'>>().params;
     const [state, setState] = useState<ReceiptState | 'missing' | null>(null);
-    const [failed, setFailed] = useState(false);
+    const [failed, setFailed] = useState<'again' | 'shut' | null>(null);
     const load = useCallback(async () => {
         try {
             setState(await openDraft(receiptId) ?? 'missing');
-            setFailed(false);
+            setFailed(null);
         } catch {
-            setFailed(true);
+            setFailed(await receiptUnreadable(receiptId).catch(() => false) ? 'shut' : 'again');
         }
     }, [receiptId]);
     // The draft is read once. Coming back from Receive finds it as it was left.
@@ -44,7 +45,7 @@ export default function WorkReceiptScreen(): React.ReactElement {
     }
     return (
         <ReceiptFrame title={t('workReceipts.title')} onBack={back}>
-            {failed ? <>
+            {failed === 'shut' ? <UnreadableReceipts ids={[receiptId]} onRemoved={back} /> : failed === 'again' ? <>
                 <Text style={styles.problem}>{t('workReceipts.loadFailed')}</Text>
                 <SecondaryAction label={t('common.tryAgain')} onPress={() => void load()} />
             </> : state === 'missing' ? <Text style={styles.text}>{t('workReceipts.error.DRAFT_NOT_FOUND')}</Text>

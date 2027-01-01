@@ -38,7 +38,10 @@ function Asked({ agent, onBack }: { agent: string; onBack: () => void }): React.
         setStatus(null);
         const target = await resolveHaltTarget(agent);
         if (!here.current) return;
-        if (target.status === 'owner') navigation.dispatch(StackActions.replace('AgentDetail', { agentId: target.agentId, agentWalletId: target.walletId }));
+        if (target.status === 'owner') {
+            const host = readHaltLinkAgent(agent)?.kind === 'wallet' ? {} : { haltLinkHost: agent };
+            navigation.dispatch(StackActions.replace('AgentDetail', { agentId: target.agentId, agentWalletId: target.walletId, ...host }));
+        }
         else setStatus(target.status);
     }, [agent, navigation]);
 

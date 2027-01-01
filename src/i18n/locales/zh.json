@@ -2490,7 +2490,10 @@
     "haltLiftBiometric": "确认让 {{agent}} 重新通行",
     "haltFailed": "未能完成",
     "haltTryAgain": "没有任何更改。请检查网络连接后重试。",
-    "haltClock": "没有任何更改。您设备的时钟偏差超过五分钟。请校准后重试。"
+    "haltClock": "没有任何更改。您设备的时钟偏差超过五分钟。请校准后重试。",
+    "haltUnknownTitle": "Provian 未确认",
+    "haltUnknown": "你的请求可能已到达 Provian。请刷新此页面，查看 {{agent}} 是否已被拦下。可以放心重试。",
+    "haltFromLink": "你打开的链接指向 {{host}}。"
   },
   "biometricSetup": {
     "stepVerifyIdentity": "验证你的身份",
@@ -6163,8 +6166,9 @@
       "LINE_NOT_FOUND": "这份凭据中没有那一行。",
       "ACCOUNT_UNKNOWN": "请先将这个钱包连接到 Provian，然后重试。",
       "DRAFT_CHANGED": "你打开后，这份草稿有了变化。请核对后发布。",
-      "DRAFTS_UNREADABLE": "此设备上保存的一份凭据无法读取。它可能已经是对这个请求的答复，因此没有创建或发送任何内容。请重试。",
-      "ASKED_UNKNOWN": "应用无法确认这个请求是否已有凭据，因此没有创建或发送任何内容。请重试。"
+      "DRAFTS_UNREADABLE": "此设备上保存的一份凭据无法打开。它可能已经是对这个请求的答复，因此没有创建或发送任何内容。你可以在“工作凭据”中移除它。",
+      "ASKED_UNKNOWN": "应用无法确认这个请求是否已有凭据，因此没有创建或发送任何内容。请重试。",
+      "ASKED_PENDING": "你为这个请求删除的凭据仍可能被发布，因此没有发送任何内容。请一小时后重试。"
     },
     "error": {
       "DRAFT_NOT_FOUND": "此设备上没有这份草稿。",
@@ -6189,7 +6193,9 @@
       "RECEIPT_CHANGED": "Provian 无法确认其中部分工作由谁见证，因此明细有变化。请核对后完成。不会有第二次销毁。",
       "NOTHING_LEFT": "Provian 无法确认这些工作由谁见证，因此没有可展示的内容。你的销毁已保存，用于下一份凭据。",
       "ID_TAKEN": "Provian 已有另一份使用此编号的凭据。请制作新草稿。",
-      "REFUSED": "Provian 没有接受这份凭据。你的销毁已保存，用于下一份凭据。"
+      "REFUSED": "Provian 没有接受这份凭据。你的销毁已保存，用于下一份凭据。",
+      "ASKED_ALREADY": "这个请求之前的凭据最终已发布，因此不需要这一份。没有进行新的销毁。",
+      "ASKED_PENDING": "你为这个请求删除的凭据仍可能被发布，因此没有进行新的销毁。请一小时后重试。"
     },
     "linkTitle": "给客户的链接",
     "linkNote": "# 后面的部分用来打开名称和备注。完整链接只给可以阅读它们的人。请保留一份：Provian 无法找回。",
@@ -6234,7 +6240,16 @@
       "published": "已发布。你返回时，凭据会交给 {{host}}。",
       "refusedTitle": "无法使用此请求",
       "refused": "链接不完整，或要求了 Provian 不接受的内容。没有生成凭据，也没有发送任何内容。请返回该应用重试。",
-      "refusedCode": "供应用开发者参考：{{code}}"
+      "refusedCode": "供应用开发者参考：{{code}}",
+      "notTold": "你的草稿已删除。尚未告知 {{host}}。"
+    },
+    "unreadable": {
+      "title": "无法打开",
+      "note": "这些凭据是用此设备已不再拥有的密钥保存的，或者文件已损坏。如果其中有已发布的，它的链接仍然有效。",
+      "remove": "移除",
+      "askTitle": "移除这份凭据？",
+      "ask": "它无法再在此设备上打开。如果是某个应用请求的，它可能已经发布，重新制作可能会再次销毁 PVT。",
+      "failed": "无法移除。请重试。"
     }
   },
   "agentHaltLink": {

@@ -13,10 +13,11 @@ import { readReceiptRequest, type ReceiptLinkRequest } from '../../core/meter/re
 import type { CollectedPes } from '../../core/meter/phoneExport';
 import { matchProjects, ReceiptBuildError, type LeftOut } from '../../core/receipts/receiptBuild';
 import {
-    declineRequest, findAsked, makeAskedDraft, projectsIn, readRecords, recordsOpen, returnToAsker, type AskedReceipt, type ReturnableReceipt,
+    declineRequest, findAsked, makeAskedDraft, projectsIn, readRecords, recordsOpen, type AskedReceipt, type ReturnableReceipt,
 } from '../../core/receipts/receiptRuntime';
 import { spanText } from '../../core/receipts/receiptWords';
 import type { AppParamList } from '../../navigation/types';
+import AskedAnswer from './AskedAnswer';
 import AskerCard, { NameList } from './AskerCard';
 import LeftOutList from './LeftOutList';
 import { ReceiptFrame, receiptStyles as styles } from './receiptStyles';
@@ -53,6 +54,8 @@ function Asked({ request, host, onBack }: { request: ReceiptLinkRequest; host: s
     const [deleted, setDeleted] = useState<ReturnableReceipt | null>(null);
     const [busy, setBusy] = useState(true);
     const [problem, setProblem] = useState<string | null>(null);
+    /** A receipt here that can't be opened might be this request's. The person can remove it. */
+    const [blocked, setBlocked] = useState(false);
     const here = useRef(true);
     const brought = (request.figures?.length ?? 0) + (request.notes?.length ?? 0) > 0;
 
@@ -63,9 +66,11 @@ function Asked({ request, host, onBack }: { request: ReceiptLinkRequest; host: s
     const run = useCallback(async (work: () => Promise<void>, failed = 'workReceipts.readFailed'): Promise<void> => {
         setBusy(true);
         setProblem(null);
+        setBlocked(false);
         try {
             await work();
         } catch (error) {
+            if (here.current) setBlocked(error instanceof ReceiptBuildError && error.code === 'DRAFTS_UNREADABLE');
             // The dates are the app's, so only the projects can be fewer.
             if (here.current) setProblem(t(!(error instanceof ReceiptBuildError) ? failed
                 : error.code === 'TOO_MANY_ACTS' ? 'workReceipts.request.tooManyActs' : `workReceipts.problem.${error.code}`));
@@ -120,14 +125,7 @@ function Asked({ request, host, onBack }: { request: ReceiptLinkRequest; host: s
         else if (here.current) show(made);
     }, 'common.error');
 
-    if (deleted !== null) return (
-        <ReceiptFrame title={t('workReceipts.request.title')} onBack={onBack}>
-            <AskerCard app={request.app} host={host} brought={false} />
-            <Text style={styles.text}>{t('workReceipts.request.published', { host })}</Text>
-            {problem !== null && <Text accessibilityRole="alert" style={styles.problem}>{problem}</Text>}
-            <PrimaryAction label={t('workReceipts.request.return', { host })} onPress={() => void run(() => returnToAsker(deleted), 'common.error')} testID="return-to-asker" />
-        </ReceiptFrame>
-    );
+    if (deleted !== null) return <AskedAnswer title={t('workReceipts.request.title')} app={request.app} host={host} receipt={deleted} onBack={onBack} />;
 
     return (
         <ReceiptFrame title={t('workReceipts.request.title')} onBack={onBack}>
@@ -145,6 +143,7 @@ function Asked({ request, host, onBack }: { request: ReceiptLinkRequest; host: s
                 <Text style={styles.small}>{t('workReceipts.request.pickNote', { host })}</Text>
             </>}
             {problem !== null && <Text accessibilityRole="alert" style={styles.problem}>{problem}</Text>}
+            {blocked && <SecondaryAction label={t('workReceipts.title')} onPress={() => navigation.navigate('WorkReceipts')} />}
             <LeftOutList items={leftOut} />
             {busy ? (
                 <View style={styles.busy} accessibilityLiveRegion="polite">

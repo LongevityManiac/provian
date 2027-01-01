@@ -21,7 +21,7 @@ import { receiptAnswerAad, receiptEmailCommitmentOf, verifyReceiptEvidence, type
 import { findPendingBurn, listPendingBurns, listPurposedBurns, obtainBroadcastBurn, obtainPurposedBurn } from '../../presentation/pendingBurns';
 import { draftReceipt, hiddenCount, lineOf, ReceiptBuildError, sealDraft, sealReceiptText, setHidden, setNames, type DraftRequest, type ReceiptState } from '../receiptBuild';
 import {
-    adoptFreeBurn, burnPlan, deletedButPublished, discardReceipt, openDraft, publishReceipt, publishStageOf, readReceipt, receiptParts, receiptPurpose, ReceiptPublishError, RECEIPT_MIN_BURN_ATOMIC, watchPublish,
+    adoptFreeBurn, burnPlan, deletedButPublished, discardReceipt, lookAtDeleted, openDraft, publishReceipt, publishStageOf, readReceipt, receiptParts, receiptPurpose, ReceiptPublishError, RECEIPT_MIN_BURN_ATOMIC, watchPublish,
     type PublishDeps, type Reply,
 } from '../receiptPublish';
 import { ReceiptStore } from '../receiptStore';
@@ -847,6 +847,23 @@ describe('deleting a draft', () => {
     const discard = (shown: ReceiptState, over: Partial<PublishDeps> = {}) => discardReceipt(shown, { ...w.app, ...over, store: w.store });
     const kept = async (s: ReceiptState): Promise<ReceiptState> => await w.store.load(s.receipt_id) as ReceiptState;
     const offline = { relay: async (): Promise<Reply> => { throw new Error('offline'); } };
+    /** Signed and uploaded, with the publish call still on its way: `lands` is Provian getting it. */
+    const signedOnly = async (): Promise<{ shown: ReceiptState; lands: () => Promise<Reply> }> => {
+        const s = await asked();
+        let late: (() => Promise<Reply>) | null = null;
+        const slow: PublishDeps['relay'] = async (method, suffix, body, token) => {
+            if (!suffix.endsWith('/publish')) return w.app.relay(method, suffix, body, token);
+            late = () => w.app.relay(method, suffix, body, token);
+            throw new Error('timeout');
+        };
+        expect(await code(w.publish(s.receipt_id, { relay: slow }))).toBe('RELAY_UNREACHABLE burned');
+        return { shown: await kept(s), lands: () => (late as unknown as () => Promise<Reply>)() };
+    };
+    const deletedTooSoon = async (): Promise<{ s: ReceiptState; burn: string; lands: () => Promise<Reply> }> => {
+        const { shown, lands } = await signedOnly();
+        expect(await discard(shown)).toEqual({ kind: 'removed' });
+        return { s: shown, burn: shown.burn?.tx_hash ?? '', lands };
+    };
 
     it.each([['another app asked for', true], ['nobody asked for', false]])('RED: a receipt %s, published although the reply was lost, is finished and not deleted', async (_what, from) => {
         const s = from ? await asked() : await w.make();
@@ -858,7 +875,7 @@ describe('deleting a draft', () => {
         const done = await discard(shown);
         expect(done).toMatchObject({ kind: 'published', state: { receipt_id: s.receipt_id, link_key: s.link_key, published: { status: 'confirming' } } });
         expect((await kept(s)).published).toBeDefined();
-        if (from) expect(await w.store.findAsked(ADDRESS, asker)).toBe(s.receipt_id);
+        if (from) expect(await w.store.findAsked(ADDRESS, asker)).toEqual({ receiptId: s.receipt_id, published: true });
         // The burn is spent, so no later draft takes it up and fails with it.
         expect(await listPurposedBurns(ADDRESS, w.storage)).toEqual([]);
         expect([w.chain.prompts, w.chain.burns]).toEqual([1, 1]);
@@ -878,27 +895,41 @@ describe('deleting a draft', () => {
     });
 
     it('RED: a signed one that lands after it was deleted is still found, with its link key', async () => {
-        const s = await asked();
-        // The publish call leaves the phone and reaches Provian only later.
-        let late: (() => Promise<Reply>) | null = null;
-        const slow: PublishDeps['relay'] = async (method, suffix, body, token) => {
-            if (!suffix.endsWith('/publish')) return w.app.relay(method, suffix, body, token);
-            late = () => w.app.relay(method, suffix, body, token);
-            throw new Error('timeout');
-        };
-        expect(await code(w.publish(s.receipt_id, { relay: slow }))).toBe('RELAY_UNREACHABLE burned');
-        expect(await discard(await kept(s))).toEqual({ kind: 'removed' });
+        const { s, lands, burn } = await deletedTooSoon();
         expect(await w.store.load(s.receipt_id)).toBeNull();
-        const [left] = await w.store.findDeleted(ADDRESS, asker);
-        expect(left).toEqual({ receipt_id: s.receipt_id, address: ADDRESS.toLowerCase(), link_key: s.link_key, asker });
+        const [left] = await w.store.deleted(ADDRESS);
+        expect(left).toEqual({ receipt_id: s.receipt_id, address: ADDRESS.toLowerCase(), link_key: s.link_key, asker, deleted_at_ms: NOW, burn_tx: burn });
         expect(await deletedButPublished(left, w.app.relay)).toBeNull();
-        await (late as unknown as () => Promise<Reply>)();
+        await lands();
         expect(await deletedButPublished(left, w.app.relay)).toMatchObject({ status: 'confirming' });
         await expect(deletedButPublished(left, offline.relay)).rejects.toThrow();
         await expect(deletedButPublished(left, async () => ({ status: 503, body: {}, retryAfterMs: null }))).rejects.toThrow('RELAY_UNREACHABLE');
+        expect((await lookAtDeleted(asker, w.app)).published).toMatchObject({ receipt_id: s.receipt_id, link_key: s.link_key, asker });
         // Another request, or another wallet, has none.
-        expect(await w.store.findDeleted(ADDRESS, { ...asker, state: 'inv-8' })).toEqual([]);
-        expect(await w.store.findDeleted(`0x${'cd'.repeat(20)}`, asker)).toEqual([]);
+        expect(await lookAtDeleted({ ...asker, state: 'inv-8' }, w.app)).toEqual({ published: null, open: [] });
+        expect(await w.store.deleted(`0x${'cd'.repeat(20)}`)).toEqual([]);
+    });
+
+    it('RED: its record goes once no request can still publish it, and stays while one can', async () => {
+        await deletedTooSoon();
+        const at = (ms: number) => lookAtDeleted(asker, { ...w.app, now: () => NOW + ms });
+        expect((await at(3_599_999)).open).toHaveLength(1);
+        await expect(lookAtDeleted(asker, { ...w.app, ...offline, now: () => NOW + 9_000_000 })).rejects.toThrow(); // no answer settles nothing
+        expect(await w.store.deleted(ADDRESS)).toHaveLength(1);
+        expect(await at(3_600_000)).toEqual({ published: null, open: [] });
+        expect(await w.store.deleted(ADDRESS)).toEqual([]);
+        // Control: one that was published is given back however late the person asks.
+        w = await world();
+        const again = await deletedTooSoon();
+        await again.lands();
+        expect((await at(90 * 86_400_000)).published).toMatchObject({ receipt_id: again.s.receipt_id });
+    });
+
+    it('keeps no record of one Provian refused for good, which nothing can publish', async () => {
+        const { shown } = await signedOnly();
+        await w.store.save({ ...shown, burn_free: true });
+        expect(await discard(await kept(shown))).toEqual({ kind: 'removed' });
+        expect(await w.store.deleted(ADDRESS)).toEqual([]);
     });
 
     it('RED: waits for a publish that is running, and then there is nothing to delete', async () => {
@@ -921,5 +952,81 @@ describe('deleting a draft', () => {
         expect(await discard(await kept(s))).toEqual({ kind: 'removed' });
         expect((await openDraft((await w.make()).receipt_id, w.app))?.burn).toBeDefined();
         expect(w.chain.burns).toBe(1);
+    });
+
+    describe('and asking for the same receipt again', () => {
+        it('RED: when the first was published after all, the second stops and burns nothing', async () => {
+            const { burn, lands } = await deletedTooSoon();
+            const two = await asked();
+            expect((await openDraft(two.receipt_id, w.app))?.burn?.tx_hash).toBe(burn); // the first one's burn
+            expect((await lands()).status).toBe(200);
+            for (let tap = 0; tap < 3; tap += 1) expect(await code(w.publish(two.receipt_id))).toBe('ASKED_ALREADY burned');
+            expect([w.chain.prompts, w.chain.burns]).toEqual([1, 1]);
+        });
+
+        it('RED: when it lands while the second is being sent, no new burn is asked for, then or later', async () => {
+            const { lands } = await deletedTooSoon();
+            const two = await asked();
+            let landed = false;
+            const relay: PublishDeps['relay'] = async (method, suffix, body, token) => {
+                if (suffix.endsWith('/publish') && !landed) {
+                    landed = true;
+                    await lands();
+                }
+                return w.app.relay(method, suffix, body, token);
+            };
+            expect(await code(w.publish(two.receipt_id, { relay }))).toBe('ASKED_ALREADY');
+            expect(await code(w.publish(two.receipt_id))).toBe('ASKED_ALREADY');
+            // One approval for each signature, and the one burn.
+            expect([w.chain.said, w.chain.burns]).toEqual([[FIVE, null], 1]);
+        });
+
+        it('RED: when it lands while the person approves a new burn, that burn is not made', async () => {
+            const { burn, lands } = await deletedTooSoon();
+            const other = await w.make(); // the first one's burn is no longer there for the second
+            await openDraft(other.receipt_id, w.app);
+            const two = await asked();
+            w.chain.mined.delete(burn); // Base has lost sight of it
+            const approve: PublishDeps['approve'] = async (run, burning) => {
+                w.chain.mined.set(burn, 'mined');
+                expect((await lands()).status).toBe(200);
+                return w.chain.approve(run, burning);
+            };
+            expect(await code(w.publish(two.receipt_id, { approve }))).toBe('ASKED_ALREADY');
+            expect(w.chain.burns).toBe(1);
+        });
+
+        it('RED: while it may still land with a burn of its own, a second burn is not made', async () => {
+            const { burn } = await deletedTooSoon();
+            const other = await w.make(); // another receipt takes that burn up
+            expect((await openDraft(other.receipt_id, w.app))?.burn?.tx_hash).toBe(burn);
+            const two = await asked();
+            expect(await code(w.publish(two.receipt_id))).toBe('ASKED_PENDING');
+            expect([w.chain.prompts, w.chain.burns]).toEqual([1, 1]);
+            // Control: an hour later it never came, so this one burns and is published.
+            expect(await code(w.publish(two.receipt_id, { now: () => NOW + 3_600_000 }))).toBe('published');
+            expect(w.chain.burns).toBe(2);
+        });
+
+        it('RED: without an answer about the first, nothing is burned or given up', async () => {
+            const { s, burn } = await deletedTooSoon();
+            const two = await asked();
+            const relay: PublishDeps['relay'] = async (method, suffix, body, token) => {
+                if (method === 'GET' && suffix.includes(s.receipt_id)) throw new Error('offline');
+                return w.app.relay(method, suffix, body, token);
+            };
+            expect(await code(w.publish(two.receipt_id, { relay }))).toBe('RELAY_UNREACHABLE burned');
+            expect((await kept(two)).burn?.tx_hash).toBe(burn);
+            expect([w.chain.prompts, w.chain.burns]).toEqual([1, 1]);
+        });
+
+        it('control: one that never landed gives its burn to the second, whose receipt settles it', async () => {
+            const { lands } = await deletedTooSoon();
+            const two = await asked();
+            expect(await code(w.publish(two.receipt_id))).toBe('published');
+            expect(w.chain.burns).toBe(1);
+            expect(await w.store.deleted(ADDRESS)).toEqual([]);
+            expect((await lands()).body.error).toBe('burn_already_used');
+        });
     });
 });

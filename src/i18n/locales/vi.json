@@ -2489,7 +2489,10 @@
     "haltLiftBiometric": "Xác nhận cho {{agent}} vào lại",
     "haltFailed": "Chưa hoàn tất",
     "haltTryAgain": "Không có gì thay đổi. Hãy kiểm tra kết nối rồi thử lại.",
-    "haltClock": "Không có gì thay đổi. Đồng hồ trên thiết bị của bạn lệch hơn năm phút. Hãy chỉnh lại rồi thử lại."
+    "haltClock": "Không có gì thay đổi. Đồng hồ trên thiết bị của bạn lệch hơn năm phút. Hãy chỉnh lại rồi thử lại.",
+    "haltUnknownTitle": "Provian chưa xác nhận",
+    "haltUnknown": "Yêu cầu của bạn có thể đã đến Provian. Hãy tải lại trang này để xem {{agent}} đã bị chặn chưa. Bạn có thể thử lại một cách an toàn.",
+    "haltFromLink": "Liên kết bạn đã mở nêu {{host}}."
   },
   "biometricSetup": {
     "stepVerifyIdentity": "Xác minh danh tính của bạn",
@@ -6162,8 +6165,9 @@
       "LINE_NOT_FOUND": "Dòng đó không có trong biên nhận này.",
       "ACCOUNT_UNKNOWN": "Hãy kết nối ví này với Provian trước, rồi thử lại.",
       "DRAFT_CHANGED": "Bản nháp này đã thay đổi kể từ khi bạn mở. Hãy kiểm tra rồi xuất bản.",
-      "DRAFTS_UNREADABLE": "Không đọc được một biên nhận đã lưu trên thiết bị này. Có thể nó đã đáp ứng yêu cầu này, nên chưa có gì được tạo hay gửi đi. Hãy thử lại.",
-      "ASKED_UNKNOWN": "Ứng dụng không kiểm tra được yêu cầu này đã có biên nhận hay chưa, nên chưa có gì được tạo hay gửi đi. Hãy thử lại."
+      "DRAFTS_UNREADABLE": "Không mở được một biên nhận đã lưu trên thiết bị này. Có thể nó đã đáp ứng yêu cầu này, nên chưa có gì được tạo hay gửi đi. Bạn có thể gỡ nó trong Biên nhận công việc.",
+      "ASKED_UNKNOWN": "Ứng dụng không kiểm tra được yêu cầu này đã có biên nhận hay chưa, nên chưa có gì được tạo hay gửi đi. Hãy thử lại.",
+      "ASKED_PENDING": "Một biên nhận bạn đã xóa cho yêu cầu này vẫn có thể được xuất bản, nên chưa có gì được gửi đi. Hãy thử lại sau một giờ."
     },
     "error": {
       "DRAFT_NOT_FOUND": "Bản nháp này không có trên thiết bị.",
@@ -6188,7 +6192,9 @@
       "RECEIPT_CHANGED": "Provian không xác nhận được ai đã chứng kiến một phần công việc này nên các dòng đã thay đổi. Hãy kiểm tra rồi hoàn tất. Không có lần đốt nào khác.",
       "NOTHING_LEFT": "Provian không xác nhận được ai đã chứng kiến công việc này nên không còn gì để hiển thị. Lần đốt của bạn được lưu cho biên nhận tiếp theo.",
       "ID_TAKEN": "Provian đã có một biên nhận khác với số này. Hãy tạo bản nháp mới.",
-      "REFUSED": "Provian không chấp nhận biên nhận này. Lần đốt của bạn được lưu cho biên nhận tiếp theo."
+      "REFUSED": "Provian không chấp nhận biên nhận này. Lần đốt của bạn được lưu cho biên nhận tiếp theo.",
+      "ASKED_ALREADY": "Một biên nhận trước đó cho yêu cầu này rốt cuộc đã được xuất bản, nên không cần bản này nữa. Không có lần đốt mới nào.",
+      "ASKED_PENDING": "Một biên nhận bạn đã xóa cho yêu cầu này vẫn có thể được xuất bản, nên không có lần đốt mới nào. Hãy thử lại sau một giờ."
     },
     "linkTitle": "Liên kết cho khách hàng của bạn",
     "linkNote": "Phần sau dấu # mở tên và ghi chú. Chỉ đưa toàn bộ liên kết cho người được phép đọc. Hãy giữ một bản: Provian không thể khôi phục.",
@@ -6233,7 +6239,16 @@
       "published": "Đã xuất bản. Biên nhận của bạn sẽ đến {{host}} khi bạn quay lại.",
       "refusedTitle": "Không thể dùng yêu cầu này",
       "refused": "Liên kết không đầy đủ hoặc yêu cầu điều mà Provian không chấp nhận. Không có biên nhận nào được tạo và không có gì được gửi đi. Hãy quay lại ứng dụng và thử lại.",
-      "refusedCode": "Dành cho nhà phát triển ứng dụng: {{code}}"
+      "refusedCode": "Dành cho nhà phát triển ứng dụng: {{code}}",
+      "notTold": "Bản nháp của bạn đã được xóa. {{host}} chưa được báo."
+    },
+    "unreadable": {
+      "title": "Không mở được",
+      "note": "Các biên nhận này được lưu bằng khóa mà thiết bị này không còn giữ, hoặc tệp của chúng bị hỏng. Nếu có biên nhận đã xuất bản, liên kết của nó vẫn dùng được.",
+      "remove": "Gỡ bỏ",
+      "askTitle": "Gỡ bỏ biên nhận này?",
+      "ask": "Không thể mở lại nó trên thiết bị này. Nếu một ứng dụng đã yêu cầu nó, có thể nó đã được xuất bản, và tạo lại có thể đốt PVT lần thứ hai.",
+      "failed": "Không gỡ bỏ được. Hãy thử lại."
     }
   },
   "agentHaltLink": {

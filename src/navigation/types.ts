@@ -179,8 +179,11 @@ export type AppParamList = {
 
     // Agent Stack
     AgentHub: undefined;
-    /** `agentWalletId` picks the agent when the caller knows it: an agent chooses its own `agentId`. */
-    AgentDetail: { agentId: string; agentWalletId?: string };
+    /**
+     * `agentWalletId` picks the agent when the caller knows it: an agent chooses its own `agentId`.
+     * `haltLinkHost` is the hostname a halt link named, shown again before anything is signed.
+     */
+    AgentDetail: { agentId: string; agentWalletId?: string; haltLinkHost?: string };
     AgentHaltLink: { a: string };
     LinkAccept: { inviteId: string; agentWalletId?: string };
     ConnectAgent: { mode?: 'device' | 'agent' | 'codeHost' } | undefined;

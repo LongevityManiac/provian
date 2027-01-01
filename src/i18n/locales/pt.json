@@ -2489,7 +2489,10 @@
     "haltLiftBiometric": "Confirme para deixar {{agent}} voltar",
     "haltFailed": "Não foi concluído",
     "haltTryAgain": "Nada mudou. Verifique sua conexão e tente de novo.",
-    "haltClock": "Nada mudou. O relógio do seu aparelho está errado em mais de cinco minutos. Corrija e tente de novo."
+    "haltClock": "Nada mudou. O relógio do seu aparelho está errado em mais de cinco minutos. Corrija e tente de novo.",
+    "haltUnknownTitle": "A Provian não confirmou",
+    "haltUnknown": "Seu pedido pode ter chegado à Provian. Atualize esta página para ver se {{agent}} está parado. É seguro tentar de novo.",
+    "haltFromLink": "O link que você abriu cita {{host}}."
   },
   "biometricSetup": {
     "stepVerifyIdentity": "Verificar sua identidade",
@@ -6162,8 +6165,9 @@
       "LINE_NOT_FOUND": "Essa linha não está neste recibo.",
       "ACCOUNT_UNKNOWN": "Primeiro conecte esta carteira à Provian e tente novamente.",
       "DRAFT_CHANGED": "Este rascunho mudou desde que você o abriu. Confira e publique.",
-      "DRAFTS_UNREADABLE": "Não foi possível ler um recibo salvo neste dispositivo. Ele talvez já responda a este pedido, então nada foi criado nem enviado. Tente novamente.",
-      "ASKED_UNKNOWN": "O app não conseguiu verificar se este pedido já tem um recibo, então nada foi criado nem enviado. Tente novamente."
+      "DRAFTS_UNREADABLE": "Um recibo salvo neste dispositivo não pode ser aberto. Ele talvez já responda a este pedido, então nada foi criado nem enviado. Você pode removê-lo em Recibos de trabalho.",
+      "ASKED_UNKNOWN": "O app não conseguiu verificar se este pedido já tem um recibo, então nada foi criado nem enviado. Tente novamente.",
+      "ASKED_PENDING": "Um recibo que você excluiu para este pedido ainda pode ser publicado, então nada foi enviado. Tente novamente em uma hora."
     },
     "error": {
       "DRAFT_NOT_FOUND": "Este rascunho não está neste dispositivo.",
@@ -6188,7 +6192,9 @@
       "RECEIPT_CHANGED": "A Provian não conseguiu confirmar quem viu parte deste trabalho, então as linhas mudaram. Confira e termine. Não há segunda queima.",
       "NOTHING_LEFT": "A Provian não conseguiu confirmar quem viu este trabalho, então não sobrou nada para mostrar. Sua queima está salva para o próximo recibo.",
       "ID_TAKEN": "A Provian já tem um recibo diferente com este número. Faça um novo rascunho.",
-      "REFUSED": "A Provian não aceitou este recibo. Sua queima está salva para o próximo recibo."
+      "REFUSED": "A Provian não aceitou este recibo. Sua queima está salva para o próximo recibo.",
+      "ASKED_ALREADY": "Um recibo anterior para este pedido acabou sendo publicado, então este não é necessário. Nenhuma nova queima foi feita.",
+      "ASKED_PENDING": "Um recibo que você excluiu para este pedido ainda pode ser publicado, então nenhuma nova queima foi feita. Tente novamente em uma hora."
     },
     "linkTitle": "Link para o seu cliente",
     "linkNote": "A parte depois de # abre os nomes e as notas. Dê o link completo só a quem pode lê-los. Guarde uma cópia: a Provian não pode recuperá-lo.",
@@ -6233,7 +6239,16 @@
       "published": "Publicado. Seu recibo vai para {{host}} quando você voltar.",
       "refusedTitle": "Este pedido não pode ser usado",
       "refused": "O link está incompleto ou pede algo que a Provian não aceita. Nenhum recibo foi criado e nada foi enviado. Volte ao aplicativo e tente novamente.",
-      "refusedCode": "Para quem desenvolve o aplicativo: {{code}}"
+      "refusedCode": "Para quem desenvolve o aplicativo: {{code}}",
+      "notTold": "Seu rascunho foi excluído. {{host}} ainda não foi avisado."
+    },
+    "unreadable": {
+      "title": "Não podem ser abertos",
+      "note": "Estes recibos foram salvos com uma chave que este dispositivo não tem mais, ou seus arquivos estão danificados. Se algum foi publicado, o link dele ainda funciona.",
+      "remove": "Remover",
+      "askTitle": "Remover este recibo?",
+      "ask": "Ele não pode mais ser aberto neste dispositivo. Se um app o pediu, ele talvez já esteja publicado, e fazê-lo de novo pode queimar PVT uma segunda vez.",
+      "failed": "Não foi possível remover. Tente novamente."
     }
   },
   "agentHaltLink": {

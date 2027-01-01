@@ -2489,7 +2489,10 @@
     "haltLiftBiometric": "Kumpirmahin para papasukin muli si {{agent}}",
     "haltFailed": "Hindi natuloy",
     "haltTryAgain": "Walang nagbago. Tingnan ang iyong koneksiyon at subukan muli.",
-    "haltClock": "Walang nagbago. Mahigit limang minuto ang mali ng orasan ng iyong device. Itama ito at subukan muli."
+    "haltClock": "Walang nagbago. Mahigit limang minuto ang mali ng orasan ng iyong device. Itama ito at subukan muli.",
+    "haltUnknownTitle": "Hindi ito nakumpirma ng Provian",
+    "haltUnknown": "Maaaring nakarating sa Provian ang kahilingan mo. I-refresh ang page na ito para makita kung nakahinto si {{agent}}. Ligtas na subukan muli.",
+    "haltFromLink": "Ang link na binuksan mo ay tumutukoy sa {{host}}."
   },
   "biometricSetup": {
     "stepVerifyIdentity": "I-verify ang pagkakakilanlan mo",
@@ -6162,8 +6165,9 @@
       "LINE_NOT_FOUND": "Wala sa resibong ito ang linyang iyon.",
       "ACCOUNT_UNKNOWN": "Ikonekta muna ang wallet na ito sa Provian, saka subukan muli.",
       "DRAFT_CHANGED": "Nagbago ang draft na ito mula nang buksan mo. Suriin ito, saka ilathala.",
-      "DRAFTS_UNREADABLE": "Hindi mabasa ang isang resibong naka-save sa device na ito. Baka iyon na ang sagot sa kahilingang ito, kaya walang ginawa o ipinadala. Subukan muli.",
-      "ASKED_UNKNOWN": "Hindi masuri ng app kung may resibo na ang kahilingang ito, kaya walang ginawa o ipinadala. Subukan muli."
+      "DRAFTS_UNREADABLE": "Hindi mabuksan ang isang resibong naka-save sa device na ito. Baka iyon na ang sagot sa kahilingang ito, kaya walang ginawa o ipinadala. Puwede mo itong alisin sa Mga resibo ng trabaho.",
+      "ASKED_UNKNOWN": "Hindi masuri ng app kung may resibo na ang kahilingang ito, kaya walang ginawa o ipinadala. Subukan muli.",
+      "ASKED_PENDING": "Maaari pang mailathala ang resibong binura mo para sa kahilingang ito, kaya walang ipinadala. Subukan muli pagkalipas ng isang oras."
     },
     "error": {
       "DRAFT_NOT_FOUND": "Wala sa device na ito ang draft na ito.",
@@ -6188,7 +6192,9 @@
       "RECEIPT_CHANGED": "Hindi makumpirma ng Provian kung sino ang nakakita sa ilang bahagi ng trabahong ito, kaya nagbago ang mga linya. Suriin ang mga ito, saka tapusin. Walang pangalawang burn.",
       "NOTHING_LEFT": "Hindi makumpirma ng Provian kung sino ang nakakita sa trabahong ito, kaya wala nang maipapakita. Naka-save ang burn mo para sa susunod mong resibo.",
       "ID_TAKEN": "May ibang resibo na ang Provian na may ganitong numero. Gumawa ng bagong draft.",
-      "REFUSED": "Hindi tinanggap ng Provian ang resibong ito. Naka-save ang burn mo para sa susunod mong resibo."
+      "REFUSED": "Hindi tinanggap ng Provian ang resibong ito. Naka-save ang burn mo para sa susunod mong resibo.",
+      "ASKED_ALREADY": "Nailathala rin pala ang naunang resibo para sa kahilingang ito, kaya hindi na kailangan ang isang ito. Walang bagong burn.",
+      "ASKED_PENDING": "Maaari pang mailathala ang resibong binura mo para sa kahilingang ito, kaya walang bagong burn. Subukan muli pagkalipas ng isang oras."
     },
     "linkTitle": "Link para sa kliyente mo",
     "linkNote": "Ang bahagi pagkatapos ng # ang nagbubukas sa mga pangalan at tala. Ibigay lang ang buong link sa mga taong puwedeng bumasa nito. Magtabi ng kopya: hindi ito mababawi ng Provian.",
@@ -6233,7 +6239,16 @@
       "published": "Nailathala na. Mapupunta ang resibo mo sa {{host}} pagbalik mo.",
       "refusedTitle": "Hindi magagamit ang kahilingang ito",
       "refused": "Kulang ang link o may hinihingi itong hindi tinatanggap ng Provian. Walang ginawang resibo at walang ipinadala. Bumalik sa app at subukan muli.",
-      "refusedCode": "Para sa developer ng app: {{code}}"
+      "refusedCode": "Para sa developer ng app: {{code}}",
+      "notTold": "Nabura na ang draft mo. Hindi pa nasasabihan ang {{host}}."
+    },
+    "unreadable": {
+      "title": "Hindi mabuksan",
+      "note": "Na-save ang mga resibong ito gamit ang key na wala na sa device na ito, o sira ang mga file nila. Kung may nailathala na, gumagana pa rin ang link nito.",
+      "remove": "Alisin",
+      "askTitle": "Alisin ang resibong ito?",
+      "ask": "Hindi na ito mabubuksan sa device na ito. Kung hiningi ito ng isang app, baka nailathala na ito, at kapag ginawa itong muli ay puwedeng mag-burn ng PVT sa ikalawang pagkakataon.",
+      "failed": "Hindi ito naalis. Subukan muli."
     }
   },
   "agentHaltLink": {

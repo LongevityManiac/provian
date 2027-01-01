@@ -1,13 +1,14 @@
 /** A receipt another app asked for: what goes on it, who it goes back to, and that one request makes one receipt. */
+import * as SecureStore from 'expo-secure-store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ files: null as unknown, open: vi.fn(), assign: vi.fn(), fetch: vi.fn(), os: { OS: 'web' } }));
+const h = vi.hoisted(() => ({ files: null as unknown, open: vi.fn(), assign: vi.fn(), fetch: vi.fn(), mined: vi.fn(), os: { OS: 'web' } }));
 vi.mock('react-native', () => ({ Platform: h.os, Linking: { openURL: h.open } }));
 for (const path of [
     '../../protocol/builder-code', '../../security/ActionWallet', '../../security/biometricAction', '../../meter/phoneMeterRuntime', '../../meter/meterTransport', '../../relay/DevHostDiscovery',
     '../../chains/evm/config', '../../protocol/runtime', '../../wallet/SeedManager', '../../wallet/TransactionService', '../../../services/RelayAPIService', '../../../store/walletStore', '../../../i18n/translate',
 ]) vi.doMock(path, () => ({
-    PVT9_TOKEN: { chainId: 8453 }, default: { getUserId: async () => 'user_1' }, useWalletStore: { getState: () => ({ address: ADDRESS }) },
+    PVT9_TOKEN: { chainId: 8453 }, default: { getUserId: async () => 'user_1', providerFor: () => ({ getTransactionReceipt: h.mined, getTransaction: async () => null }) }, useWalletStore: { getState: () => ({ address: ADDRESS }) },
     resolveRelayBaseUrl: () => '', createRelayMeterTransport: () => ({}), translate: (_: string, text: string) => text,
     isBaseChainId: () => true, builderCodeGas: () => 0n, ActionWallet: class {}, withBiometricAction: vi.fn(), getPhoneMeter: vi.fn(), currentProtocolDeployment: vi.fn(),
 }));
@@ -42,6 +43,7 @@ beforeEach(() => {
     files = memoryFiles();
     store = new ReceiptStore(files);
     vi.stubGlobal('fetch', h.fetch.mockReset().mockRejectedValue(new Error('offline')));
+    h.mined.mockReset().mockResolvedValue({ status: 1 });
     h.os.OS = 'web';
     h.assign.mockReset();
     h.open.mockReset().mockResolvedValue(undefined);
@@ -110,7 +112,7 @@ describe('one request, one receipt', () => {
     it('finds a published one, and passes over one that can never be published', async () => {
         const s = draft();
         await store.save(s);
-        expect(await store.findAsked(ADDRESS, { host: HOST, state: 'inv-7' })).toBe(s.receipt_id);
+        expect(await store.findAsked(ADDRESS, { host: HOST, state: 'inv-7' })).toEqual({ receiptId: s.receipt_id, published: false });
         expect(await store.findAsked(`0x${'cd'.repeat(20)}`, { host: HOST, state: 'inv-7' })).toBeNull();
         await store.save({ ...s, burn: { tx_hash: `0x${'1'.repeat(64)}`, amount_atomic: '5' }, fixed: true, burn_free: true }, true);
         expect(await store.findAsked(ADDRESS, { host: HOST, state: 'inv-7' })).toBeNull();
@@ -147,6 +149,14 @@ describe('going back', () => {
 
 describe('a request that may already have its receipt', () => {
     const asked = { host: HOST, state: 'inv-7' };
+    const remove = (s: ReceiptState, at = Date.now()): Promise<void> => store.remove(s.receipt_id, {
+        receipt_id: s.receipt_id, address: ADDRESS, link_key: s.link_key, asker: s.asker as NonNullable<ReceiptState['asker']>, deleted_at_ms: at, burn_tx: `0x${'1'.repeat(64)}`,
+    });
+    const answers = (s: ReceiptState | null): void => {
+        const receipt = s === null ? null : sealDraft(s);
+        h.fetch.mockImplementation(async () => (receipt === null ? new Response('{"error":"receipt_not_found"}', { status: 404 })
+            : new Response(JSON.stringify({ status: 'confirmed', digest: receiptDigestOf(receipt), published_at_ms: 5, receipt }))));
+    };
     const spoil = (name: string): void => { files.held.set(name, (files.held.get(name) as string).slice(0, -4)); };
 
     it('RED: when the saved receipt can\'t be read, no second one is made and no answer is sent', async () => {
@@ -176,7 +186,7 @@ describe('a request that may already have its receipt', () => {
     it('RED: one deleted here but published is given back, and never made or declined again', async () => {
         const s = draft();
         await store.save(s);
-        await store.remove(s.receipt_id, { receipt_id: s.receipt_id, address: ADDRESS, link_key: s.link_key, asker: s.asker as NonNullable<ReceiptState['asker']> });
+        await remove(s);
         // Nobody can say yet whether it is out.
         for (const run of [() => runtime.findAsked(asked), () => runtime.makeAskedDraft(collected, request, HOST, undefined), () => runtime.declineRequest(request, HOST)]) {
             await expect(run()).rejects.toMatchObject({ code: 'ASKED_UNKNOWN' });
@@ -190,5 +200,94 @@ describe('a request that may already have its receipt', () => {
         // Control: Provian has none, so the request starts over.
         h.fetch.mockImplementation(async () => new Response('{"error":"receipt_not_found"}', { status: 404 }));
         expect(idOf(await runtime.makeAskedDraft(collected, request, HOST, undefined))).toMatch(/^rcp_/);
+    });
+
+    it('RED: one deleted here but published comes before a newer draft for the same request', async () => {
+        const first = draft();
+        await remove(first);
+        const second = draft();
+        await store.save(second);
+        answers(first);
+        expect(await runtime.findAsked(asked)).toMatchObject({ deleted: { receipt_id: first.receipt_id } });
+        expect(await runtime.declineRequest(request, HOST)).toMatchObject({ deleted: { receipt_id: first.receipt_id } });
+        // Control: when Provian has none, the draft is the answer. A published one here needs no question.
+        answers(null);
+        expect(await runtime.findAsked(asked)).toEqual({ receiptId: second.receipt_id });
+        h.fetch.mockReset().mockRejectedValue(new Error('offline'));
+        await store.save({ ...second, published: { at_ms: NOW, status: 'confirmed', digest: 'd' } });
+        expect(await runtime.findAsked(asked)).toEqual({ receiptId: second.receipt_id });
+    });
+
+    it('RED: no answer goes to the app while a deleted receipt may still be published', async () => {
+        await remove(draft());
+        answers(null);
+        await expect(runtime.declineRequest(request, HOST)).rejects.toMatchObject({ code: 'ASKED_PENDING' });
+        h.mined.mockRejectedValue(new Error('offline'));
+        await expect(runtime.declineRequest(request, HOST)).rejects.toMatchObject({ code: 'ASKED_PENDING' });
+        expect(h.assign).not.toHaveBeenCalled();
+        // Control: its burn failed, so nothing can publish it and "declined" is true.
+        h.mined.mockResolvedValue({ status: 0 });
+        expect(await runtime.declineRequest(request, HOST)).toBeNull();
+        expect(h.assign).toHaveBeenCalledTimes(1);
+    });
+
+    it('RED: an hour later it never came, so the app is told no and the record is gone', async () => {
+        await remove(draft(), Date.now() - 3_600_000);
+        answers(null);
+        expect(files.held.size).toBe(1);
+        expect(await runtime.declineRequest(request, HOST)).toBeNull();
+        expect(h.assign).toHaveBeenCalledWith(`${request.return_url}?state=inv-7&error=declined`);
+        expect(files.held.size).toBe(0);
+    });
+});
+
+describe('receipts that can\'t be opened', () => {
+    const asked = { host: HOST, state: 'inv-7' };
+
+    it('RED: files that came back without their key stop no request, and are listed until the person removes them', async () => {
+        const s = draft();
+        await store.save(s);
+        const gone = draft();
+        await store.remove(gone.receipt_id, {
+            receipt_id: gone.receipt_id, address: ADDRESS, link_key: gone.link_key, asker: gone.asker as NonNullable<ReceiptState['asker']>, deleted_at_ms: 1, burn_tx: '0x1',
+        });
+        const before = files.held.size;
+        await SecureStore.deleteItemAsync('provian_receipt_store_key'); // a backup on a new phone: the files without the key
+        store = new ReceiptStore(files);
+        expect(await runtime.findAsked(asked)).toBeNull();
+        expect(idOf(await runtime.makeAskedDraft(collected, request, HOST, undefined))).toMatch(/^rcp_/);
+        expect(files.held.size).toBe(before + 2); // nothing was removed by itself
+        const shut = await runtime.unreadableReceipts();
+        expect(shut).toHaveLength(2);
+        for (const id of shut) await runtime.removeUnreadable(id);
+        expect([await runtime.unreadableReceipts(), files.held.size]).toEqual([[], 2]);
+    });
+
+    it('RED: a damaged one of this wallet\'s stops requests until it is removed, and another wallet\'s or an older one never does', async () => {
+        const s = draft();
+        await store.save(s);
+        for (const kind of ['summary', 'draft']) files.held.set(`${s.receipt_id}.${kind}`, (files.held.get(`${s.receipt_id}.${kind}`) as string).slice(0, -4));
+        await expect(runtime.findAsked(asked)).rejects.toMatchObject({ code: 'DRAFTS_UNREADABLE' });
+        expect([await runtime.unreadableReceipts(), await runtime.receiptUnreadable(s.receipt_id)]).toEqual([[s.receipt_id], true]);
+        // The same damage in another wallet's file, and in one from before requests: neither can be this request's answer.
+        const mine = files.held.get(`${s.receipt_id}.summary`) as string;
+        const older = mine.split('.').slice(2).join('.');
+        const others = mine.replace(/^r1\.[^.]+/, `r1.${'A'.repeat(16)}`);
+        for (const text of [older, others]) {
+            files.held.set(`${s.receipt_id}.summary`, text);
+            expect(await runtime.findAsked(asked)).toBeNull();
+        }
+        // Control: one too damaged to say whose it is stops them.
+        files.held.set(`${s.receipt_id}.summary`, '');
+        await expect(runtime.findAsked(asked)).rejects.toMatchObject({ code: 'DRAFTS_UNREADABLE' });
+        await runtime.removeUnreadable(s.receipt_id);
+        expect([await runtime.findAsked(asked), files.held.size]).toEqual([null, 0]);
+    });
+
+    it('RED: removing one that opens after all removes nothing', async () => {
+        const s = draft();
+        await store.save(s);
+        await runtime.removeUnreadable(s.receipt_id);
+        expect(files.held.size).toBe(2);
     });
 });
