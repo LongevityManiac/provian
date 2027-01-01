@@ -27,7 +27,7 @@
  */
 
 /** The version agents should be on — mirrors provian-agent-sdk/package.json. */
-export const SDK_LATEST = '1.34.1';
+export const SDK_LATEST = '1.34.2';
 
 /**
  * Advisory minimum. Deliberately permissive (1.0.0): no released SDK below the

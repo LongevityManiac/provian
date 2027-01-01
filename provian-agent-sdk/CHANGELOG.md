@@ -1,3 +1,7 @@
+## 1.34.2
+
+The observer now recognizes a command when the recorded launcher starts a setup shell that becomes the recorded command wrapper in the same process. The wrapper must still match exactly. The setup shell and its command count once.
+
 ## 1.34.1
 
 The recorder sends an app its figures and actions while it also shares its status with that app. In 1.34.0 both set out at the same moment, the status went first, and the figures and actions were left for a later turn that never came. They were kept on the computer, actions for 30 days, and start going with the first turn after the update. Only an app that gets both `share-status` and figures or actions was affected.

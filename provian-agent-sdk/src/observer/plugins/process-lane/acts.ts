@@ -161,8 +161,8 @@ interface Act {
   housekeepingShape?: string;
   /** The launcher process (start key + program) that started this root. */
   launcherId?: string;
-  /** Counted once as that launcher's post-command child (`creditPostCommand`). */
-  postCommandCredited?: boolean;
+  /** Reserved as the launcher's first post-command child. Learn only after its tree exits. */
+  postCommandCandidate?: boolean;
   /** A command within its record's learning window (`HOUSEKEEPING_BASELINE_COMMANDS`). */
   inBaseline?: boolean;
 }
@@ -541,6 +541,37 @@ export class ProcessActTracker {
           const act = this.acts.get(actKey);
           act?.live.delete(startKey);
           if (act && startKey === act.rootStartKey) this.onIdentityExit(act.identity, p);
+        }
+      }
+    }
+
+    // A launcher may start a setup shell which execs the recorded wrapper in place.
+    // The start key survives exec. Recheck before admitting this poll's children so
+    // they belong to the command, even if one looks like another launcher.
+    if (this.cfg.classify) {
+      for (const p of procs.values()) {
+        const key = this.owner.get(p.startKey);
+        const act = key && this.acts.get(key);
+        if (!act || act.excluded !== 'housekeeping' || act.rootStartKey !== p.startKey || !prev.has(p.startKey)) continue;
+        const old = act.rootEntry;
+        if (old.argv.join('\0') === p.argv.join('\0')) continue;
+        const parent = this.currentEntryByPid.get(p.ppid);
+        if (!parent || old.ppid !== p.ppid || old.uid !== p.uid ||
+            this.admittedUnder.get(p.startKey) !== programSig(parent) ||
+            act.launcherId !== this.launcherIdentityOf(p) || this.isClaimed(p.startKey)) continue;
+        const cls = this.classifyEntry(p);
+        if (cls.kind === 'housekeeping') {
+          // A previously learned setup program must not mask a changed wrapper.
+          act.housekeepingShape = cls.argvHash;
+          act.argvHashes.add(cls.argvHash);
+        }
+        if (cls.kind !== 'command') continue;
+        act.excluded = null;
+        act.argvHashes.clear();
+        this.applyRootClass(act, p, cls, now);
+        if (act.launched) {
+          // Prior setup children stay in this tree, but their arguments aren't command inputs.
+          for (const member of act.live) if (member !== p.startKey) this.claimMember(member, false);
         }
       }
     }
@@ -985,7 +1016,7 @@ export class ProcessActTracker {
       act.housekeepingShape = cls.argvHash;
       act.launcherId = this.launcherIdentityOf(p) ?? undefined;
       const done = act.launcherId !== undefined ? this.lastCommandDone.get(act.launcherId) : undefined;
-      if (done && !done.taken && act.openedAtMs >= done.at && act.openedAtMs - done.at <= POST_COMMAND_WINDOW_MS) { done.taken = true; this.creditPostCommand(act); }
+      if (done && !done.taken && act.openedAtMs >= done.at && act.openedAtMs - done.at <= POST_COMMAND_WINDOW_MS) { done.taken = true; act.postCommandCandidate = true; }
       const unmatched = act.launcherId !== undefined ? this.lastUnmatchedDone.get(act.launcherId) : undefined;
       if (unmatched && !unmatched.taken && act.openedAtMs >= unmatched.at && act.openedAtMs - unmatched.at <= POST_COMMAND_WINDOW_MS) { unmatched.taken = true; this.commandLike += 1; }
     } else if (cls.kind === 'launcher') {
@@ -1045,8 +1076,7 @@ export class ProcessActTracker {
 
   /** A launcher's first child right after one of its commands: one sighting of the harness's check. */
   private creditPostCommand(act: Act): void {
-    if (act.postCommandCredited || act.housekeepingShape === undefined) return;
-    act.postCommandCredited = true;
+    if (!act.postCommandCandidate || act.housekeepingShape === undefined) return;
     const shape = act.housekeepingShape;
     if (this.knownHousekeeping.has(shape)) return;
     const n = (this.postCommandSightings.get(shape) ?? 0) + 1;
@@ -1084,11 +1114,11 @@ export class ProcessActTracker {
     this.lastCommandDone.set(act.launcherId, done);
     let first: Act | null = null;
     for (const other of this.acts.values()) {
-      if (other.excluded !== 'housekeeping' || other.launcherId !== act.launcherId || other.postCommandCredited) continue;
+      if (other.excluded !== 'housekeeping' || other.launcherId !== act.launcherId || other.postCommandCandidate) continue;
       if (other.openedAtMs !== now) continue;   // read in the very poll the command's end was read
       if (first === null || other.openedAtMs < first.openedAtMs) first = other;
     }
-    if (first) { done.taken = true; this.creditPostCommand(first); }
+    if (first) { done.taken = true; first.postCommandCandidate = true; }
   }
 
   private parentStartKey(p: import('./snapshot').ProcEntry): string | null {
@@ -1143,6 +1173,8 @@ export class ProcessActTracker {
         // every time; commands under a changed wrapper run different trees.
         // A start shape the harness is known to run itself never counts (`knownHousekeeping`).
         if (act.launched) this.noteCommandDone(act, now);
+        // Until completion a setup shell could still become an exact command.
+        if (act.excluded === 'housekeeping') this.creditPostCommand(act);
         if (act.excluded === 'housekeeping' && !this.isKnownHousekeeping(act)) {
           if (this.housekeepingStreak === 0) this.streakStartedAtMs = act.openedAtMs;
           this.housekeepingStreak += 1;

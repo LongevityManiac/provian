@@ -738,6 +738,52 @@ describe(' — no restart, update or background job darkens the lane or fakes an
     expect((await runFull(make(other))).plugin.drainPEs()).toHaveLength(0);
   });
 
+  it.each([false, true])('recognizes the exact wrapper after a launch helper execs in place (subtree %s)', async subtree => {
+    const tl = new RawTimeline();
+    const fixed = [...BASE, HARNESS];
+    for (let k = 0; k < 12; k++) tl.step(fixed);
+    for (let n = 0; n < 12; n++) {
+      const root = proc(HARNESS.pid, ['sh', '-c', 'exec "$@"', 'sh', 'bash', 'a', 'b', 'c', 'd'], { exe: '/bin/dash' });
+      tl.step([...fixed, root]);
+      const wrapper = { ...root, comm: 'bash', exe: '/bin/bash', argv: WRAPPER };
+      const child = proc(root.pid, ['tool']);
+      tl.step([...fixed, wrapper, child]);
+      tl.step([...fixed, wrapper, child]);
+      tl.step(fixed);
+      tl.step([...fixed, proc(HARNESS.pid, CHECK)]);
+      tl.step(fixed);
+    }
+    for (let k = 0; k < 400; k++) tl.step(fixed);
+    const { plugin } = await runFull(tl, { subtree });
+    const w = plugin.takeCaptureWindow();
+    const pes = plugin.drainPEs();
+    expect([w.commandsDue, w.commandsDueSealed, pes.length]).toEqual([12, 12, 12]);
+    expect(new Set(pes.map(pe => pe.idempotencyKey)).size).toBe(12);
+    expect(plugin.getState()).toBe('active');
+    await plugin.stop();
+  });
+
+  it.each(['changed token', 'other user', 'unknown user', 'foreign start', 'replacement launcher', 'nested', 'other lane'])(
+    'an exec cannot bypass command attribution (%s)', async condition => {
+      const tl = new RawTimeline();
+      const fixed = [...BASE, HARNESS];
+      for (let k = 0; k < 12; k++) tl.step(fixed);
+      const root = proc(HARNESS.pid, ['sh', '-c', 'setup'], { uid: condition === 'foreign start' ? 2000 : 1000 });
+      const nested = proc(root.pid, ['sh']);
+      tl.step([...fixed, root, nested]);
+      const parent = condition === 'replacement launcher' ? { ...HARNESS, startKey: '388:new' } : HARNESS;
+      const argv = condition === 'changed token' ? [...WRAPPER.slice(0, -1), 'changed'] : WRAPPER;
+      const uid = condition === 'unknown user' ? undefined : condition === 'other user' ? 2000 : 1000;
+      const target = condition === 'nested' ? nested : root;
+      const wrapper = { ...target, comm: 'bash', argv, uid };
+      tl.step([...BASE, parent, ...(condition === 'nested' ? [root] : []), wrapper]);
+      for (let k = 0; k < 400; k++) tl.step([...BASE, parent]);
+      const { plugin } = await runFull(tl, { identify: e => condition === 'other lane' && e.argv?.[0] === 'bash' ? 'other' : null });
+      expect(plugin.drainPEs()).toHaveLength(0);
+      await plugin.stop();
+    },
+  );
+
   it.each([false, true])('two launcher replacements, six finished commands, two exclusions and a live root (subtree %s)', async subtree => {
     const tl = new RawTimeline();
     let current = HARNESS;
@@ -2928,6 +2974,54 @@ describe(' witness check on release 91 — the harness\'s own children never rea
   // The correction: drift is a silent suspicion (launcher_unconfirmed, no instruction file) — an
   // idle harness's own check never gets past it — and a confirmed change (launcher_changed, with the
   // file) once the agent's commands ran the new way, each followed at once by the harness's check.
+
+  it('a setup shell is never learned as a check when it execs commands back to back', async () => {
+    const tl = new RawTimeline();
+    for (let k = 0; k < 10; k++) tl.step(FIXED_G);
+    for (let k = 0; k < 4; k++) {
+      const setup = proc(HARNESS.pid, ['sh', '-c', 'setup']);
+      tl.step([...FIXED_G, setup]);
+      tl.step([...FIXED_G, { ...setup, comm: 'bash', argv: WRAPPER }]);
+      tl.step(FIXED_G);
+    }
+    const ledgerFile = path.join(home().dir, 'ledger.json');
+    const { plugin } = await runG(tl, new FileActLedger(ledgerFile));
+    expect(plugin.drainPEs()).toHaveLength(4);
+    expect(new FileActLedger(ledgerFile).housekeepingShapes()).toHaveLength(0);
+  });
+
+  it('an already learned setup shell cannot mask a changed wrapper', async () => {
+    const tl = new RawTimeline();
+    for (let k = 0; k < 10; k++) tl.step(FIXED_G);
+    for (let k = 0; k < 2; k++) {
+      command(tl, FIXED_G, HARNESS.pid, ['tool']);
+      check(tl, FIXED_G, HARNESS.pid, k);
+    }
+    for (let k = 0; k < 30; k++) {
+      const setup = proc(HARNESS.pid, CHECK);
+      tl.step([...FIXED_G, setup]);
+      tl.step([...FIXED_G, { ...setup, argv: ['bash', '-c', 'new wrapper'] }, proc(setup.pid, ['tool', String(k)])]);
+      tl.step(FIXED_G);
+      for (let j = 0; j < 6; j++) tl.step(FIXED_G);
+    }
+    const { plugin } = await runG(tl, new FakeLedger());
+    expect(plugin.drainPEs()).toHaveLength(2);
+    expect(plugin.getState()).toBe('launcher_unconfirmed');
+  });
+
+  it('a missing read between setup and wrapper uses only one learning slot', async () => {
+    const tl = new RawTimeline();
+    for (let k = 0; k < 10; k++) tl.step(FIXED_G);
+    const setup = proc(HARNESS.pid, ['sh', '-c', 'setup']);
+    tl.step([...FIXED_G, setup]);
+    tl.step(FIXED_G);
+    tl.step([...FIXED_G, { ...setup, comm: 'bash', argv: WRAPPER }]);
+    tl.step(FIXED_G);
+    const { plugin } = await runG(tl, new FakeLedger());
+    const tracker = (plugin as unknown as { tracker: import('./acts').ProcessActTracker }).tracker;
+    expect(tracker.launcherDrift().commandsSeen).toBe(1);
+    expect(plugin.drainPEs()).toHaveLength(1);
+  });
 
   it('idle after commands: the check every harness process runs, with changing helpers, is never a harness change (RED: seen after only one command, it still is)', async () => {
     const tl = new RawTimeline();
