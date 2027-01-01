@@ -217,7 +217,7 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
             <Text style={styles.text} testID="hidden-count">{hidden === 0 ? t('workReceipts.noneHidden') : t('workReceipts.hiddenCount', { count: hidden })}</Text>
             {state.lines.map((line, i) => {
                 const n = i + 1;
-                const words = lineWords(lineOf(line, n, state.acts), t, line.kind === 'note' ? line.text : undefined, line.asked);
+                const words = lineWords(lineOf(line, n, state.acts), t, line.kind === 'note' ? line.text : undefined, line.asked ? asker?.host : undefined);
                 return (
                     <View key={line.salt} style={[styles.card, line.hidden && { opacity: 0.55 }]} testID={`line-${n}`}>
                         <View style={styles.pair}>
@@ -226,7 +226,7 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
                                 {words.detail !== '' && <Text style={styles.text}>{words.detail}</Text>}
                                 {words.extra !== null && <Text style={styles.small}>{words.extra}</Text>}
                                 <Text style={styles.small}>{words.witness}</Text>
-                                {line.asked && asker !== undefined && <Text style={styles.small}>{t('workReceipts.request.brought', { host: asker.host })}</Text>}
+                                {line.asked && line.kind === 'note' && asker !== undefined && <Text style={styles.small}>{t('workReceipts.request.brought', { host: asker.host })}</Text>}
                             </View>
                             {!locked && <View>
                                 <ActionTouchable accessibilityLabel={`${t(line.hidden ? 'workReceipts.show' : 'workReceipts.hide')} ${n}`}

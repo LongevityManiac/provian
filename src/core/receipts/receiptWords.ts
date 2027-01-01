@@ -20,9 +20,9 @@ export function spanText(from: number, to: number): string {
     return dayText(from) === dayText(to) ? dayText(from) : `${dayText(from)} – ${dayText(to)}`;
 }
 
-/** `asked`: another app's request brought this line. */
-export function lineWords(line: ReceiptLine, t: TFunction, note?: string, asked = false): LineWords {
-    const witness = t(`workReceipts.witness.${line.witness}`);
+/** `from`: the host of the app whose request brought this line. Nobody here saw those figures recorded. */
+export function lineWords(line: ReceiptLine, t: TFunction, note?: string, from?: string): LineWords {
+    const witness = line.kind === 'measure' && from !== undefined ? t('workReceipts.request.broughtFigures', { host: from }) : t(`workReceipts.witness.${line.witness}`);
     if (line.kind === 'note') return { title: note ?? '', detail: '', witness, extra: null };
     const measures = (line.kind === 'measure' ? line.measures : line.detail?.measures) ?? {};
     const models = (line.kind === 'measure' ? line.models : line.detail?.models) ?? [];
@@ -38,7 +38,7 @@ export function lineWords(line: ReceiptLine, t: TFunction, note?: string, asked 
     const extra = facts.length > 0 ? facts.join(' · ') : null;
     if (line.kind === 'measure') {
         const sessions = measures.sessions === undefined ? [] : [t('workReceipts.sessions', { count: measures.sessions })];
-        return { title: t(asked ? 'workReceipts.figures' : 'workReceipts.earlier'), detail: [...sessions, spanText(line.from_ms, line.to_ms)].join(' · '), witness, extra };
+        return { title: t(from !== undefined ? 'workReceipts.figures' : 'workReceipts.earlier'), detail: [...sessions, spanText(line.from_ms, line.to_ms)].join(' · '), witness, extra };
     }
     return {
         title: getActionTypeDisplay(line.action_type).label,

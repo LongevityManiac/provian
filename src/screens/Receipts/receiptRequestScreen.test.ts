@@ -207,7 +207,8 @@ describe('its draft', () => {
         const [figures, note] = [1, 2].map((n) => page.querySelector(`[data-testid="line-${n}"]`)?.textContent ?? '');
         expect(figures).toContain(words.figures);
         expect(figures).toContain('Commits: 3 · Directed by you: 25.5%');
-        expect(figures).toContain(`From ${HOST}`);
+        expect(figures).toContain(`From ${HOST}. Recorded, not proven.`);
+        expect(figures).not.toContain(words.witness.recorder);
         expect(note).not.toContain(`From ${HOST}`);
         expect(text()).toContain(withHost(words.request.broughtNote));
         expect(page.querySelector('[data-testid="nothing-proven"]')).not.toBeNull();

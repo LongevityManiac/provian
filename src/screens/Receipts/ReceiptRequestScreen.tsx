@@ -121,6 +121,7 @@ function Asked({ request, host, onBack }: { request: ReceiptLinkRequest; host: s
             {found !== null && <>
                 <Text accessibilityRole="header" style={styles.section}>{t('workReceipts.request.pickTitle')}</Text>
                 {missing.length > 0 && <Text style={styles.text} testID="missing-projects">{t('workReceipts.request.missing', { names: missing.join(', ') })}</Text>}
+                {projects.length === 0 && <Text style={styles.text}>{t('workReceipts.request.noProjects')}</Text>}
                 <View style={styles.chips}>
                     {projects.map((p) => <ChoiceChip key={p.name} label={p.name} selected={Array.isArray(chosen) && chosen.includes(p.name)} onPress={() => toggle(p.name)} />)}
                     <ChoiceChip label={t('workReceipts.request.everything')} selected={chosen === 'all'} onPress={() => setChosen('all')} />

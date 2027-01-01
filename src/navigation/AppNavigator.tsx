@@ -3,7 +3,7 @@ import BuildWithProvianScreen from '../screens/Vision/BuildWithProvianScreen';
 import ComputerPairingScreen from '../screens/Agent/ComputerPairingScreen';
 import ScanScreen from '../screens/Scan/ScanScreen';
 import CommonsHowItWorksScreen from '../screens/Commons/CommonsHowItWorksScreen';
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { View, ActivityIndicator, StyleSheet, Linking, Platform } from 'react-native';
 import { NavigationContainer, NavigationContainerRef } from '@react-navigation/native';
 import DesktopShell from '../platform/DesktopShell';
@@ -60,6 +60,7 @@ import { captureInvite, startDeferredInviteCheck } from '../services/inviteRunti
 import { peekPendingLinkAccept, consumePendingLinkAccept, subscribePendingLinkAccept } from './pendingLinkAccept';
 import { stashProtectedNav, consumeProtectedNav } from './pendingProtectedNav';
 import { openBehindLock, type LockAwareNavigation } from './openBehindLock';
+import { holdLinkTarget, replayLinkTarget } from './pendingLinkTarget';
 import { kickMailboxReceiver, startPhoneMeter } from '../core/meter/phoneMeterRuntime';
 import { startReturnOutbox } from '../core/presentation/returnOutboxRuntime';
 import { legalAcceptanceCurrent } from '../core/legal/legalAcceptance';
@@ -178,11 +179,6 @@ const WebVaultCloudRecovery = withWebVault(CloudRecoveryScreen);
 type PendingPromiseImport = { promiseId: string };
 let pendingPromiseImport: PendingPromiseImport | null = null;
 
-// A gate challenge or a computer pairing code opened from a provian.ai link (a phone camera, a tap)
-// before onboarding finished: the screen to open once the wallet exists. Only the parsed request is
-// held, never a key.
-let pendingLinkTarget: ProtectedNavTarget | null = null;
-
 /**
  * A sidebar destination is followed only while the sidebar may show for the route and wallet as they
  * are at the click (desktopLayout.sidebarShownFor), never from a render that went stale: Home can
@@ -228,6 +224,13 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                 .catch(() => { /* non-fatal; retried next launch */ });
         }
     }, [evmAddress, storeSolanaAddress, setSolanaAddress]);
+
+    const replayHeldLink = useCallback((): void => {
+        const navigation = navigationRef?.current;
+        if (!navigation?.isReady()) return;
+        const { onboardingComplete: onboarded, isAuthenticated } = useWalletStore.getState();
+        replayLinkTarget(navigation as LockAwareNavigation, { onboardingComplete: onboarded, isAuthenticated: isAuthenticated === true }, navigation.getRootState()?.routes ?? []);
+    }, [navigationRef]);
 
     // Initialize sync services for relay synchronization
     useEffect(() => {
@@ -353,11 +356,8 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                     console.warn('[AppNavigator] Challenge link carried no well-formed challenge');
                     return;
                 }
-                if (useWalletStore.getState().onboardingComplete && navigationRef?.current) {
-                    openBehindLock(navigationRef.current as LockAwareNavigation, useWalletStore.getState().isAuthenticated === true, target);
-                } else {
-                    pendingLinkTarget = target;
-                }
+                holdLinkTarget(target);
+                replayHeldLink();
                 return;
             }
 
@@ -427,14 +427,11 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
         void startDeferredInviteCheck();
     }, [hasHydrated, onboardingComplete]);
 
-    // Replay a challenge / pairing link that arrived before onboarding finished.
+    // Replay a challenge, pairing or receipt-request link that arrived before onboarding finished. It
+    // is tried again on every navigation, so it opens once the setup screens have made way for the app.
     useEffect(() => {
-        if (!onboardingComplete || !navigationRef?.current) return;
-        const stashed = pendingLinkTarget;
-        if (!stashed) return;
-        pendingLinkTarget = null;
-        openBehindLock(navigationRef.current as LockAwareNavigation, useWalletStore.getState().isAuthenticated === true, stashed);
-    }, [onboardingComplete, navigationRef]);
+        replayHeldLink();
+    }, [onboardingComplete, replayHeldLink]);
 
     // Replay a promise-import deep link that arrived before onboarding finished.
     // The promise is already decrypted + persisted; this only navigates to it.
@@ -508,6 +505,7 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                 onReady={() => {
                     setShellRoute(shellRouteOf(navigationRef?.current?.getRootState()));
                     onReady?.();
+                    replayHeldLink();
                 }}
                 onStateChange={(state) => {
                     // Update activity timestamp on every navigation event so the
@@ -515,6 +513,7 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                     // navigating between screens.
                     useWalletStore.getState().updateActivity();
                     setShellRoute(shellRouteOf(state));
+                    replayHeldLink();
                 }}
             >
                 <Stack.Navigator

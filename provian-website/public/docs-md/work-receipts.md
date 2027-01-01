@@ -221,6 +221,8 @@ An unknown field, a wrong type or a value outside these limits refuses the whole
 - Every line, with its witness. They can hide any line and remove any note. Lines your app brought are marked with your host. Figures are shown as recorded, not proven.
 - The burn. It is the same as for any other receipt.
 
+Someone without a wallet sets one up first, and then the request opens. Publishing needs the PVT it burns and a little ETH on Base. When either is missing, the draft says so and waits.
+
 Nothing is burned, published or sent back without the person's tap. A receipt with only figures and notes can be published. It proves none of the work, and the person is told so before they approve.
 
 One `state` makes one receipt. Opening the same link again on the same device opens the same draft, or the receipt already published, and never burns twice. A draft keeps the `return_url` it was made with.

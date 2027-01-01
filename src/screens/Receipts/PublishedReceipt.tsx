@@ -107,7 +107,7 @@ export default function PublishedReceipt({ state, onBack, returning = false }: {
             <Text style={styles.small}>{`${spanText(state.scope.from_ms, state.scope.to_ms)} · ${hidden === 0 ? t('workReceipts.noneHidden') : t('workReceipts.hiddenCount', { count: hidden })}`}</Text>
             {state.lines.map((line, i) => {
                 if (line.hidden) return null;
-                const words = lineWords(lineOf(line, i + 1, state.acts), t, line.kind === 'note' ? line.text : undefined, line.asked);
+                const words = lineWords(lineOf(line, i + 1, state.acts), t, line.kind === 'note' ? line.text : undefined, line.asked ? state.asker?.host : undefined);
                 return (
                     <View key={line.salt} style={styles.card}>
                         <Text style={{ color: COLORS.text, fontSize: 15, fontWeight: '600' }}>{`${i + 1}. ${words.title}`}</Text>
