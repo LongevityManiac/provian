@@ -201,7 +201,7 @@ function BondStatusBadge({ agentId, navigation }: { agentId: string; navigation:
 
 export default function AgentDetailScreen({ navigation, route }: AgentDetailScreenProps) {
     const { t } = useTranslation();
-    const { agentId } = route.params;
+    const { agentId, agentWalletId, haltLinkHost } = route.params;
     const [agent, setAgent] = useState<AgentRecord | null>(null);
     const [activity, setActivity] = useState<ActivityItem[]>([]);
     const [refreshing, setRefreshing] = useState(false);
@@ -237,7 +237,7 @@ export default function AgentDetailScreen({ navigation, route }: AgentDetailScre
             // sessions no longer exist; an idle linked agent still opens instead of
             // dead-ending at "not found").
             const { linked_agents } = await RelayAPIService.getLinkedAgents();
-            const decision = resolveAgentDetailSource(agentId, linked_agents.map((a) => a.agent_id));
+            const decision = resolveAgentDetailSource(agentWalletId ?? agentId, linked_agents.map((a) => (agentWalletId === undefined ? a.agent_id : a.wallet_id)));
             if (decision.source === 'linked') {
                 const linked = linked_agents[decision.linkedIndex];
                 setAgent({
@@ -279,7 +279,7 @@ export default function AgentDetailScreen({ navigation, route }: AgentDetailScre
         } finally {
             setLoading(false);
         }
-    }, [agentId]);
+    }, [agentId, agentWalletId]);
 
     useEffect(() => {
         loadData();
@@ -764,7 +764,7 @@ export default function AgentDetailScreen({ navigation, route }: AgentDetailScre
 
                 {/* Stop it at gates, or let it back in. Shown only when the relay says which of the two it is. */}
                 {typeof agent.linked?.owner_halted === 'boolean' && (
-                    <OwnerHaltCard walletId={agent.linked.wallet_id} agentName={agent.displayName} halted={agent.linked.owner_halted} />
+                    <OwnerHaltCard walletId={agent.linked.wallet_id} agentName={agent.displayName} halted={agent.linked.owner_halted} linkHost={haltLinkHost} />
                 )}
 
                 {/* The beneficiary link is yours: end it alone. */}

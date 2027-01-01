@@ -9,6 +9,7 @@
 
 export { default as AgentHubScreen } from './AgentHubScreen';
 export { default as AgentDetailScreen } from './AgentDetailScreen';
+export { default as AgentHaltLinkScreen } from './AgentHaltLinkScreen';
 export { default as LinkAcceptScreen } from './LinkAcceptScreen';
 export { default as ConnectAgentScreen } from './ConnectAgentScreen';
 export { default as RecoverAgentScreen } from './RecoverAgentScreen';

@@ -2489,7 +2489,10 @@
     "haltLiftBiometric": "Confirmez pour laisser revenir {{agent}}",
     "haltFailed": "L'opération n'a pas abouti",
     "haltTryAgain": "Rien n'a changé. Vérifiez votre connexion et réessayez.",
-    "haltClock": "Rien n'a changé. L'horloge de votre appareil est décalée de plus de cinq minutes. Corrigez-la et réessayez."
+    "haltClock": "Rien n'a changé. L'horloge de votre appareil est décalée de plus de cinq minutes. Corrigez-la et réessayez.",
+    "haltUnknownTitle": "Provian n’a pas confirmé",
+    "haltUnknown": "Votre demande est peut-être arrivée à Provian. Actualisez cette page pour voir si {{agent}} est arrêté. Vous pouvez réessayer sans risque.",
+    "haltFromLink": "Le lien que vous avez ouvert désigne {{host}}."
   },
   "biometricSetup": {
     "stepVerifyIdentity": "Vérifier votre identité",
@@ -6074,6 +6077,17 @@
     "tokensIn": "{{tokens}} jetons en entrée",
     "tokensOut": "{{tokens}} jetons en sortie",
     "earlier": "Travail antérieur, avant l’activation des preuves",
+    "figures": "Chiffres enregistrés",
+    "figure": {
+      "model_responses": "Réponses du modèle : {{value}}",
+      "commits": "Commits : {{value}}",
+      "files_changed": "Fichiers modifiés : {{value}}",
+      "lines_added": "Lignes ajoutées : {{value}}",
+      "lines_removed": "Lignes supprimées : {{value}}",
+      "person_messages": "Vos messages : {{value}}",
+      "directed_share_bps": "Dirigé par vous : {{value}} %"
+    },
+    "nothingProven": "Rien sur ce reçu n’est prouvé. Ses chiffres sont enregistrés, et ses notes sont vos propres mots.",
     "witness": {
       "device": "Vu par l’appareil qui l’a enregistré",
       "hardware": "Vu par l’appareil qui l’a enregistré, avec un rapport matériel",
@@ -6141,7 +6155,7 @@
     "keepOpen": "Gardez cette page ouverte.",
     "deleteDraft": "Supprimer le brouillon",
     "deleteAsk": "Supprimer ce brouillon de cet appareil ?",
-    "deleteBurned": "Supprimer ce brouillon de cet appareil ? Sa destruction reste enregistrée pour votre prochain reçu.",
+    "deleteBurned": "Supprimer ce brouillon de cet appareil ? L’app demande d’abord à Provian s’il a déjà été publié. Sinon, sa destruction reste enregistrée pour votre prochain reçu.",
     "problem": {
       "NOTHING_VISIBLE": "Affichez au moins une ligne.",
       "TOO_MANY_ACTS": "Cela couvre plus de 5 000 actes. Choisissez une période plus courte.",
@@ -6150,7 +6164,10 @@
       "RECEIPT_INVALID": "Ce brouillon ne peut pas devenir un reçu. Créez-en un nouveau.",
       "LINE_NOT_FOUND": "Cette ligne n’est pas sur ce reçu.",
       "ACCOUNT_UNKNOWN": "Connectez d’abord ce portefeuille à Provian, puis réessayez.",
-      "DRAFT_CHANGED": "Ce brouillon a changé depuis que vous l’avez ouvert. Vérifiez-le, puis publiez."
+      "DRAFT_CHANGED": "Ce brouillon a changé depuis que vous l’avez ouvert. Vérifiez-le, puis publiez.",
+      "DRAFTS_UNREADABLE": "Un reçu enregistré sur cet appareil ne peut pas être ouvert. Il répond peut-être déjà à cette demande : rien n’a été créé ni envoyé. Vous pouvez le retirer dans Reçus de travail.",
+      "ASKED_UNKNOWN": "L’app n’a pas pu vérifier si cette demande a déjà un reçu : rien n’a été créé ni envoyé. Réessayez.",
+      "ASKED_PENDING": "Un reçu que vous avez supprimé pour cette demande peut encore être publié : rien n’a été envoyé. Réessayez dans une heure."
     },
     "error": {
       "DRAFT_NOT_FOUND": "Ce brouillon n’est pas sur cet appareil.",
@@ -6175,7 +6192,9 @@
       "RECEIPT_CHANGED": "Provian n’a pas pu confirmer qui a vu une partie de ce travail : les lignes ont changé. Vérifiez-les, puis terminez. Il n’y a pas de seconde destruction.",
       "NOTHING_LEFT": "Provian n’a pas pu confirmer qui a vu ce travail : il ne reste rien à montrer. Votre destruction est enregistrée pour votre prochain reçu.",
       "ID_TAKEN": "Provian a déjà un autre reçu avec ce numéro. Créez un nouveau brouillon.",
-      "REFUSED": "Provian n’a pas accepté ce reçu. Votre destruction est enregistrée pour votre prochain reçu."
+      "REFUSED": "Provian n’a pas accepté ce reçu. Votre destruction est enregistrée pour votre prochain reçu.",
+      "ASKED_ALREADY": "Un reçu précédent pour cette demande a finalement été publié : celui-ci est inutile. Aucune nouvelle destruction n’a eu lieu.",
+      "ASKED_PENDING": "Un reçu que vous avez supprimé pour cette demande peut encore être publié : aucune nouvelle destruction n’a eu lieu. Réessayez dans une heure."
     },
     "linkTitle": "Lien pour votre client",
     "linkNote": "La partie après # ouvre les noms et les notes. Donnez le lien complet uniquement aux personnes qui peuvent les lire. Gardez-en une copie : Provian ne peut pas le récupérer.",
@@ -6194,6 +6213,55 @@
     "evidenceTitle": "Fichier de preuves",
     "download": "Télécharger le fichier de preuves",
     "downloadNote": "Tout ce qu’il faut pour vérifier ce reçu sans Provian.",
-    "downloadFailed": "Impossible de télécharger le fichier de preuves. Réessayez."
+    "downloadFailed": "Impossible de télécharger le fichier de preuves. Réessayez.",
+    "request": {
+      "title": "Demande de reçu",
+      "to": "Votre reçu va à",
+      "claimLabel": "Le lien dit venir de",
+      "claim": "Provian n’a pas vérifié ce nom.",
+      "gets": "Si vous publiez, {{host}} reçoit le reçu et la clé qui ouvre ses noms et ses notes.",
+      "getsProjects": "Il saura aussi quels projets vous avez choisis :",
+      "broughtNote": "Certaines lignes viennent de {{host}}. Il indique que votre propre ordinateur a enregistré les chiffres. Ils ne sont pas prouvés, et vous les signez.",
+      "brought": "De {{host}}",
+      "broughtFigures": "De {{host}}. Enregistré, non prouvé.",
+      "otherLetters": "Cette adresse représente un nom dans un autre alphabet. Assurez-vous de la connaître.",
+      "pickTitle": "Quels projets font partie de ce travail ?",
+      "pickNote": "{{host}} saura les noms des projets que vous choisissez. Vous vérifiez chaque ligne avant toute publication.",
+      "noProjects": "Vos enregistrements ne nomment aucun projet pour ces dates.",
+      "everything": "Tout ce qui est dans ces dates",
+      "onlyBrought": "Seulement ce qui vient avec la demande",
+      "missing": "{{host}} a demandé ces projets, que vos enregistrements ne nomment pas pour ces dates :",
+      "tooManyActs": "Cela couvre plus de 5 000 actes. Choisissez moins de projets.",
+      "return": "Retourner à {{host}}",
+      "decline": "Refuser et retourner à {{host}}",
+      "declineShort": "Refuser",
+      "declineAsk": "Supprimer ce brouillon et revenir sans reçu ?",
+      "published": "Publié. Votre reçu va à {{host}} à votre retour.",
+      "refusedTitle": "Cette demande ne peut pas être utilisée",
+      "refused": "Le lien est incomplet ou demande quelque chose que Provian n’accepte pas. Aucun reçu n’a été créé et rien n’a été envoyé. Revenez à l’application et réessayez.",
+      "refusedCode": "Pour le développeur de l’application : {{code}}",
+      "notTold": "Votre brouillon est supprimé. {{host}} n’a pas encore été prévenu."
+    },
+    "unreadable": {
+      "title": "Impossibles à ouvrir",
+      "note": "Ces reçus ont été enregistrés avec une clé que cet appareil n’a plus, ou leurs fichiers sont endommagés. Si l’un d’eux a été publié, son lien fonctionne toujours.",
+      "remove": "Retirer",
+      "askTitle": "Retirer ce reçu ?",
+      "ask": "Il ne peut plus être ouvert sur cet appareil. Si une app l’a demandé, il est peut-être déjà publié, et le refaire peut détruire des PVT une seconde fois.",
+      "failed": "Impossible de le retirer. Réessayez.",
+      "mayBePublished": "Cet appareil contient des reçus qu’il ne peut pas ouvrir. Un reçu pour cette demande est peut-être déjà publié, et en publier un autre détruit à nouveau des PVT."
+    }
+  },
+  "agentHaltLink": {
+    "title": "Arrêter un agent à tous les points d'accès",
+    "checking": "Vérification : {{agent}} est-il à vous ?",
+    "notOwnerTitle": "Seul le propriétaire de l'agent peut faire cela",
+    "notOwner": "{{agent}} n'est pas lié à ce portefeuille. Seul son propriétaire peut l'arrêter à tous les points d'accès. Si c'est vous, rouvrez le lien avec le portefeuille auquel l'agent est lié.",
+    "noAgentTitle": "Aucun agent ne porte ce nom",
+    "noAgent": "Aucun agent n'a réservé {{agent}}. Vérifiez l'adresse auprès de la personne qui vous a donné le lien.",
+    "unknownTitle": "Impossible de vérifier cet agent",
+    "unknown": "Provian n'a pas pu savoir si {{agent}} est à vous. Rien n'a changé. Vérifiez votre connexion et réessayez.",
+    "refusedTitle": "Ce lien ne peut pas être utilisé",
+    "refused": "Le lien n'indique aucun agent. Rien n'a changé. Retournez là où vous l'avez trouvé et réessayez."
   }
 }

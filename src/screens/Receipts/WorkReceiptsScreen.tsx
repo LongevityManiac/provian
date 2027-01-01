@@ -5,12 +5,13 @@ import { useFocusEffect, useNavigation, type NavigationProp } from '@react-navig
 import { useTranslation } from 'react-i18next';
 import { DestinationRow, PrimaryAction, SecondaryAction } from '../../components/ScreenActions';
 import { COLORS } from '../../constants/theme';
-import { refreshReceipt } from '../../core/receipts/receiptRuntime';
+import { refreshReceipt, unreadableReceipts } from '../../core/receipts/receiptRuntime';
 import { receiptStore, type ReceiptSummary } from '../../core/receipts/receiptStore';
 import { spanText } from '../../core/receipts/receiptWords';
 import { useWalletStore } from '../../store/walletStore';
 import type { AppParamList } from '../../navigation/types';
 import { ReceiptFrame, receiptStyles as styles } from './receiptStyles';
+import UnreadableReceipts from './UnreadableReceipts';
 
 /** The newest receipts are checked with the relay each time the list opens. */
 const REFRESHED = 10;
@@ -20,6 +21,7 @@ export default function WorkReceiptsScreen(): React.ReactElement {
     const navigation = useNavigation<NavigationProp<AppParamList>>();
     const address = useWalletStore((s) => s.address);
     const [receipts, setReceipts] = useState<ReceiptSummary[] | null>(null);
+    const [unreadable, setUnreadable] = useState<readonly string[]>([]);
     const [answers, setAnswers] = useState<Readonly<Record<string, number>>>({});
     const [failed, setFailed] = useState(false);
     const turn = useRef(0);
@@ -28,9 +30,10 @@ export default function WorkReceiptsScreen(): React.ReactElement {
         turn.current += 1;
         const mine = turn.current;
         try {
-            const all = await receiptStore().list(address ?? '');
+            const [all, shut] = await Promise.all([receiptStore().list(address ?? ''), unreadableReceipts()]);
             if (mine !== turn.current) return;
             setReceipts(all);
+            setUnreadable(shut);
             setFailed(false);
             const views = await Promise.all(all.filter((r) => r.published !== undefined).slice(0, REFRESHED)
                 .map(async (r) => ({ id: r.receipt_id, view: await refreshReceipt(r.receipt_id, r.link_key).catch(() => null) })));
@@ -73,7 +76,7 @@ export default function WorkReceiptsScreen(): React.ReactElement {
                     <SecondaryAction label={t('common.tryAgain')} onPress={() => void load()} />
                 </View>
             ) : receipts === null ? <ActivityIndicator color={COLORS.primaryLight} />
-                : receipts.length === 0 ? <Text style={styles.small}>{t('workReceipts.empty')}</Text> : null}
+                : receipts.length === 0 && unreadable.length === 0 ? <Text style={styles.small}>{t('workReceipts.empty')}</Text> : null}
             {drafts.length > 0 && <View>
                 <Text accessibilityRole="header" style={styles.section}>{t('workReceipts.drafts')}</Text>
                 {drafts.map(row)}
@@ -82,6 +85,7 @@ export default function WorkReceiptsScreen(): React.ReactElement {
                 <Text accessibilityRole="header" style={styles.section}>{t('workReceipts.published')}</Text>
                 {published.map(row)}
             </View>}
+            {unreadable.length > 0 && <UnreadableReceipts ids={unreadable} onRemoved={() => void load()} />}
         </ReceiptFrame>
     );
 }

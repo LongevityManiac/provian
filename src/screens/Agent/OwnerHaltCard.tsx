@@ -9,10 +9,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import { COLORS, SPACING, BORDER_RADIUS } from '../../constants/theme';
 import { withBiometricAction } from '../../core/security/biometricAction';
-import { signOwnerHalt, type OwnerHaltAction } from '../../core/agents/ownerHalt';
+import { ownerHaltRefused, signOwnerHalt, type OwnerHaltAction } from '../../core/agents/ownerHalt';
 import RelayAPIService from '../../services/RelayAPIService';
 
-export default function OwnerHaltCard({ walletId, agentName, halted: stored }: { walletId: string; agentName: string; halted: boolean }) {
+export default function OwnerHaltCard({ walletId, agentName, halted: stored, linkHost }: {
+  walletId: string; agentName: string; halted: boolean; /** The hostname in the link that brought the person here. An agent's name is its own choice; this is what they asked for. */ linkHost?: string;
+}) {
   const { t } = useTranslation();
   // What this screen just did wins until the next load brings the stored state.
   const [applied, setApplied] = useState<boolean | null>(null);
@@ -22,14 +24,21 @@ export default function OwnerHaltCard({ walletId, agentName, halted: stored }: {
 
   const run = async (): Promise<void> => {
     setWorking(true);
+    const unchanged = (body = 'agentDetail.haltTryAgain'): void => Alert.alert(t('agentDetail.haltFailed'), t(body));
+    const unknown = (): void => Alert.alert(t('agentDetail.haltUnknownTitle'), t('agentDetail.haltUnknown', { agent: agentName }));
+    let sent = false;
     try {
       await withBiometricAction(t(halted ? 'agentDetail.haltLiftBiometric' : 'agentDetail.haltBiometric', { agent: agentName }), async (biometricAction) => {
-        const result = await RelayAPIService.sendOwnerHalt(await signOwnerHalt(action, walletId, biometricAction));
+        const signed = await signOwnerHalt(action, walletId, biometricAction);
+        sent = true;
+        const result = await RelayAPIService.sendOwnerHalt(signed);
         if (result.ok) setApplied(result.halted);
-        else Alert.alert(t('agentDetail.haltFailed'), t(result.error === 'signature_expired' ? 'agentDetail.haltClock' : 'agentDetail.haltTryAgain'));
+        else if (!ownerHaltRefused(result.error)) unknown();
+        else unchanged(result.error === 'signature_expired' ? 'agentDetail.haltClock' : undefined);
       }, undefined);
     } catch {
-      Alert.alert(t('agentDetail.haltFailed'), t('agentDetail.haltTryAgain'));
+      if (sent) unknown();
+      else unchanged();
     } finally {
       setWorking(false);
     }
@@ -37,7 +46,10 @@ export default function OwnerHaltCard({ walletId, agentName, halted: stored }: {
 
   const confirm = (): void => Alert.alert(
     t(halted ? 'agentDetail.haltLiftConfirmTitle' : 'agentDetail.haltConfirmTitle', { agent: agentName }),
-    t(halted ? 'agentDetail.haltLiftConfirmBody' : 'agentDetail.haltConfirmBody', { agent: agentName }),
+    [
+      ...(linkHost === undefined ? [] : [t('agentDetail.haltFromLink', { host: linkHost })]),
+      t(halted ? 'agentDetail.haltLiftConfirmBody' : 'agentDetail.haltConfirmBody', { agent: agentName }),
+    ].join('\n\n'),
     [
       { text: t('common.cancel'), style: 'cancel' },
       { text: t(halted ? 'agentDetail.haltLiftButton' : 'agentDetail.haltButton'), style: halted ? 'default' : 'destructive', onPress: () => { void run(); } },

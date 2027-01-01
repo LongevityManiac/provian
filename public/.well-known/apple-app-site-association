@@ -1,0 +1,14 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appID": "L83XFY5S26.com.provian.wallet",
+        "paths": [
+          "/receipt-request",
+          "/agent-halt"
+        ]
+      }
+    ]
+  }
+}

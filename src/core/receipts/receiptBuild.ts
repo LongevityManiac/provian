@@ -11,6 +11,7 @@ import {
     actLeafOf, actRecordOf, batchLeafOf, verifyMerkleProofOf, type ActInclusionProof, type ActRecord, type PeV2,
 } from '../meter/meter-wire';
 import type { CollectedPes } from '../meter/phoneExport';
+import type { ReceiptLinkRequest } from '../meter/receipt-request';
 import {
     actPricingIsSealed, hideReceiptLines, receiptActsDigestOf, receiptLinesRootOf, receiptPrivateAad, receiptShapeError, receiptTextError,
     RECEIPT_MAX_ACTS, RECEIPT_MAX_ACTS_PER_LINE, RECEIPT_MAX_LINES, RECEIPT_SCHEMA,
@@ -26,7 +27,7 @@ export const RECEIPT_NOTE_MAX = 2_000;
 
 export type ReceiptProblem =
     | 'NOTHING_VISIBLE' | 'TOO_MANY_ACTS' | 'TOO_MANY_LINES' | 'TEXT_TOO_LONG' | 'RECEIPT_INVALID' | 'LINE_NOT_FOUND'
-    | 'ACCOUNT_UNKNOWN' | 'DRAFT_CHANGED';
+    | 'ACCOUNT_UNKNOWN' | 'DRAFT_CHANGED' | 'DRAFTS_UNREADABLE' | 'ASKED_UNKNOWN' | 'ASKED_PENDING';
 
 export class ReceiptBuildError extends Error {
     constructor(readonly code: ReceiptProblem, detail: string = code) {
@@ -52,8 +53,11 @@ export interface SavedAct {
     readonly usage: ModelUsage | null;
 }
 
-/** A line's position is its number. A hidden line stays here in full, so the owner can show it again. */
-export type SavedLine = { readonly salt: string; readonly hidden: boolean } & (
+/**
+ * A line's position is its number. A hidden line stays here in full, so the owner can show it again.
+ * `asked` marks one another app's request brought; the receipt itself does not say so.
+ */
+export type SavedLine = { readonly salt: string; readonly hidden: boolean; readonly asked?: true } & (
     | { readonly kind: 'work'; readonly witness: ReceiptWitness; /** Indexes into the draft's `acts`. */ readonly acts: readonly number[] }
     | { readonly kind: 'measure'; readonly from_ms: number; readonly to_ms: number; readonly measures: ReceiptMeasures; readonly models?: readonly string[] }
     | { readonly kind: 'note'; readonly text: string }
@@ -66,6 +70,18 @@ export type LeftOutReason =
     | 'not_sent_yet' | 'other_account' | 'not_checked_by_relay' | 'relay_did_not_confirm' | 'proof_unavailable' | 'batch_no_longer_held' | 'unreadable'
     | 'too_large';
 export interface LeftOut { readonly reason: LeftOutReason; readonly count: number }
+
+/** The app that asked for a receipt, and where its answer goes. Set when the draft is made and never changed. */
+export interface ReceiptAsker {
+    /** The app's own name for itself. Nobody checked it. */
+    readonly app: string;
+    /** The host the answer goes to. */
+    readonly host: string;
+    readonly return_url: string;
+    readonly state: string;
+    /** The projects the person chose, which the app is told. Absent when the receipt takes everything in its dates. */
+    readonly records?: readonly string[];
+}
 
 export interface ReceiptState {
     readonly v: 1;
@@ -82,6 +98,7 @@ export interface ReceiptState {
     readonly acts: readonly SavedAct[];
     readonly batches: readonly ReceiptBatch[];
     readonly left_out: readonly LeftOut[];
+    readonly asker?: ReceiptAsker;
     /** The burn that publishes this receipt, written before it is sent. */
     readonly burn?: { readonly tx_hash: string; readonly amount_atomic: string };
     /** The receipt exactly as the owner signed it, for that burn. */
@@ -204,6 +221,18 @@ export function projectsIn(collected: Pick<CollectedPes, 'pes' | 'received'>): {
         if (name !== null) counts.set(name, (counts.get(name) ?? 0) + 1);
     }
     return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : 1));
+}
+
+/** Which of the projects in the records a request names: the exact name, else the same name in other capitals. */
+export function matchProjects(names: readonly string[], asked: readonly string[]): { readonly matched: string[]; readonly unmatched: string[] } {
+    const matched = new Set<string>();
+    const unmatched: string[] = [];
+    for (const name of asked.map((a) => a.trim())) {
+        const found = names.includes(name) ? [name] : names.filter((n) => n.toLowerCase() === name.toLowerCase());
+        if (found.length === 0) unmatched.push(name);
+        found.forEach((n) => matched.add(n));
+    }
+    return { matched: [...matched], unmatched };
 }
 
 function batchOf(inclusion: ActInclusionProof): ReceiptBatch {
@@ -331,13 +360,31 @@ export interface DraftRequest {
     readonly toMs: number;
     /** Only the acts that name this project. */
     readonly project?: string;
+    /** Another app's request, with the projects the person chose for it. Without `records`, every act counts. */
+    readonly asked?: { readonly request: ReceiptLinkRequest; readonly host: string; readonly records?: readonly string[] };
     /** Makes the receipt a milestone's. */
     readonly milestone?: string;
 }
 
+/** The projects the acts must name, or undefined when every act counts. */
+const chosenProjects = (request: DraftRequest): readonly string[] | undefined =>
+    request.asked?.records ?? (request.project !== undefined ? [request.project] : undefined);
+
+/** The figures and notes a request brought, as lines the person can hide or remove. Nothing reaches past now. */
+function askedLines(asked: DraftRequest['asked'], toMs: number): SavedLine[] {
+    const base = { hidden: false, asked: true } as const;
+    return [
+        ...(asked?.request.figures ?? []).map((f): SavedLine => ({
+            ...base, kind: 'measure', salt: salt(), from_ms: f.from_ms, to_ms: Math.min(f.to_ms, toMs), measures: f.measures,
+            ...(f.models !== undefined ? { models: f.models } : {}),
+        })),
+        ...(asked?.request.notes ?? []).map((text): SavedLine => ({ ...base, kind: 'note', salt: salt(), text: text.trim() })),
+    ];
+}
+
 /** A figure line for chats recorded before proof was on. It is recorded, never proven. */
 function earlierWork(collected: Pick<CollectedPes, 'legacy'>, request: DraftRequest): SavedLine[] {
-    if (request.project !== undefined) return [];
+    if (chosenProjects(request) !== undefined) return [];
     const chats = collected.legacy.filter((l) => l.status === 'pre_meter').map((l) => l.record)
         .filter((r) => r.action_type === 'ai_conversation' && typeof r.timestamp === 'number'
             && r.timestamp >= request.fromMs && r.timestamp <= request.toMs);
@@ -366,6 +413,7 @@ export function draftReceipt(input: {
 }): ReceiptState {
     const { collected, request, actorId, open, now } = input;
     const toMs = Math.min(request.toMs, now);
+    const only = chosenProjects(request);
     const left = new Map<LeftOutReason, number>();
     const leave = (reason: LeftOutReason, n = 1): void => { left.set(reason, (left.get(reason) ?? 0) + n); };
     const seen = new Set<string>();
@@ -376,7 +424,7 @@ export function draftReceipt(input: {
     for (const line of [...collected.pes, ...collected.received]) {
         const { pe, inclusion, status } = line;
         if (seen.has(pe.pe_hash) || pe.timestamp < request.fromMs || pe.timestamp > toMs) continue;
-        if (request.project !== undefined && projectNameOf(pe) !== request.project) continue;
+        if (only !== undefined && !only.includes(projectNameOf(pe) ?? '')) continue;
         seen.add(pe.pe_hash);
         if (line.type === 'received' && inclusion === null && line.from_actor !== actorId && !line.from_device.startsWith('relay:')) {
             leave('other_account');
@@ -426,20 +474,33 @@ export function draftReceipt(input: {
     const unreadable = collected.incomplete.filter((x) => /^(pe|received|archive|mailbox)/.test(x.what)).length;
     if (unreadable > 0) leave('unreadable', unreadable);
 
-    const lines: SavedLine[] = [...groupWork(acts, entries), ...earlierWork(collected, { ...request, toMs })];
+    const { asked } = request;
+    const lines: SavedLine[] = [...groupWork(acts, entries), ...earlierWork(collected, { ...request, toMs }), ...askedLines(asked, toMs)];
+    const names: ReceiptNames = asked === undefined ? {
+        ...(request.project !== undefined ? { project: request.project } : {}),
+        ...(request.milestone !== undefined ? { milestone: request.milestone } : {}),
+    } : Object.fromEntries((['title', 'project', 'client', 'milestone'] as const).flatMap((k) => {
+        const name = asked.request[k]?.trim() ?? '';
+        return name === '' ? [] : [[k, name]];
+    }));
+    // A receipt is a project's only when its work was chosen by project.
+    const ofProject = only !== undefined && (only.length > 0 || names.project !== undefined);
     return {
         v: 1, receipt_id: `rcp_${randomHex(16)}`, created_at_ms: now,
         issuer: { kind: 'person', address: input.address.toLowerCase() }, actor_id: actorId,
         scope: {
-            kind: request.milestone !== undefined ? 'milestone' : request.project !== undefined ? 'project' : 'range',
-            ...(request.project !== undefined ? { project_ref: `prj_${randomHex(16)}` } : {}),
-            ...(request.milestone !== undefined ? { milestone_ref: `mil_${randomHex(16)}` } : {}),
+            kind: names.milestone !== undefined ? 'milestone' : ofProject ? 'project' : 'range',
+            ...(ofProject ? { project_ref: `prj_${randomHex(16)}` } : {}),
+            ...(names.milestone !== undefined ? { milestone_ref: `mil_${randomHex(16)}` } : {}),
             from_ms: Math.max(1, request.fromMs), to_ms: toMs,
         },
-        names: {
-            ...(request.project !== undefined ? { project: request.project } : {}),
-            ...(request.milestone !== undefined ? { milestone: request.milestone } : {}),
-        },
+        names,
+        ...(asked !== undefined ? {
+            asker: {
+                app: asked.request.app, host: asked.host, return_url: asked.request.return_url, state: asked.request.state,
+                ...(asked.records !== undefined ? { records: asked.records } : {}),
+            },
+        } : {}),
         link_key: toBase64Url(randomBytes(32)), lines, acts, batches,
         left_out: [...left].map(([reason, count]) => ({ reason, count })),
     };

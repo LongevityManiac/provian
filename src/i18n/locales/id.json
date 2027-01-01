@@ -2489,7 +2489,10 @@
     "haltLiftBiometric": "Konfirmasi untuk mengizinkan {{agent}} masuk lagi",
     "haltFailed": "Tidak berhasil",
     "haltTryAgain": "Tidak ada yang berubah. Periksa koneksi Anda lalu coba lagi.",
-    "haltClock": "Tidak ada yang berubah. Jam perangkat Anda meleset lebih dari lima menit. Perbaiki lalu coba lagi."
+    "haltClock": "Tidak ada yang berubah. Jam perangkat Anda meleset lebih dari lima menit. Perbaiki lalu coba lagi.",
+    "haltUnknownTitle": "Provian belum mengonfirmasi",
+    "haltUnknown": "Permintaan Anda mungkin sudah sampai ke Provian. Muat ulang halaman ini untuk melihat apakah {{agent}} sudah dihentikan. Aman untuk mencoba lagi.",
+    "haltFromLink": "Tautan yang Anda buka menyebut {{host}}."
   },
   "biometricSetup": {
     "stepVerifyIdentity": "Verifikasi identitas Anda",
@@ -6074,6 +6077,17 @@
     "tokensIn": "{{tokens}} token masuk",
     "tokensOut": "{{tokens}} token keluar",
     "earlier": "Pekerjaan terdahulu, sebelum bukti diaktifkan",
+    "figures": "Angka tercatat",
+    "figure": {
+      "model_responses": "Jawaban model: {{value}}",
+      "commits": "Commit: {{value}}",
+      "files_changed": "File diubah: {{value}}",
+      "lines_added": "Baris ditambahkan: {{value}}",
+      "lines_removed": "Baris dihapus: {{value}}",
+      "person_messages": "Pesan Anda: {{value}}",
+      "directed_share_bps": "Diarahkan oleh Anda: {{value}}%"
+    },
+    "nothingProven": "Tidak ada yang terbukti pada tanda terima ini. Angkanya tercatat, dan catatannya adalah kata-kata Anda sendiri.",
     "witness": {
       "device": "Dilihat oleh perangkat yang mencatatnya",
       "hardware": "Dilihat oleh perangkat yang mencatatnya, dengan laporan perangkat keras",
@@ -6141,7 +6155,7 @@
     "keepOpen": "Biarkan ini tetap terbuka.",
     "deleteDraft": "Hapus draf",
     "deleteAsk": "Hapus draf ini dari perangkat ini?",
-    "deleteBurned": "Hapus draf ini dari perangkat ini? Pembakarannya tetap tersimpan untuk tanda terima Anda berikutnya.",
+    "deleteBurned": "Hapus draf ini dari perangkat ini? Provian ditanya dulu apakah draf ini sudah diterbitkan. Jika belum, pembakarannya tetap tersimpan untuk tanda terima Anda berikutnya.",
     "problem": {
       "NOTHING_VISIBLE": "Tampilkan setidaknya satu baris.",
       "TOO_MANY_ACTS": "Ini mencakup lebih dari 5.000 tindakan. Pilih waktu yang lebih pendek.",
@@ -6150,7 +6164,10 @@
       "RECEIPT_INVALID": "Draf ini tidak bisa dijadikan tanda terima. Buat yang baru.",
       "LINE_NOT_FOUND": "Baris itu tidak ada di tanda terima ini.",
       "ACCOUNT_UNKNOWN": "Hubungkan dompet ini ke Provian dulu, lalu coba lagi.",
-      "DRAFT_CHANGED": "Draf ini berubah sejak Anda membukanya. Periksa, lalu terbitkan."
+      "DRAFT_CHANGED": "Draf ini berubah sejak Anda membukanya. Periksa, lalu terbitkan.",
+      "DRAFTS_UNREADABLE": "Satu tanda terima yang tersimpan di perangkat ini tidak bisa dibuka. Mungkin itu sudah menjawab permintaan ini, jadi tidak ada yang dibuat atau dikirim. Anda bisa menghapusnya di Tanda terima kerja.",
+      "ASKED_UNKNOWN": "Aplikasi tidak bisa memeriksa apakah permintaan ini sudah punya tanda terima, jadi tidak ada yang dibuat atau dikirim. Coba lagi.",
+      "ASKED_PENDING": "Tanda terima yang Anda hapus untuk permintaan ini mungkin masih akan terbit, jadi tidak ada yang dikirim. Coba lagi satu jam lagi."
     },
     "error": {
       "DRAFT_NOT_FOUND": "Draf ini tidak ada di perangkat ini.",
@@ -6175,7 +6192,9 @@
       "RECEIPT_CHANGED": "Provian tidak bisa mengonfirmasi siapa yang melihat sebagian pekerjaan ini, jadi barisnya berubah. Periksa, lalu selesaikan. Tidak ada pembakaran kedua.",
       "NOTHING_LEFT": "Provian tidak bisa mengonfirmasi siapa yang melihat pekerjaan ini, jadi tidak ada yang tersisa untuk ditampilkan. Pembakaran Anda tersimpan untuk tanda terima berikutnya.",
       "ID_TAKEN": "Provian sudah punya tanda terima lain dengan nomor ini. Buat draf baru.",
-      "REFUSED": "Provian tidak menerima tanda terima ini. Pembakaran Anda tersimpan untuk tanda terima berikutnya."
+      "REFUSED": "Provian tidak menerima tanda terima ini. Pembakaran Anda tersimpan untuk tanda terima berikutnya.",
+      "ASKED_ALREADY": "Tanda terima sebelumnya untuk permintaan ini ternyata sudah terbit, jadi yang ini tidak diperlukan. Tidak ada pembakaran baru.",
+      "ASKED_PENDING": "Tanda terima yang Anda hapus untuk permintaan ini mungkin masih akan terbit, jadi tidak ada pembakaran baru. Coba lagi satu jam lagi."
     },
     "linkTitle": "Tautan untuk klien Anda",
     "linkNote": "Bagian setelah # membuka nama dan catatan. Berikan tautan lengkap hanya kepada orang yang boleh membacanya. Simpan salinannya: Provian tidak bisa memulihkannya.",
@@ -6194,6 +6213,55 @@
     "evidenceTitle": "Berkas bukti",
     "download": "Unduh berkas bukti",
     "downloadNote": "Semua yang diperlukan untuk memeriksa tanda terima ini tanpa Provian.",
-    "downloadFailed": "Berkas bukti tidak bisa diunduh. Coba lagi."
+    "downloadFailed": "Berkas bukti tidak bisa diunduh. Coba lagi.",
+    "request": {
+      "title": "Permintaan tanda terima",
+      "to": "Tanda terima Anda dikirim ke",
+      "claimLabel": "Tautan ini mengaku berasal dari",
+      "claim": "Provian belum memeriksa nama itu.",
+      "gets": "Jika Anda menerbitkan, {{host}} mendapat tanda terima dan kunci yang membuka nama dan catatannya.",
+      "getsProjects": "Situs itu juga tahu proyek yang Anda pilih:",
+      "broughtNote": "Beberapa baris berasal dari {{host}}. Katanya komputer Anda sendiri yang mencatat angkanya. Angka itu tidak terbukti, dan Anda yang menandatanganinya.",
+      "brought": "Dari {{host}}",
+      "broughtFigures": "Dari {{host}}. Tercatat, tidak terbukti.",
+      "otherLetters": "Alamat ini mewakili nama dalam alfabet lain. Pastikan Anda mengenalnya.",
+      "pickTitle": "Proyek mana yang termasuk pekerjaan ini?",
+      "pickNote": "{{host}} akan tahu nama proyek yang Anda pilih. Anda memeriksa setiap baris sebelum apa pun diterbitkan.",
+      "noProjects": "Catatan Anda tidak menyebut proyek pada tanggal ini.",
+      "everything": "Semua pada tanggal ini",
+      "onlyBrought": "Hanya yang datang bersama permintaan",
+      "missing": "{{host}} meminta proyek berikut, yang tidak disebut dalam catatan Anda pada tanggal ini:",
+      "tooManyActs": "Ini mencakup lebih dari 5.000 tindakan. Pilih lebih sedikit proyek.",
+      "return": "Kembali ke {{host}}",
+      "decline": "Tolak dan kembali ke {{host}}",
+      "declineShort": "Tolak",
+      "declineAsk": "Hapus draf ini dan kembali tanpa tanda terima?",
+      "published": "Diterbitkan. Tanda terima Anda dikirim ke {{host}} saat Anda kembali.",
+      "refusedTitle": "Permintaan ini tidak bisa digunakan",
+      "refused": "Tautannya tidak lengkap atau meminta sesuatu yang tidak diterima Provian. Tidak ada tanda terima yang dibuat dan tidak ada yang dikirim. Kembali ke aplikasi dan coba lagi.",
+      "refusedCode": "Untuk pengembang aplikasi: {{code}}",
+      "notTold": "Draf Anda sudah dihapus. {{host}} belum diberi tahu."
+    },
+    "unreadable": {
+      "title": "Tidak bisa dibuka",
+      "note": "Tanda terima ini disimpan dengan kunci yang tidak lagi dimiliki perangkat ini, atau berkasnya rusak. Jika ada yang sudah terbit, tautannya tetap berfungsi.",
+      "remove": "Hapus",
+      "askTitle": "Hapus tanda terima ini?",
+      "ask": "Tanda terima ini tidak bisa dibuka lagi di perangkat ini. Jika diminta oleh sebuah aplikasi, mungkin sudah terbit, dan membuatnya lagi bisa membakar PVT untuk kedua kalinya.",
+      "failed": "Tidak bisa dihapus. Coba lagi.",
+      "mayBePublished": "Perangkat ini menyimpan tanda terima yang tidak bisa dibuka. Tanda terima untuk permintaan ini mungkin sudah terbit, dan menerbitkan yang lain akan membakar PVT lagi."
+    }
+  },
+  "agentHaltLink": {
+    "title": "Hentikan agen di setiap gerbang",
+    "checking": "Memeriksa apakah {{agent}} milik Anda…",
+    "notOwnerTitle": "Hanya pemilik agen yang bisa melakukan ini",
+    "notOwner": "{{agent}} tidak tertaut ke dompet ini. Hanya pemiliknya yang bisa menghentikannya di setiap gerbang. Jika itu Anda, buka lagi tautan ini dengan dompet yang tertaut ke agen tersebut.",
+    "noAgentTitle": "Tidak ada agen dengan nama ini",
+    "noAgent": "Belum ada agen yang mengklaim {{agent}}. Tanyakan alamat yang benar kepada pemberi tautan.",
+    "unknownTitle": "Agen ini tidak bisa diperiksa",
+    "unknown": "Provian tidak bisa memastikan apakah {{agent}} milik Anda. Tidak ada yang berubah. Periksa koneksi Anda lalu coba lagi.",
+    "refusedTitle": "Tautan ini tidak bisa digunakan",
+    "refused": "Tautan ini tidak menyebutkan agen. Tidak ada yang berubah. Kembali ke tempat Anda menemukannya lalu coba lagi."
   }
 }

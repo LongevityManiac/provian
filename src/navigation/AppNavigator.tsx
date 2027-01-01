@@ -3,7 +3,7 @@ import BuildWithProvianScreen from '../screens/Vision/BuildWithProvianScreen';
 import ComputerPairingScreen from '../screens/Agent/ComputerPairingScreen';
 import ScanScreen from '../screens/Scan/ScanScreen';
 import CommonsHowItWorksScreen from '../screens/Commons/CommonsHowItWorksScreen';
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { View, ActivityIndicator, StyleSheet, Linking, Platform } from 'react-native';
 import { NavigationContainer, NavigationContainerRef } from '@react-navigation/native';
 import DesktopShell from '../platform/DesktopShell';
@@ -58,13 +58,14 @@ import WalletCreationService from '../core/wallet/WalletCreationService';
 import RelayAPIService from '../services/RelayAPIService';
 import { captureInvite, startDeferredInviteCheck } from '../services/inviteRuntime';
 import { peekPendingLinkAccept, consumePendingLinkAccept, subscribePendingLinkAccept } from './pendingLinkAccept';
-import { stashProtectedNav, consumeProtectedNav } from './pendingProtectedNav';
+import { stashProtectedNav } from './pendingProtectedNav';
 import { openBehindLock, type LockAwareNavigation } from './openBehindLock';
+import { holdLinkTarget, holdProtectedNav, replayLinkTarget } from './pendingLinkTarget';
 import { kickMailboxReceiver, startPhoneMeter } from '../core/meter/phoneMeterRuntime';
 import { startReturnOutbox } from '../core/presentation/returnOutboxRuntime';
 import { legalAcceptanceCurrent } from '../core/legal/legalAcceptance';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { deepLinkValidator, matchesPath, isPromiseImportLink, isWebAppLink, isChallengeLink, isPairingLink } from '../core/navigation/deepLinkValidator';
+import { deepLinkValidator, matchesPath, isPromiseImportLink, isWebAppLink, isChallengeLink, isPairingLink, isReceiptRequestLink, isAgentHaltLink } from '../core/navigation/deepLinkValidator';
 import { challengeFromLinkFragment } from '../core/presentation/challengeLink';
 import type { ProtectedNavTarget } from './pendingProtectedNav';
 import PromiseService from '../core/promises/PromiseService';
@@ -100,6 +101,7 @@ import withWebVault from '../platform/withWebVault';
 import {
     AgentHubScreen,
     AgentDetailScreen,
+    AgentHaltLinkScreen,
     LinkAcceptScreen,
     ConnectAgentScreen,
     RecoverAgentScreen,
@@ -125,7 +127,7 @@ import {
 
 // Provenance / PVT Dashboard
 import { MyProvenanceDashboardScreen, PVTDetailScreen, OwnProfileScreen, GateOutcomesScreen } from '../screens/Provenance';
-import { MakeReceiptScreen, WorkReceiptScreen, WorkReceiptsScreen } from '../screens/Receipts';
+import { MakeReceiptScreen, ReceiptRequestScreen, WorkReceiptScreen, WorkReceiptsScreen } from '../screens/Receipts';
 
 // human surface
 import AttentionCenterScreen from '../screens/Attention/AttentionCenterScreen';
@@ -178,11 +180,6 @@ const WebVaultCloudRecovery = withWebVault(CloudRecoveryScreen);
 type PendingPromiseImport = { promiseId: string };
 let pendingPromiseImport: PendingPromiseImport | null = null;
 
-// A gate challenge or a computer pairing code opened from a provian.ai link (a phone camera, a tap)
-// before onboarding finished: the screen to open once the wallet exists. Only the parsed request is
-// held, never a key.
-let pendingLinkTarget: ProtectedNavTarget | null = null;
-
 /**
  * A sidebar destination is followed only while the sidebar may show for the route and wallet as they
  * are at the click (desktopLayout.sidebarShownFor), never from a render that went stale: Home can
@@ -228,6 +225,13 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                 .catch(() => { /* non-fatal; retried next launch */ });
         }
     }, [evmAddress, storeSolanaAddress, setSolanaAddress]);
+
+    const replayHeldLink = useCallback((): void => {
+        const navigation = navigationRef?.current;
+        if (!navigation?.isReady()) return;
+        const { onboardingComplete: onboarded, isAuthenticated } = useWalletStore.getState();
+        replayLinkTarget(navigation as LockAwareNavigation, { onboardingComplete: onboarded, isAuthenticated: isAuthenticated === true }, navigation.getRootState()?.routes ?? []);
+    }, [navigationRef]);
 
     // Initialize sync services for relay synchronization
     useEffect(() => {
@@ -336,10 +340,17 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
 
             // A gate's challenge (provian.ai/present#c=…) opens the present-and-burn screen with the
             // request filled in; a computer pairing code (provian.ai/pair/scan#code=…) opens pairing.
-            // Both need a wallet and sit behind the lock.
-            if (isChallengeLink(parsed) || isPairingLink(parsed)) {
+            // An app asking for a work receipt (app.provian.ai/receipt-request#r=…) opens its request; the
+            // screen itself says when a request can't be used. A link to an agent's halt control
+            // (app.provian.ai/agent-halt#a=…) opens the screen that checks whose agent it is; it halts nothing.
+            // All need a wallet and sit behind the lock.
+            if (isChallengeLink(parsed) || isPairingLink(parsed) || isReceiptRequestLink(parsed) || isAgentHaltLink(parsed)) {
                 let target: ProtectedNavTarget | null = null;
-                if (isChallengeLink(parsed)) {
+                if (isReceiptRequestLink(parsed)) {
+                    target = { screen: 'ReceiptRequest', params: { r: parsed.params.r } };
+                } else if (isAgentHaltLink(parsed)) {
+                    target = { screen: 'AgentHaltLink', params: { a: parsed.params.a } };
+                } else if (isChallengeLink(parsed)) {
                     const envelope = challengeFromLinkFragment(parsed.params.c ?? '');
                     if (envelope) target = { screen: 'HumanPresentment', params: { challengeEnvelope: envelope, source: 'link' } };
                 } else {
@@ -349,11 +360,8 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                     console.warn('[AppNavigator] Challenge link carried no well-formed challenge');
                     return;
                 }
-                if (useWalletStore.getState().onboardingComplete && navigationRef?.current) {
-                    openBehindLock(navigationRef.current as LockAwareNavigation, useWalletStore.getState().isAuthenticated === true, target);
-                } else {
-                    pendingLinkTarget = target;
-                }
+                holdLinkTarget(target);
+                replayHeldLink();
                 return;
             }
 
@@ -423,14 +431,11 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
         void startDeferredInviteCheck();
     }, [hasHydrated, onboardingComplete]);
 
-    // Replay a challenge / pairing link that arrived before onboarding finished.
+    // Replay a challenge, pairing, receipt-request or agent-halt link that arrived before onboarding finished. It
+    // is tried again on every navigation, so it opens once the setup screens have made way for the app.
     useEffect(() => {
-        if (!onboardingComplete || !navigationRef?.current) return;
-        const stashed = pendingLinkTarget;
-        if (!stashed) return;
-        pendingLinkTarget = null;
-        openBehindLock(navigationRef.current as LockAwareNavigation, useWalletStore.getState().isAuthenticated === true, stashed);
-    }, [onboardingComplete, navigationRef]);
+        replayHeldLink();
+    }, [onboardingComplete, replayHeldLink]);
 
     // Replay a promise-import deep link that arrived before onboarding finished.
     // The promise is already decrypted + persisted; this only navigates to it.
@@ -462,14 +467,11 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
     }, [isAuthenticated, acceptedLegal, evmAddress]);
     useEffect(() => {
         if (!isAuthenticated) return;
-        if (!navigationRef?.current) return;
-        const target = consumeProtectedNav();
-        if (!target) return;
-        // Dynamic (screen, params) pair — the typed navigate overloads can't model
-        // a runtime-chosen screen name, so dispatch through an untyped ref.
-        (navigationRef.current as { navigate: (screen: string, params?: Record<string, unknown>) => void })
-            .navigate(target.screen, target.params);
-    }, [isAuthenticated, navigationRef]);
+        // A restore or a setup flips it too, with its own screens still up. The target then waits for
+        // the app's tabs, like a link opened before there was a wallet.
+        holdProtectedNav();
+        replayHeldLink();
+    }, [isAuthenticated, replayHeldLink]);
 
     // Wait for store hydration before determining initial route
     if (!hasHydrated) {
@@ -504,6 +506,7 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                 onReady={() => {
                     setShellRoute(shellRouteOf(navigationRef?.current?.getRootState()));
                     onReady?.();
+                    replayHeldLink();
                 }}
                 onStateChange={(state) => {
                     // Update activity timestamp on every navigation event so the
@@ -511,6 +514,7 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                     // navigating between screens.
                     useWalletStore.getState().updateActivity();
                     setShellRoute(shellRouteOf(state));
+                    replayHeldLink();
                 }}
             >
                 <Stack.Navigator
@@ -626,6 +630,7 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                 {/* Agent Stack */}
                 <Stack.Screen name="AgentHub" component={AgentHubScreen} />
                 <Stack.Screen name="AgentDetail" component={AgentDetailScreen} />
+                <Stack.Screen name="AgentHaltLink" component={AgentHaltLinkScreen} />
                 <Stack.Screen name="LinkAccept" component={LinkAcceptScreen} />
                 <Stack.Screen name="ConnectAgent" component={ConnectAgentScreen} />
                 <Stack.Screen name="RecoverAgent" component={RecoverAgentScreen} />
@@ -656,6 +661,7 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                 <Stack.Screen name="GateOutcomes" component={GateOutcomesScreen} />
                 <Stack.Screen name="WorkReceipts" component={WorkReceiptsScreen} />
                 <Stack.Screen name="MakeReceipt" component={MakeReceiptScreen} />
+                <Stack.Screen name="ReceiptRequest" component={ReceiptRequestScreen} />
                 <Stack.Screen name="WorkReceipt" component={WorkReceiptScreen} />
                 <Stack.Screen name="AttentionCenter" component={AttentionCenterScreen} />
                 <Stack.Screen name="PresentationRequest" component={PresentationRequestScreen} />

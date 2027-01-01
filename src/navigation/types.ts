@@ -179,7 +179,12 @@ export type AppParamList = {
 
     // Agent Stack
     AgentHub: undefined;
-    AgentDetail: { agentId: string };
+    /**
+     * `agentWalletId` picks the agent when the caller knows it: an agent chooses its own `agentId`.
+     * `haltLinkHost` is the hostname a halt link named, shown again before anything is signed.
+     */
+    AgentDetail: { agentId: string; agentWalletId?: string; haltLinkHost?: string };
+    AgentHaltLink: { a: string };
     LinkAccept: { inviteId: string; agentWalletId?: string };
     ConnectAgent: { mode?: 'device' | 'agent' | 'codeHost' } | undefined;
     RecoverAgent: { walletId: string; agentName?: string };
@@ -219,6 +224,7 @@ export type AppParamList = {
     // Work receipts
     WorkReceipts: undefined;
     MakeReceipt: undefined;
+    ReceiptRequest: { r: string }; // another app's request, as its link carried it
     WorkReceipt: { receiptId: string }; // a draft, or a published receipt with its client answers
 
     // human surface

@@ -7,6 +7,7 @@
     <key>com.apple.developer.associated-domains</key>
     <array>
       <string>applinks:provian.ai</string>
+      <string>applinks:app.provian.ai</string>
       <string>webcredentials:provian.ai</string>
     </array>
     <key>com.apple.developer.icloud-container-identifiers</key>

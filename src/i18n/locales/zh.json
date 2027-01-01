@@ -2490,7 +2490,10 @@
     "haltLiftBiometric": "确认让 {{agent}} 重新通行",
     "haltFailed": "未能完成",
     "haltTryAgain": "没有任何更改。请检查网络连接后重试。",
-    "haltClock": "没有任何更改。您设备的时钟偏差超过五分钟。请校准后重试。"
+    "haltClock": "没有任何更改。您设备的时钟偏差超过五分钟。请校准后重试。",
+    "haltUnknownTitle": "Provian 未确认",
+    "haltUnknown": "你的请求可能已到达 Provian。请刷新此页面，查看 {{agent}} 是否已被拦下。可以放心重试。",
+    "haltFromLink": "你打开的链接指向 {{host}}。"
   },
   "biometricSetup": {
     "stepVerifyIdentity": "验证你的身份",
@@ -6075,6 +6078,17 @@
     "tokensIn": "输入 {{tokens}} 个 token",
     "tokensOut": "输出 {{tokens}} 个 token",
     "earlier": "开启证明之前的工作",
+    "figures": "已记录的数据",
+    "figure": {
+      "model_responses": "模型回复：{{value}}",
+      "commits": "提交：{{value}}",
+      "files_changed": "更改的文件：{{value}}",
+      "lines_added": "新增行数：{{value}}",
+      "lines_removed": "删除行数：{{value}}",
+      "person_messages": "你的消息：{{value}}",
+      "directed_share_bps": "由你指示的比例：{{value}}%"
+    },
+    "nothingProven": "这份凭据上没有任何经过证明的内容。其中的数据只是记录，备注是你自己的话。",
     "witness": {
       "device": "由记录它的设备见证",
       "hardware": "由记录它的设备见证，并附有硬件报告",
@@ -6142,7 +6156,7 @@
     "keepOpen": "请保持此页面打开。",
     "deleteDraft": "删除草稿",
     "deleteAsk": "要从此设备删除这份草稿吗？",
-    "deleteBurned": "要从此设备删除这份草稿吗？它的销毁会保存下来，用于你的下一份凭据。",
+    "deleteBurned": "要从此设备删除这份草稿吗？会先向 Provian 确认它是否已经发布。如果没有，它的销毁会保存下来，用于你的下一份凭据。",
     "problem": {
       "NOTHING_VISIBLE": "请至少显示一行。",
       "TOO_MANY_ACTS": "这涵盖了超过 5,000 项行为。请选择更短的时间。",
@@ -6151,7 +6165,10 @@
       "RECEIPT_INVALID": "这份草稿无法制成凭据。请重新制作。",
       "LINE_NOT_FOUND": "这份凭据中没有那一行。",
       "ACCOUNT_UNKNOWN": "请先将这个钱包连接到 Provian，然后重试。",
-      "DRAFT_CHANGED": "你打开后，这份草稿有了变化。请核对后发布。"
+      "DRAFT_CHANGED": "你打开后，这份草稿有了变化。请核对后发布。",
+      "DRAFTS_UNREADABLE": "此设备上保存的一份凭据无法打开。它可能已经是对这个请求的答复，因此没有创建或发送任何内容。你可以在“工作凭据”中移除它。",
+      "ASKED_UNKNOWN": "应用无法确认这个请求是否已有凭据，因此没有创建或发送任何内容。请重试。",
+      "ASKED_PENDING": "你为这个请求删除的凭据仍可能被发布，因此没有发送任何内容。请一小时后重试。"
     },
     "error": {
       "DRAFT_NOT_FOUND": "此设备上没有这份草稿。",
@@ -6176,7 +6193,9 @@
       "RECEIPT_CHANGED": "Provian 无法确认其中部分工作由谁见证，因此明细有变化。请核对后完成。不会有第二次销毁。",
       "NOTHING_LEFT": "Provian 无法确认这些工作由谁见证，因此没有可展示的内容。你的销毁已保存，用于下一份凭据。",
       "ID_TAKEN": "Provian 已有另一份使用此编号的凭据。请制作新草稿。",
-      "REFUSED": "Provian 没有接受这份凭据。你的销毁已保存，用于下一份凭据。"
+      "REFUSED": "Provian 没有接受这份凭据。你的销毁已保存，用于下一份凭据。",
+      "ASKED_ALREADY": "这个请求之前的凭据最终已发布，因此不需要这一份。没有进行新的销毁。",
+      "ASKED_PENDING": "你为这个请求删除的凭据仍可能被发布，因此没有进行新的销毁。请一小时后重试。"
     },
     "linkTitle": "给客户的链接",
     "linkNote": "# 后面的部分用来打开名称和备注。完整链接只给可以阅读它们的人。请保留一份：Provian 无法找回。",
@@ -6195,6 +6214,55 @@
     "evidenceTitle": "证据文件",
     "download": "下载证据文件",
     "downloadNote": "不依靠 Provian 核对这份凭据所需的全部内容。",
-    "downloadFailed": "无法下载证据文件。请重试。"
+    "downloadFailed": "无法下载证据文件。请重试。",
+    "request": {
+      "title": "凭据请求",
+      "to": "你的凭据将发往",
+      "claimLabel": "该链接自称来自",
+      "claim": "Provian 尚未核实这个名称。",
+      "gets": "如果你发布，{{host}} 会得到这份凭据，以及打开其中名称和备注的密钥。",
+      "getsProjects": "它还会知道你选择了哪些项目：",
+      "broughtNote": "部分行来自 {{host}}。它称这些数据由你自己的电脑记录。它们未经证明，而签名的人是你。",
+      "brought": "来自 {{host}}",
+      "broughtFigures": "来自 {{host}}。仅为记录，未经证明。",
+      "otherLetters": "这个地址代表用另一种文字书写的名称。请确认你认识它。",
+      "pickTitle": "哪些项目属于这项工作？",
+      "pickNote": "{{host}} 会知道你选择的项目名称。在发布任何内容之前，你会核对每一行。",
+      "noProjects": "你的记录在这段日期中没有提到项目。",
+      "everything": "这段日期的全部内容",
+      "onlyBrought": "仅随请求附带的内容",
+      "missing": "{{host}} 请求了以下项目，但你的记录在这段日期中没有它们：",
+      "tooManyActs": "这涵盖了超过 5,000 项行为。请选择更少的项目。",
+      "return": "返回 {{host}}",
+      "decline": "拒绝并返回 {{host}}",
+      "declineShort": "拒绝",
+      "declineAsk": "要删除这份草稿并在没有凭据的情况下返回吗？",
+      "published": "已发布。你返回时，凭据会交给 {{host}}。",
+      "refusedTitle": "无法使用此请求",
+      "refused": "链接不完整，或要求了 Provian 不接受的内容。没有生成凭据，也没有发送任何内容。请返回该应用重试。",
+      "refusedCode": "供应用开发者参考：{{code}}",
+      "notTold": "你的草稿已删除。尚未告知 {{host}}。"
+    },
+    "unreadable": {
+      "title": "无法打开",
+      "note": "这些凭据是用此设备已不再拥有的密钥保存的，或者文件已损坏。如果其中有已发布的，它的链接仍然有效。",
+      "remove": "移除",
+      "askTitle": "移除这份凭据？",
+      "ask": "它无法再在此设备上打开。如果是某个应用请求的，它可能已经发布，重新制作可能会再次销毁 PVT。",
+      "failed": "无法移除。请重试。",
+      "mayBePublished": "此设备上有无法打开的凭据。此请求的凭据可能已经发布，再发布一份会再次销毁 PVT。"
+    }
+  },
+  "agentHaltLink": {
+    "title": "在所有关卡拦下智能体",
+    "checking": "正在确认 {{agent}} 是否属于你…",
+    "notOwnerTitle": "只有智能体的所有者才能这样做",
+    "notOwner": "{{agent}} 未关联到此钱包。只有它的所有者才能在所有关卡拦下它。如果你就是所有者，请用该智能体所关联的钱包重新打开此链接。",
+    "noAgentTitle": "没有智能体使用这个名称",
+    "noAgent": "没有智能体注册过 {{agent}}。请向给你链接的人核对地址。",
+    "unknownTitle": "无法确认此智能体",
+    "unknown": "Provian 无法确认 {{agent}} 是否属于你。没有任何更改。请检查网络连接后重试。",
+    "refusedTitle": "无法使用此链接",
+    "refused": "链接没有指明智能体。没有任何更改。请回到你找到链接的地方重试。"
   }
 }

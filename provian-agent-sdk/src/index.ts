@@ -835,6 +835,8 @@ export type { RobotsRule } from './robots';
 // An owner halts their agent at every gate, or lifts the halt.
 export { haltAgent, liftAgentHalt, ownerHaltSigningText, ownerKeySigner, OwnerHaltRequestError } from './owner-halt';
 export type { OwnerHaltAction, OwnerHaltRequest, OwnerHaltResult } from './owner-halt';
+export { agentHaltLink, readHaltLinkAgent, AGENT_HALT_URL } from './agent-halt-link';
+export type { HaltLinkAgent } from './agent-halt-link';
 
 // Work receipts (provian.receipt.v1, docs/WORK_RECEIPTS.md): the format and a checker that needs no
 // account, no wallet and no Provian server.
@@ -857,6 +859,9 @@ export type { PublishReceiptOptions, PublishedReceipt, PublishedReceiptView, Rec
 export { openReceiptMachine, receiptWalletOf } from './receipt-verbs';
 export type { ReceiptMachine } from './receipt-verbs';
 export type { ReceiptRecorder } from './receipt-recorder';
+// A link that asks a person to publish a receipt in their own Provian app, and the way back.
+export { receiptRequestLink, readReceiptReturn, RECEIPT_REQUEST_LINK, RECEIPT_REQUEST_MAX_CHARS } from './receipt-request';
+export type { ReceiptLinkRequest, ReceiptRequestFigures, ReceiptRequestProblem, ReceiptReturn } from './receipt-request';
 export {
   verifyReceiptEvidence, receiptShapeError, receiptDigestOf, receiptSigningText, receiptLineLeafOf,
   receiptLinesRootOf, receiptActsDigestOf, hideReceiptLines, receiptTextError, receiptRedactedDigestOf,

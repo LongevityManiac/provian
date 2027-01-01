@@ -2489,7 +2489,10 @@
     "haltLiftBiometric": "Thibitisha kumruhusu {{agent}} tena",
     "haltFailed": "Haikukamilika",
     "haltTryAgain": "Hakuna kilichobadilika. Angalia muunganisho wako kisha ujaribu tena.",
-    "haltClock": "Hakuna kilichobadilika. Saa ya kifaa chako imekosea kwa zaidi ya dakika tano. Irekebishe kisha ujaribu tena."
+    "haltClock": "Hakuna kilichobadilika. Saa ya kifaa chako imekosea kwa zaidi ya dakika tano. Irekebishe kisha ujaribu tena.",
+    "haltUnknownTitle": "Provian haikuthibitisha",
+    "haltUnknown": "Huenda ombi lako limefika Provian. Onyesha upya ukurasa huu uone kama {{agent}} amesimamishwa. Ni salama kujaribu tena.",
+    "haltFromLink": "Kiungo ulichofungua kinataja {{host}}."
   },
   "biometricSetup": {
     "stepVerifyIdentity": "Thibitisha utambulisho wako",
@@ -6074,6 +6077,17 @@
     "tokensIn": "Tokeni {{tokens}} zimeingia",
     "tokensOut": "Tokeni {{tokens}} zimetoka",
     "earlier": "Kazi ya awali, kabla uthibitisho haujawashwa",
+    "figures": "Takwimu zilizorekodiwa",
+    "figure": {
+      "model_responses": "Majibu ya modeli: {{value}}",
+      "commits": "Commit: {{value}}",
+      "files_changed": "Faili zilizobadilishwa: {{value}}",
+      "lines_added": "Mistari iliyoongezwa: {{value}}",
+      "lines_removed": "Mistari iliyoondolewa: {{value}}",
+      "person_messages": "Ujumbe wako: {{value}}",
+      "directed_share_bps": "Ilivyoelekezwa nawe: {{value}}%"
+    },
+    "nothingProven": "Hakuna kilichothibitishwa kwenye risiti hii. Takwimu zake zimerekodiwa, na maelezo yake ni maneno yako mwenyewe.",
     "witness": {
       "device": "Imeonwa na kifaa kilichoirekodi",
       "hardware": "Imeonwa na kifaa kilichoirekodi, pamoja na ripoti ya maunzi",
@@ -6141,7 +6155,7 @@
     "keepOpen": "Acha hii ikiwa wazi.",
     "deleteDraft": "Futa rasimu",
     "deleteAsk": "Ufute rasimu hii kwenye kifaa hiki?",
-    "deleteBurned": "Ufute rasimu hii kwenye kifaa hiki? Uchomaji wake unabaki umehifadhiwa kwa risiti yako ijayo.",
+    "deleteBurned": "Ufute rasimu hii kwenye kifaa hiki? Provian inaulizwa kwanza kama tayari imechapishwa. Ikiwa haijachapishwa, uchomaji wake unabaki umehifadhiwa kwa risiti yako ijayo.",
     "problem": {
       "NOTHING_VISIBLE": "Onyesha angalau mstari mmoja.",
       "TOO_MANY_ACTS": "Hii inahusu matendo zaidi ya 5,000. Chagua muda mfupi zaidi.",
@@ -6150,7 +6164,10 @@
       "RECEIPT_INVALID": "Rasimu hii haiwezi kuwa risiti. Tengeneza mpya.",
       "LINE_NOT_FOUND": "Mstari huo haupo kwenye risiti hii.",
       "ACCOUNT_UNKNOWN": "Unganisha pochi hii na Provian kwanza, kisha ujaribu tena.",
-      "DRAFT_CHANGED": "Rasimu hii imebadilika tangu uifungue. Ikague, kisha uchapishe."
+      "DRAFT_CHANGED": "Rasimu hii imebadilika tangu uifungue. Ikague, kisha uchapishe.",
+      "DRAFTS_UNREADABLE": "Risiti moja iliyohifadhiwa kwenye kifaa hiki haifunguki. Huenda tayari inajibu ombi hili, kwa hiyo hakuna kilichotengenezwa wala kutumwa. Unaweza kuiondoa kwenye Risiti za kazi.",
+      "ASKED_UNKNOWN": "Programu haikuweza kukagua kama ombi hili tayari lina risiti, kwa hiyo hakuna kilichotengenezwa wala kutumwa. Jaribu tena.",
+      "ASKED_PENDING": "Risiti uliyofuta kwa ombi hili bado inaweza kuchapishwa, kwa hiyo hakuna kilichotumwa. Jaribu tena baada ya saa moja."
     },
     "error": {
       "DRAFT_NOT_FOUND": "Rasimu hii haipo kwenye kifaa hiki.",
@@ -6175,7 +6192,9 @@
       "RECEIPT_CHANGED": "Provian haikuweza kuthibitisha nani aliona sehemu ya kazi hii, kwa hiyo mistari imebadilika. Ikague, kisha umalize. Hakuna uchomaji wa pili.",
       "NOTHING_LEFT": "Provian haikuweza kuthibitisha nani aliona kazi hii, kwa hiyo hakuna kilichobaki cha kuonyesha. Uchomaji wako umehifadhiwa kwa risiti yako ijayo.",
       "ID_TAKEN": "Provian tayari ina risiti tofauti yenye nambari hii. Tengeneza rasimu mpya.",
-      "REFUSED": "Provian haikukubali risiti hii. Uchomaji wako umehifadhiwa kwa risiti yako ijayo."
+      "REFUSED": "Provian haikukubali risiti hii. Uchomaji wako umehifadhiwa kwa risiti yako ijayo.",
+      "ASKED_ALREADY": "Risiti ya awali ya ombi hili ilichapishwa hatimaye, kwa hiyo hii haihitajiki. Hakuna uchomaji mpya uliofanywa.",
+      "ASKED_PENDING": "Risiti uliyofuta kwa ombi hili bado inaweza kuchapishwa, kwa hiyo hakuna uchomaji mpya uliofanywa. Jaribu tena baada ya saa moja."
     },
     "linkTitle": "Kiungo cha mteja wako",
     "linkNote": "Sehemu iliyo baada ya # hufungua majina na maelezo. Mpe kiungo kizima mtu anayeruhusiwa kuyasoma tu. Weka nakala: Provian haiwezi kukirejesha.",
@@ -6194,6 +6213,55 @@
     "evidenceTitle": "Faili ya ushahidi",
     "download": "Pakua faili ya ushahidi",
     "downloadNote": "Kila kinachohitajika kukagua risiti hii bila Provian.",
-    "downloadFailed": "Faili ya ushahidi haikuweza kupakuliwa. Jaribu tena."
+    "downloadFailed": "Faili ya ushahidi haikuweza kupakuliwa. Jaribu tena.",
+    "request": {
+      "title": "Ombi la risiti",
+      "to": "Risiti yako inaenda kwa",
+      "claimLabel": "Kiungo kinasema kimetoka kwa",
+      "claim": "Provian haijakagua jina hilo.",
+      "gets": "Ukichapisha, {{host}} inapata risiti na ufunguo unaofungua majina na maelezo yake.",
+      "getsProjects": "Pia itajua miradi uliyochagua:",
+      "broughtNote": "Baadhi ya mistari imetoka kwa {{host}}. Inasema kompyuta yako mwenyewe ilirekodi takwimu hizo. Hazijathibitishwa, na wewe ndiye unayezitia saini.",
+      "brought": "Kutoka {{host}}",
+      "broughtFigures": "Kutoka {{host}}. Imerekodiwa, haijathibitishwa.",
+      "otherLetters": "Anwani hii inawakilisha jina la alfabeti nyingine. Hakikisha unaijua.",
+      "pickTitle": "Ni miradi gani iliyo sehemu ya kazi hii?",
+      "pickNote": "{{host}} itajua majina ya miradi unayochagua. Unakagua kila mstari kabla chochote hakijachapishwa.",
+      "noProjects": "Rekodi zako hazitaji mradi wowote kwa tarehe hizi.",
+      "everything": "Kila kitu cha tarehe hizi",
+      "onlyBrought": "Yaliyokuja na ombi tu",
+      "missing": "{{host}} iliomba miradi hii, ambayo rekodi zako haziitaji kwa tarehe hizi:",
+      "tooManyActs": "Hii inahusu matendo zaidi ya 5,000. Chagua miradi michache zaidi.",
+      "return": "Rudi kwa {{host}}",
+      "decline": "Kataa na urudi kwa {{host}}",
+      "declineShort": "Kataa",
+      "declineAsk": "Ufute rasimu hii na urudi bila risiti?",
+      "published": "Imechapishwa. Risiti yako inaenda kwa {{host}} utakaporudi.",
+      "refusedTitle": "Ombi hili haliwezi kutumika",
+      "refused": "Kiungo hakijakamilika au kinaomba kitu ambacho Provian haikubali. Hakuna risiti iliyotengenezwa na hakuna kilichotumwa. Rudi kwenye programu na ujaribu tena.",
+      "refusedCode": "Kwa msanidi wa programu: {{code}}",
+      "notTold": "Rasimu yako imefutwa. {{host}} bado haijaambiwa."
+    },
+    "unreadable": {
+      "title": "Hazifunguki",
+      "note": "Risiti hizi zilihifadhiwa kwa ufunguo ambao kifaa hiki hakina tena, au faili zake zimeharibika. Ikiwa moja ilichapishwa, kiungo chake bado kinafanya kazi.",
+      "remove": "Ondoa",
+      "askTitle": "Uondoe risiti hii?",
+      "ask": "Haiwezi kufunguliwa tena kwenye kifaa hiki. Ikiwa programu iliiomba, huenda tayari imechapishwa, na kuitengeneza tena kunaweza kuchoma PVT mara ya pili.",
+      "failed": "Haikuweza kuondolewa. Jaribu tena.",
+      "mayBePublished": "Kifaa hiki kina risiti ambazo hakiwezi kuzifungua. Huenda risiti ya ombi hili tayari imechapishwa, na kuchapisha nyingine kunachoma PVT tena."
+    }
+  },
+  "agentHaltLink": {
+    "title": "Simamisha wakala kwenye kila lango",
+    "checking": "Inaangalia kama {{agent}} ni wako…",
+    "notOwnerTitle": "Mmiliki wa wakala pekee ndiye anayeweza kufanya hivi",
+    "notOwner": "{{agent}} hajaunganishwa na pochi hii. Mmiliki wake pekee ndiye anayeweza kumsimamisha kwenye kila lango. Ikiwa ni wewe, fungua kiungo tena kwa pochi iliyounganishwa na wakala huyo.",
+    "noAgentTitle": "Hakuna wakala mwenye jina hili",
+    "noAgent": "Hakuna wakala aliyechukua {{agent}}. Thibitisha anwani na aliyekupa kiungo.",
+    "unknownTitle": "Wakala huyu hakuweza kuangaliwa",
+    "unknown": "Provian haikuweza kujua kama {{agent}} ni wako. Hakuna kilichobadilika. Angalia muunganisho wako kisha ujaribu tena.",
+    "refusedTitle": "Kiungo hiki hakiwezi kutumika",
+    "refused": "Kiungo hakitaji wakala yeyote. Hakuna kilichobadilika. Rudi ulikokipata kisha ujaribu tena."
   }
 }

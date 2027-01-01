@@ -66,6 +66,46 @@ function sourceOf(distTarget: string): string {
   return join(PKG_ROOT, 'src', rel.slice('dist/'.length).replace(/\.d\.ts$|\.js$/, '.ts'));
 }
 
+/** Every module a source file pulls in, through its own files: the packages and Node modules it ends at. */
+function outsideOf(entry: string): string[] {
+  const seen = new Set<string>();
+  const outside = new Set<string>();
+  const visit = (file: string): void => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    for (const [, name] of readFileSync(file, 'utf8').matchAll(/^(?:import\s+|(?:import|export|\})[^'"\n]*\sfrom\s+)['"]([^'"]+)['"]/gm)) {
+      if (!name.startsWith('.')) outside.add(name);
+      else visit([`${join(dirname(file), name)}.ts`, join(dirname(file), name, 'index.ts'), join(dirname(file), name)].find((f) => existsSync(f) && f.endsWith('.ts')) ?? file);
+    }
+  };
+  visit(entry);
+  return [...outside].sort();
+}
+
+describe('@provian/agent-sdk/receipt-request subpath export', () => {
+  it('resolves for require and for types, in both module resolutions', () => {
+    const { require: req, pkgDir } = installFake(REAL_PKG);
+    expect(relative(pkgDir, req.resolve('@provian/agent-sdk/receipt-request')).split(sep).join('/')).toBe('dist/receipt-request.js');
+    const conds = REAL_PKG.exports['./receipt-request'] as Record<string, string>;
+    expect(conds.types).toBe('./dist/receipt-request.d.ts');
+    expect(REAL_PKG.typesVersions?.['*']?.['receipt-request']).toEqual(['dist/receipt-request.d.ts']);
+    for (const t of targetsOf(conds)) expect(sourceOf(t)).toBe(join(PKG_ROOT, 'src', 'receipt-request.ts'));
+  });
+
+  it('RED: needs nothing a browser lacks, so a web page can bundle it', () => {
+    const needs = outsideOf(join(PKG_ROOT, 'src', 'receipt-request.ts'));
+    expect(needs.length).toBeGreaterThan(0);
+    expect(needs.filter((name) => !/^@(noble|scure)\//.test(name))).toEqual([]);
+    // Control: the package's main entry reaches Node's own modules, which is why the docs don't use it in a page.
+    expect(outsideOf(join(PKG_ROOT, 'src', 'index.ts')).some((name) => /^(node:)?(fs|crypto|child_process)$/.test(name))).toBe(true);
+  });
+
+  it('has the functions the docs import from it', async () => {
+    const entry = await import('./receipt-request.js');
+    expect([typeof entry.receiptRequestLink, typeof entry.readReceiptReturn]).toEqual(['function', 'function']);
+  });
+});
+
 describe('@provian/agent-sdk/observer subpath export', () => {
   it('Node resolves the subpath through the real exports map to the built observer entry', () => {
     const { require: req, pkgDir } = installFake(REAL_PKG);

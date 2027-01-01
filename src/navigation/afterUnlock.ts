@@ -10,10 +10,11 @@
  * Here the unlock takes the stash itself BEFORE it flips `isAuthenticated` (so AppNavigator finds
  * nothing to replay), resets to the app, and then opens the stashed screen on top of it. When a gate
  * must come first (a restore of an unreadable seed, a required cloud backup, Terms or a Privacy
- * Policy changed since this install accepted them) the stashed screen is
- * dropped: it must not open over that screen, and nothing would replay it afterwards. The message it
- * pointed at stays unread, so the person finds it in the app once the gate is done.
+ * Policy changed since this install accepted them) the stashed screen must not open over that
+ * screen, so it waits with the links opened before there was a wallet (pendingLinkTarget), which
+ * open once the gate is done and the app's tabs are there.
  */
+import { holdLinkTarget } from './pendingLinkTarget';
 import { consumeProtectedNav } from './pendingProtectedNav';
 
 type ResetState = { index: number; routes: Array<{ name: string; params?: Record<string, unknown> }> };
@@ -33,6 +34,7 @@ export function landAfterUnlock(
 ): void {
     const target = consume();
     authenticate();
+    if (target && gate !== 'app') holdLinkTarget(target);
     if (gate === 'restore') {
         navigation.reset({ index: 1, routes: [{ name: 'MainTabs' }, { name: 'RecoveryStart' }] });
     } else if (gate === 'backup') {

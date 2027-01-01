@@ -2489,7 +2489,10 @@
     "haltLiftBiometric": "Confirma para dejar entrar de nuevo a {{agent}}",
     "haltFailed": "No se completó",
     "haltTryAgain": "No cambió nada. Revisa tu conexión e inténtalo de nuevo.",
-    "haltClock": "No cambió nada. El reloj de tu dispositivo está desfasado más de cinco minutos. Corrígelo e inténtalo de nuevo."
+    "haltClock": "No cambió nada. El reloj de tu dispositivo está desfasado más de cinco minutos. Corrígelo e inténtalo de nuevo.",
+    "haltUnknownTitle": "Provian no lo confirmó",
+    "haltUnknown": "Puede que tu solicitud haya llegado a Provian. Actualiza esta página para ver si {{agent}} está detenido. Puedes volver a intentarlo sin riesgo.",
+    "haltFromLink": "El enlace que abriste nombra a {{host}}."
   },
   "biometricSetup": {
     "stepVerifyIdentity": "Verifica tu identidad",
@@ -6074,6 +6077,17 @@
     "tokensIn": "{{tokens}} tokens de entrada",
     "tokensOut": "{{tokens}} tokens de salida",
     "earlier": "Trabajo anterior, antes de activar las pruebas",
+    "figures": "Cifras registradas",
+    "figure": {
+      "model_responses": "Respuestas del modelo: {{value}}",
+      "commits": "Commits: {{value}}",
+      "files_changed": "Archivos modificados: {{value}}",
+      "lines_added": "Líneas añadidas: {{value}}",
+      "lines_removed": "Líneas eliminadas: {{value}}",
+      "person_messages": "Tus mensajes: {{value}}",
+      "directed_share_bps": "Dirigido por ti: {{value}} %"
+    },
+    "nothingProven": "Nada en este recibo está probado. Sus cifras están registradas y sus notas son tus propias palabras.",
     "witness": {
       "device": "Visto por el dispositivo que lo registró",
       "hardware": "Visto por el dispositivo que lo registró, con un informe de hardware",
@@ -6141,7 +6155,7 @@
     "keepOpen": "Mantén esto abierto.",
     "deleteDraft": "Eliminar borrador",
     "deleteAsk": "¿Eliminar este borrador de este dispositivo?",
-    "deleteBurned": "¿Eliminar este borrador de este dispositivo? Su quema queda guardada para tu próximo recibo.",
+    "deleteBurned": "¿Eliminar este borrador de este dispositivo? Antes se pregunta a Provian si ya se publicó. Si no se publicó, su quema queda guardada para tu próximo recibo.",
     "problem": {
       "NOTHING_VISIBLE": "Muestra al menos una línea.",
       "TOO_MANY_ACTS": "Esto abarca más de 5000 actos. Elige un periodo más corto.",
@@ -6150,7 +6164,10 @@
       "RECEIPT_INVALID": "Este borrador no puede convertirse en un recibo. Crea uno nuevo.",
       "LINE_NOT_FOUND": "Esa línea no está en este recibo.",
       "ACCOUNT_UNKNOWN": "Primero conecta esta billetera a Provian y vuelve a intentarlo.",
-      "DRAFT_CHANGED": "Este borrador cambió desde que lo abriste. Revísalo y publica."
+      "DRAFT_CHANGED": "Este borrador cambió desde que lo abriste. Revísalo y publica.",
+      "DRAFTS_UNREADABLE": "Un recibo guardado en este dispositivo no se puede abrir. Puede que ya responda a esta solicitud, así que no se creó ni se envió nada. Puedes quitarlo en Recibos de trabajo.",
+      "ASKED_UNKNOWN": "La app no pudo comprobar si esta solicitud ya tiene un recibo, así que no se creó ni se envió nada. Inténtalo de nuevo.",
+      "ASKED_PENDING": "Un recibo que eliminaste para esta solicitud todavía podría publicarse, así que no se envió nada. Inténtalo de nuevo dentro de una hora."
     },
     "error": {
       "DRAFT_NOT_FOUND": "Este borrador no está en este dispositivo.",
@@ -6175,7 +6192,9 @@
       "RECEIPT_CHANGED": "Provian no pudo confirmar quién vio parte de este trabajo, así que las líneas cambiaron. Revísalas y termina. No hay una segunda quema.",
       "NOTHING_LEFT": "Provian no pudo confirmar quién vio este trabajo, así que no queda nada que mostrar. Tu quema está guardada para tu próximo recibo.",
       "ID_TAKEN": "Provian ya tiene un recibo distinto con este número. Crea un borrador nuevo.",
-      "REFUSED": "Provian no aceptó este recibo. Tu quema está guardada para tu próximo recibo."
+      "REFUSED": "Provian no aceptó este recibo. Tu quema está guardada para tu próximo recibo.",
+      "ASKED_ALREADY": "Al final se publicó un recibo anterior para esta solicitud, así que este no hace falta. No se hizo ninguna quema nueva.",
+      "ASKED_PENDING": "Un recibo que eliminaste para esta solicitud todavía podría publicarse, así que no se hizo ninguna quema nueva. Inténtalo de nuevo dentro de una hora."
     },
     "linkTitle": "Enlace para tu cliente",
     "linkNote": "La parte después de # abre los nombres y las notas. Da el enlace completo solo a quien pueda leerlos. Guarda una copia: Provian no puede recuperarlo.",
@@ -6194,6 +6213,55 @@
     "evidenceTitle": "Archivo de pruebas",
     "download": "Descargar archivo de pruebas",
     "downloadNote": "Todo lo necesario para comprobar este recibo sin Provian.",
-    "downloadFailed": "No se pudo descargar el archivo de pruebas. Inténtalo de nuevo."
+    "downloadFailed": "No se pudo descargar el archivo de pruebas. Inténtalo de nuevo.",
+    "request": {
+      "title": "Solicitud de recibo",
+      "to": "Tu recibo va a",
+      "claimLabel": "El enlace dice que es de",
+      "claim": "Provian no ha comprobado ese nombre.",
+      "gets": "Si publicas, {{host}} recibe el recibo y la clave que abre sus nombres y notas.",
+      "getsProjects": "También sabrá qué proyectos elegiste:",
+      "broughtNote": "Algunas líneas vienen de {{host}}. Dice que tu propio ordenador registró las cifras. No están probadas, y tú firmas por ellas.",
+      "brought": "De {{host}}",
+      "broughtFigures": "De {{host}}. Registrado, no probado.",
+      "otherLetters": "Esta dirección representa un nombre en otro alfabeto. Asegúrate de conocerla.",
+      "pickTitle": "¿Qué proyectos forman parte de este trabajo?",
+      "pickNote": "{{host}} sabrá los nombres de los proyectos que elijas. Revisas cada línea antes de que se publique nada.",
+      "noProjects": "Tus registros no nombran ningún proyecto en estas fechas.",
+      "everything": "Todo lo de estas fechas",
+      "onlyBrought": "Solo lo que vino con la solicitud",
+      "missing": "{{host}} pidió estos proyectos, que tus registros no nombran en estas fechas:",
+      "tooManyActs": "Esto abarca más de 5000 actos. Elige menos proyectos.",
+      "return": "Volver a {{host}}",
+      "decline": "Rechazar y volver a {{host}}",
+      "declineShort": "Rechazar",
+      "declineAsk": "¿Eliminar este borrador y volver sin un recibo?",
+      "published": "Publicado. Tu recibo va a {{host}} cuando vuelvas.",
+      "refusedTitle": "Esta solicitud no se puede usar",
+      "refused": "El enlace está incompleto o pide algo que Provian no acepta. No se creó ningún recibo ni se envió nada. Vuelve a la aplicación e inténtalo de nuevo.",
+      "refusedCode": "Para quien desarrolla la aplicación: {{code}}",
+      "notTold": "Tu borrador está eliminado. Todavía no se ha avisado a {{host}}."
+    },
+    "unreadable": {
+      "title": "No se pueden abrir",
+      "note": "Estos recibos se guardaron con una clave que este dispositivo ya no tiene, o sus archivos están dañados. Si alguno se publicó, su enlace sigue funcionando.",
+      "remove": "Quitar",
+      "askTitle": "¿Quitar este recibo?",
+      "ask": "Ya no se puede abrir en este dispositivo. Si lo pidió una app, puede que ya esté publicado, y volver a hacerlo puede quemar PVT por segunda vez.",
+      "failed": "No se pudo quitar. Inténtalo de nuevo.",
+      "mayBePublished": "Este dispositivo guarda recibos que no puede abrir. Puede que ya se haya publicado un recibo para esta solicitud, y publicar otro vuelve a quemar PVT."
+    }
+  },
+  "agentHaltLink": {
+    "title": "Detener un agente en todos los accesos",
+    "checking": "Comprobando si {{agent}} es tuyo…",
+    "notOwnerTitle": "Solo el dueño del agente puede hacer esto",
+    "notOwner": "{{agent}} no está vinculado a esta billetera. Solo su dueño puede detenerlo en todos los accesos. Si eres tú, vuelve a abrir el enlace con la billetera a la que está vinculado el agente.",
+    "noAgentTitle": "Ningún agente tiene este nombre",
+    "noAgent": "Ningún agente ha registrado {{agent}}. Confirma la dirección con quien te dio el enlace.",
+    "unknownTitle": "No se pudo comprobar este agente",
+    "unknown": "Provian no pudo saber si {{agent}} es tuyo. No cambió nada. Revisa tu conexión e inténtalo de nuevo.",
+    "refusedTitle": "Este enlace no se puede usar",
+    "refused": "El enlace no indica ningún agente. No cambió nada. Vuelve a donde lo encontraste e inténtalo de nuevo."
   }
 }

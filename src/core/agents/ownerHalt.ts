@@ -16,6 +16,14 @@ export function ownerHaltSigningText(action: OwnerHaltAction, agentWalletId: str
     return [FIRST_LINE[action], `Agent: ${agentWalletId}`, `Time: ${new Date(signedAtMs).toISOString()}`, 'Provian'].join('\n');
 }
 
+/** The relay's refusals, by the code it answers with. Each comes before anything is changed. */
+const REFUSED: readonly string[] = [
+    'rate_limited', 'signature_expired', 'signature_invalid', 'not_the_owner', 'signature_out_of_date',
+    'agent_wallet_id, action (halt|lift), signed_at_ms and signature are required',
+];
+/** Whether a failed request surely changed nothing. Any other failure, a lost reply above all, may hide a halt that took effect. */
+export const ownerHaltRefused = (error: string): boolean => REFUSED.includes(error);
+
 export interface SignedOwnerHalt {
     readonly agent_wallet_id: string;
     readonly action: OwnerHaltAction;
