@@ -438,7 +438,7 @@ class CrossChainSwapEngine {
                 if (res.status === 451 || res.status === 403 || res.status === 503) {
                     const { code } = await res.json() as { code?: unknown };
                     const refusal = refusals[res.status];
-                    if (code === refusal.code) throw new SwapCheckError(code, refusal.messageKey);
+                    if (code === refusal.code) throw new SwapCheckError(refusal.code, refusal.messageKey);
                 }
                 return null;
             }
