@@ -174,7 +174,7 @@ function publicWalletSection(value: unknown): unknown {
 
 function firstWork(ctx: ToolContext, walletId: string, address: string) {
   const device = ctx.firstWorkDevice?.(walletId, address) ?? 'review';
-  const check = 'npx @provian/agent-sdk@1.33.0 witness health';
+  const check = 'npx @provian/agent-sdk@1.34.0 witness health';
   const setup = device === 'unregistered';
   return {
     next_step: device === 'review'
@@ -183,10 +183,10 @@ function firstWork(ctx: ToolContext, walletId: string, address: string) {
         ? 'Register this computer for your saved wallet only if your agent works here, under this account. Get owner approval first. Setup installs the background observer and Git hook and configures local telemetry.'
         : 'This account has a device for this wallet. Check what the observer sees. Do not register again.',
     next_command: device === 'review' ? null : setup
-      ? 'npx @provian/agent-sdk@1.33.0 register-device --agent' : check,
+      ? 'npx @provian/agent-sdk@1.34.0 register-device --agent' : check,
     ...(device === 'review' ? {} : {
       guidance: 'https://provian.ai/agents/#local-mcp',
-      first_check: 'If the observer is stopped, run npx @provian/agent-sdk@1.33.0 observe in a separate terminal and leave it open. ' +
+      first_check: 'If the observer is stopped, run npx @provian/agent-sdk@1.34.0 observe in a separate terminal and leave it open. ' +
         'For a supported session program, run ' + check + ' before and after one ordinary tool response. Look for observed and a new or increased last_observed_ms for that same program. ' +
         'An old result or setup alone cannot confirm fresh work. Check work earnings, Genesis and settlement separately.',
     }),
@@ -4235,7 +4235,7 @@ function recourseDate(value: unknown): string | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? new Date(value).toISOString() : null;
 }
 function recourseCommands(sub: string): { npx: string; hosted: string; cli: string } {
-  return { npx: `npx @provian/agent-sdk@1.33.0 recourse ${sub}`, hosted: `${hostedProvianPrefix()} recourse ${sub}`,
+  return { npx: `npx @provian/agent-sdk@1.34.0 recourse ${sub}`, hosted: `${hostedProvianPrefix()} recourse ${sub}`,
     cli: `npx -y @provian/cli@1.23.0 recourse ${sub}` };
 }
 function recordOf(value: unknown): Record<string, unknown> | null {

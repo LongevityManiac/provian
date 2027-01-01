@@ -196,7 +196,7 @@ The recorder makes an Ed25519 key for this connection only and POSTs to `connect
   "v": 1,
   "code": "ABCD-EFGH-JKLM",
   "public_key": { "kty": "OKP", "crv": "Ed25519", "x": "…" },
-  "recorder_version": "1.33.0",
+  "recorder_version": "1.34.0",
   "scope": "activity"
 }
 ```
@@ -247,7 +247,7 @@ The recorder POSTs to `reports_url` when there is something new. It looks every 
   "connection_id": "con_5b1e…",
   "seq": 12,
   "sent_at_ms": 1798761600000,
-  "recorder_version": "1.33.0",
+  "recorder_version": "1.34.0",
   "proof_since_ms": null,
   "projects": [ { "ref": "prj_9a41…", "name": "Zebra website" } ],
   "days": [
@@ -322,7 +322,7 @@ Only when the person turned it on, the recorder POSTs to `status_url` every five
   "connection_id": "con_5b1e…",
   "seq": 288,
   "sent_at_ms": 1798761600000,
-  "recorder_version": "1.33.0",
+  "recorder_version": "1.34.0",
   "name": "Studio Mac",
   "agent_host": "atlas.provian.ai",
   "agent_proof": { "keyid": "…", "signature": "…" },

@@ -2,7 +2,7 @@
 /**
  * uninstall - Remove the observer service, git hook, and credentials.
  *
- * One-command clean removal: `uninstall --yes` (npm: `npx @provian/agent-sdk@1.33.0 uninstall`; hosted:
+ * One-command clean removal: `uninstall --yes` (npm: `npx @provian/agent-sdk@1.34.0 uninstall`; hosted:
  * `"$HOME/.provian/bin/provian" uninstall`). Also removes the shell-startup restart hook
  * (via uninstallService).
  */

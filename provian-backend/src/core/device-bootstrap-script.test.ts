@@ -68,9 +68,9 @@ const runsRegistryCode = (text: string): boolean => /\bnpx\b|\bnpm (exec|install
 
 describe('registry check (the guard the script assertions below use)', () => {
   it('RED control: an npx line is found in sh and PowerShell form', () => {
-    expect(runsRegistryCode('npx -y @provian/agent-sdk@1.33.0 register-device --yes')).toBe(true);
-    expect(runsRegistryCode("& npx -y '@provian/agent-sdk@1.33.0' register-device")).toBe(true);
-    expect(runsRegistryCode('npm exec @provian/agent-sdk@1.33.0 register-device')).toBe(true);
+    expect(runsRegistryCode('npx -y @provian/agent-sdk@1.34.0 register-device --yes')).toBe(true);
+    expect(runsRegistryCode("& npx -y '@provian/agent-sdk@1.34.0' register-device")).toBe(true);
+    expect(runsRegistryCode('npm exec @provian/agent-sdk@1.34.0 register-device')).toBe(true);
   });
 
   it('a plain node run of the bundle is not registry code', () => {

@@ -162,7 +162,7 @@ export default function ReceiptPage() {
 
       <h2 className={H2}>Check it yourself</h2>
       <p className="mt-3 max-w-2xl leading-7 text-text-secondary">One evidence file holds everything a check needs. This command checks it on your own computer. It reads Base and contacts no Provian server.</p>
-      <code className="mt-4 block overflow-x-auto whitespace-pre rounded-xl border border-white/10 bg-black/45 p-3.5 font-mono text-sm text-provian-blue-bright" tabIndex={0}>npx @provian/agent-sdk@1.33.0 receipt-check receipt.json</code>
+      <code className="mt-4 block overflow-x-auto whitespace-pre rounded-xl border border-white/10 bg-black/45 p-3.5 font-mono text-sm text-provian-blue-bright" tabIndex={0}>npx @provian/agent-sdk@1.34.0 receipt-check receipt.json</code>
       {evidence !== null && shown.from === 'link' && <button type="button" className="btn-ghost mt-4" onClick={() => download(evidence)}>Download the evidence file</button>}
       <FileChoice onFile={(file) => void chooseFile(file)} />
       <p className="mt-14 border-t border-white/10 pt-6 leading-7 text-text-secondary">
