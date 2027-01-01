@@ -40,9 +40,10 @@ export async function fetchLifiQuote(req: Pick<Request, 'ip' | 'user'>, query: U
     }
 
     // Include every registration, even when the two endpoints are different wallets.
-    const owned = (collection: string) => db.collection(collection).where('user_id', '==', userId).get();
     const [native, evm, solana] = await Promise.all([
-      owned('wallets'), owned(HUMAN_PROVEN_ADDRESSES_COLLECTION), owned(SOLANA_PROVEN_ADDRESSES_COLLECTION),
+      db.collection('wallets').where('user_id', '==', userId).get(),
+      db.collection(HUMAN_PROVEN_ADDRESSES_COLLECTION).where('user_id', '==', userId).get(),
+      db.collection(SOLANA_PROVEN_ADDRESSES_COLLECTION).where('user_id', '==', userId).get(),
     ]);
     const registrations = native.docs.map(doc => doc.data())
       .filter(wallet => wallet.released_at_ms === undefined && wallet.displaced_at_ms === undefined);
