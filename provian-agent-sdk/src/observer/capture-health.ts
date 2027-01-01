@@ -1,3 +1,4 @@
+import { DIRECT_LAUNCHER_GUIDANCE } from './launcher-guidance';
 import { ProgramWitnessRegistry, programWitnessPath } from './program-witness';
 /**
  * capture-health — what the daemon tells the relay about its own ability to see.
@@ -524,7 +525,7 @@ export function describeCaptureHealth(report: CaptureHealthReport): string {
   if (reason === 'process_launcher_not_seen') return 'NOT RECEIVING — no running program matches the recorded launcher; the agent re-records it (process-lane record)';
   if (reason === 'process_no_launcher') return `NOT RECEIVING — no launcher is recorded, so none of the agent's commands are witnessed; the agent runs ${PROCESS_LANE_RECORD_COMMAND} once from its own session`;
   if (reason === 'process_lane_silence') return 'NOT RECEIVING — the launcher is running the agent\'s commands but none sealed';
-  if (reason === 'process_launcher_unsupported') return 'NOT RECEIVING — this harness hands each command to its child itself, so the process lane cannot tell its commands from its own programs';
+  if (reason === 'process_launcher_unsupported') return 'NOT RECEIVING — ' + DIRECT_LAUNCHER_GUIDANCE;
   if (report.harnesses.length === 0) return 'no agent harness installed on this device';
   const parts = report.harnesses.map(
     (h) => `${h.harness}${h.version ? ` ${h.version}` : ''}: ${h.sources} source(s)${h.containers.length ? ` [${h.containers.join('+')}]` : ''}`,

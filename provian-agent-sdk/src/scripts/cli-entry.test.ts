@@ -6,11 +6,14 @@
  * exports its body (for bootstrap to call) and self-execs ran TWICE — a double
  * PE per commit for report-pe, and a double-submit of every turn for backfill.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { markCliDispatched, isDirectCliEntry } from './cli-entry';
 
+const ensure = vi.hoisted(() => vi.fn());
+vi.mock('../observer/restart-hook', () => ({ ensureObserverForCommand: ensure }));
+
 const FLAG = '__PROVIAN_CLI_DISPATCHED__';
-afterEach(() => { delete (globalThis as Record<string, unknown>)[FLAG]; });
+afterEach(() => { ensure.mockClear(); delete (globalThis as Record<string, unknown>)[FLAG]; });
 
 describe('isDirectCliEntry', () => {
   it('THE FIX — returns false once the dispatcher has marked the process', () => {
@@ -41,4 +44,17 @@ describe('isDirectCliEntry', () => {
     markCliDispatched();
     expect((globalThis as Record<string, unknown>)[FLAG]).toBe(true);
   });
+});
+
+it('only the direct npm command starts the observer, never its parent, uninstall or a hosted import', () => {
+  const entry = require.main as NodeModule;
+  expect(isDirectCliEntry(entry, 'dispatch')).toBe(true);
+  expect(isDirectCliEntry(entry, 'uninstall')).toBe(true);
+  expect(isDirectCliEntry({} as NodeModule)).toBe(false);
+  expect(ensure).not.toHaveBeenCalled();
+  expect(isDirectCliEntry(entry)).toBe(true);
+  expect(ensure).toHaveBeenCalledTimes(1);
+  markCliDispatched();
+  expect(isDirectCliEntry(entry)).toBe(false);
+  expect(ensure).toHaveBeenCalledTimes(1);
 });

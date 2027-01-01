@@ -2,7 +2,7 @@
 /**
  * uninstall - Remove the observer service, git hook, and credentials.
  *
- * One-command clean removal: `uninstall --yes` (npm: `npx @provian/agent-sdk@1.33.0 uninstall`; hosted:
+ * One-command clean removal: `uninstall --yes` (npm: `npx @provian/agent-sdk@1.33.1 uninstall`; hosted:
  * `"$HOME/.provian/bin/provian" uninstall`). Also removes the shell-startup restart hook
  * (via uninstallService).
  */
@@ -90,7 +90,7 @@ export async function runUninstallCli(args: string[] = process.argv.slice(2)): P
     : `  To re-register: ${cliCommand('register-device')}`);
 }
 
-if (isDirectCliEntry(module)) {
+if (isDirectCliEntry(module, 'uninstall')) {
   runUninstallCli().catch(err => {
     console.error(`Unexpected error: ${err}`);
     process.exit(1);

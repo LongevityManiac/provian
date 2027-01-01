@@ -1,7 +1,7 @@
 /**
  * agent-sdk dispatcher tests.
  *
- * The dispatcher exists because npx resolves `npx @provian/agent-sdk@1.33.0 <cmd>`
+ * The dispatcher exists because npx resolves `npx @provian/agent-sdk@1.33.1 <cmd>`
  * through a bin named after the unscoped package name ("agent-sdk"); without
  * it, every documented npx invocation (docs, README help strings, and the
  * relay's device-invite / connect-agent email templates) fails with npm's
@@ -89,7 +89,7 @@ describe('resolveDispatch (pure)', () => {
   });
 
   it('usage names the scoped package so the printed example is copy-pasteable', () => {
-    expect(buildUsage(FAKE_MANIFEST)).toContain('npx @provian/agent-sdk@1.33.0 register-device --help');
+    expect(buildUsage(FAKE_MANIFEST)).toContain('npx @provian/agent-sdk@1.33.1 register-device --help');
   });
 });
 
@@ -127,4 +127,16 @@ describe('the real package.json contract (what npx will actually resolve)', () =
       expect(r.args).toEqual(['--help']);
     }
   });
+});
+
+it('every package bin reaches command entry, except the daemon and the uninstaller', () => {
+  const bins = Object.entries(dispatchableBins(loadManifest(PACKAGE_ROOT)));
+  expect(bins.length).toBeGreaterThan(25);
+  for (const [name, script] of [...bins, ['act', 'dist/scripts/act.js']]) {
+    const file = path.join(PACKAGE_ROOT, script.replace(/^dist\//, 'src/').replace(/\.js$/, '.ts'));
+    const code = fs.readFileSync(file, 'utf8');
+    if (name === 'observe') expect(code).toContain('runObserverDaemon(process.argv');
+    else if (name === 'uninstall') expect(code).toContain("isDirectCliEntry(module, 'uninstall')");
+    else expect(code, name).toContain('isDirectCliEntry(module)');
+  }
 });

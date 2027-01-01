@@ -1026,3 +1026,5 @@ export type {
 } from './recorder';
 export type { RecorderReport } from './recorder/connections';
 export type { ActionRow as RecorderAction } from './recorder/session-activity';
+
+export { ensureObserverForCommand } from './observer/restart-hook';

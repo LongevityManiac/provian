@@ -7,12 +7,12 @@ import {commonsRuntime} from '../commons-runtime';
 /**
  * run-daemon — the Provian observer daemon runner, extracted from
  * scripts/start-observer so BOTH entrypoints share ONE implementation:
- *   - `scripts/start-observer.ts` — the `npx @provian/agent-sdk@1.33.0 observe` CLI, and
+ *   - `scripts/start-observer.ts` — the `npx @provian/agent-sdk@1.33.1 observe` CLI, and
  *     the launchd/systemd/schtasks exec target for a normally-installed SDK.
  *   - the hosted onboarding bundle's `observe` subcommand
  *     (`node ~/.provian/agent.js observe`). Pre-publish the bundle IS the SDK, so
  *     the LaunchAgent runs the observer FROM the bundle instead of
- *     `npx @provian/agent-sdk@1.33.0 observe`, which E404s until the npm-publish flip and
+ *     `npx @provian/agent-sdk@1.33.1 observe`, which E404s until the npm-publish flip and
  *     exited 78 (empty observer.log, service dead).
  * One source = no drift between the two (never redeclare the logic the other
  * entrypoint runs).
@@ -387,7 +387,7 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   // is RunAtLoad, this re-publishes on every login/reboot — an agent launched
   // headless / under launchd / systemd (which sources no shell rc file) still
   // inherits OTEL_EXPORTER_OTLP_ENDPOINT and exports to the local receiver.
-  // Best-effort and never throws; a failure degrades to `npx @provian/agent-sdk@1.33.0 run`.
+  // Best-effort and never throws; a failure degrades to `npx @provian/agent-sdk@1.33.1 run`.
   if (isAgentDevice) {
     try {
       const pub = publishSessionOtelEndpoint(OTLP_DEFAULT_PORT);
@@ -505,7 +505,10 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   if (modelProxyPlugin) registerBuiltInLane(observer, modelProxyPlugin);
   // the process lane: an agent VM's own commands, read from the OS, for work no described
   // lane sees. Agent devices only (resolveActivePlugins drops it on humans).
-  const processLanePlugin = isAgentDevice && plugins.has('process_lane') ? new ProcessLanePlugin(agentLane ? agentLane.processLane : {}) : null;
+  const processLanePlugin = isAgentDevice && plugins.has('process_lane') ? new ProcessLanePlugin({
+    ...agentLane?.processLane,
+    sessionRecordedSince: since => providerSessionPlugin?.recordedAgentToolSince(since) ?? false,
+  }) : null;
   processLaneRef.current = processLanePlugin;
   if (processLanePlugin) registerBuiltInLane(observer, processLanePlugin);
   let otherSessions: SessionReader | null = null;

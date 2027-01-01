@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { isDirectCliEntry } from './cli-entry';
 import { guardedFetch as fetch, guardedFetcher } from '../guarded-fetch';
 /**
  * disconnect-github - Stop honoring a GitHub App installation.
@@ -9,7 +10,7 @@ import { guardedFetch as fetch, guardedFetcher } from '../guarded-fetch';
  * subsequent webhook delivery from the install.
  *
  * Usage:
- *   npx @provian/agent-sdk@1.33.0 disconnect-github --installation-id <id>
+ *   npx @provian/agent-sdk@1.33.1 disconnect-github --installation-id <id>
  *
  * Optional flags:
  *   --relay-url <url>    Override relay URL
@@ -28,7 +29,7 @@ function parseFlag(name: string): string | null {
 async function main(): Promise<void> {
   const creds = loadCredentials();
   if (!creds) {
-    console.error('No Provian credentials found. Run: npx @provian/agent-sdk@1.33.0 register-device');
+    console.error('No Provian credentials found. Run: npx @provian/agent-sdk@1.33.1 register-device');
     process.exit(2);
   }
   const relayUrl = parseFlag('relay-url') ?? creds.relayUrl;
@@ -83,7 +84,7 @@ async function main(): Promise<void> {
   console.log('  https://github.com/settings/installations');
 }
 
-main().catch((err) => {
+if (isDirectCliEntry(module)) void main().catch((err) => {
   console.error('Unexpected error:', err);
   process.exit(1);
 });

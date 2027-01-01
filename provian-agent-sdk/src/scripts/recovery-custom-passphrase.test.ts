@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+// These imports simulate direct npm invocations in the test runner.
+vi.mock('./cli-entry', () => ({ isDirectCliEntry: () => true }));
 const f = vi.hoisted(() => ({ local: vi.fn(), recover: vi.fn(), inspect: vi.fn() }));
 vi.mock('../local-keystore-secret', () => ({ readLocalKeystoreSecret: f.local }));
 vi.mock('../recourse-recovery', () => ({ recoverRecourseAgent: f.recover }));

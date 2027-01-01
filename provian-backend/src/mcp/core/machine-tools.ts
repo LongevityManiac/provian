@@ -39,7 +39,7 @@ function commandsFor(args: readonly string[]): Record<string, string> {
   const [command, ...rest] = args;
   const sub = [command, ...(rest.every((a) => PLAIN.test(a)) ? rest : [`--args=${Buffer.from(JSON.stringify(rest)).toString('base64url')}`])].join(' ');
   return {
-    npx: `npx @provian/agent-sdk@1.33.0 ${sub}`, hosted: `${hostedProvianPrefix('linux')} ${sub}`, hosted_windows: `${hostedProvianPrefix('win32')} ${sub}`,
+    npx: `npx @provian/agent-sdk@1.33.1 ${sub}`, hosted: `${hostedProvianPrefix('linux')} ${sub}`, hosted_windows: `${hostedProvianPrefix('win32')} ${sub}`,
     // The CLI's own `respond` takes the key another way.
     ...(command === 'respond' ? {} : { cli: `npx -y @provian/cli@1.23.0 ${sub.replace(/^receipt-/, 'receipt ')}` }),
   };

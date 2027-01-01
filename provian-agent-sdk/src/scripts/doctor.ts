@@ -1,11 +1,12 @@
 #!/usr/bin/env node
+import { DIRECT_LAUNCHER_GUIDANCE } from '../observer/launcher-guidance';
 import { witnessHealth } from './witness-health';
 import { currentProcessLaneState } from './process-lane';
 import { processLauncherPath, readLauncherRecord } from '../observer/plugins/process-lane/launcher';
 import { PROCESS_LANE_RECORD_COMMAND } from '../observer/capture-health';
 import { guardedFetcher } from '../guarded-fetch';
 /**
- * doctor — the self-verifying, anti-silent-failure check (`npx @provian/agent-sdk@1.33.0 doctor` from the
+ * doctor — the self-verifying, anti-silent-failure check (`npx @provian/agent-sdk@1.33.1 doctor` from the
  * npm package; `"$HOME/.provian/bin/provian" doctor` on the hosted curl|sh install,).
  *
  * The failure this productizes: an agent device where the observer's OTLP
@@ -74,6 +75,7 @@ export interface DoctorCheck {
   name: string;
   status: CheckStatus;
   detail: string;
+  needsToolWitness?: boolean;
 }
 
 export interface DoctorReport {
@@ -976,9 +978,10 @@ export function logLaneChecks(tail: string, running: boolean, logCurrent: boolea
   const unrecorded = laneState === 'no_launcher' && readLauncherRecord(processLauncherPath()) === null;
   out.push({
     name: 'process_lane',
+    ...(laneState === 'launcher_unsupported' ? { needsToolWitness: true } : {}),
     status: flagged || unrecorded || laneState === 'launcher_unsupported' ? 'red' : running && logCurrent && processActs > 0 ? 'green' : 'skip',
     detail: laneState === 'launcher_unsupported'
-      ? 'not witnessing — your harness hands each command to its child itself (in its command line, or from a long-lived shell), so the process lane cannot tell your commands from its own programs and mints nothing'
+      ? DIRECT_LAUNCHER_GUIDANCE
       : flagged
       ? `${laneState === 'launcher_changed' ? 'your harness changed how it starts your commands' : 'no running program matches the recorded launcher of your commands'} — run \`${cliCommand('process-lane record')}\` from your own harness, as an ordinary command`
       : unconfirmed
@@ -1282,6 +1285,7 @@ export function finishDoctorReport(input: {
             : null;
   checks.push(harnessEmittingCheck({ eitherGreen, emissionSource, detectedHarness, mirrors, ...(input.idleIsFault !== undefined ? { idleIsFault: input.idleIsFault } : {}) }));
 
+  const needsWitness = checks.some(c => c.needsToolWitness);
   const outcome = selectDoctorOutcome({
     hasCreds: true,
     observerRunning: pid != null,
@@ -1297,7 +1301,7 @@ export function finishDoctorReport(input: {
   });
 
   return {
-    status: checks.some(c => c.name === 'program_recognition' && c.status === 'red') ? 'red' : outcome.status,
+    status: needsWitness || checks.some(c => c.name === 'program_recognition' && c.status === 'red') ? 'red' : outcome.status,
     checks,
     provian_side: input.provianSide,
     harness_emitting: eitherGreen ? 'green' : 'unknown',
@@ -1309,8 +1313,8 @@ export function finishDoctorReport(input: {
     local_inference: input.localInference,
     inference_emitting: input.inferenceEmitting,
     mirror_unwritten: mirrors.map((m) => m.harness),
-    next_step: checks.find(c => c.name === 'program_recognition' && c.status === 'red')?.detail ?? outcome.next_step,
-    next_command: outcome.next_command,
+    next_step: needsWitness ? DIRECT_LAUNCHER_GUIDANCE : checks.find(c => c.name === 'program_recognition' && c.status === 'red')?.detail ?? outcome.next_step,
+    next_command: needsWitness ? cliCommand('witness instructions') : outcome.next_command,
   };
 }
 

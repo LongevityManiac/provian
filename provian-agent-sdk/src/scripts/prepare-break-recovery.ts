@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { isDirectCliEntry } from './cli-entry';
 import * as fs from 'fs';
 import * as path from 'path';
 import { homedir } from 'os';
@@ -88,7 +89,7 @@ async function main(): Promise<void> {
   try { fs.writeFileSync(fd, JSON.stringify(result, null, 2) + '\n'); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
   console.log(JSON.stringify({ phase: result.phase, destination: result.destination, amount: result.amount, broadcast: false }));
 }
-void main().catch(() => {
+if (isDirectCliEntry(module)) void main().catch(() => {
   console.error('Break recovery did not finish. Encrypted backups and pending operations remain in place. Rerun to reconcile the chain and resume.');
   process.exitCode = 1;
 });

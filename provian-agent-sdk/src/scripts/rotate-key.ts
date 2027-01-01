@@ -3,6 +3,7 @@
  * available for all EVM and Solana assets, regardless of the PVT sweep result.
  */
 
+import { isDirectCliEntry } from './cli-entry';
 import { runRotateKeyFlow } from '../rotate-key-flow';
 
 async function main(): Promise<void> {
@@ -17,4 +18,4 @@ async function main(): Promise<void> {
   }
 }
 
-void main();
+if (isDirectCliEntry(module)) void main();

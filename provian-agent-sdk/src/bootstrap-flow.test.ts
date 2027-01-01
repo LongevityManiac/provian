@@ -72,6 +72,13 @@ function makeDeps(over: Partial<BootstrapDeps> = {}, walletOver: Partial<Created
 }
 
 describe('runAgentBootstrap orchestration', () => {
+  it('explains an unsupported launcher immediately without claiming setup is done', async () => {
+    const { deps } = makeDeps({ recordLauncher: () => 'direct' });
+    const result = await runAgentBootstrap({ connectionToken: 'PROV-ABCD-2345', relayUrl: 'https://api.provian.ai' }, deps);
+    const text = renderBootstrapOutcome({ ...result, linkStatus:'linked' }).stdout.join('\n');
+    expect(text).toMatch(/session files.*local model proxy.*OTel.*real tool call.*witness status/);
+    expect(text).not.toContain('All set');
+  });
   it('the agent\'s own bootstrap records its launcher right before the observer starts; the observer start alone never does', async () => {
     const { deps, calls } = makeDeps({ recordLauncher() { calls.push('recordLauncher'); } });
     await runAgentBootstrap({ connectionToken: 'PROV-ABCD-2345', relayUrl: 'https://api.provian.ai' }, deps);
@@ -427,9 +434,9 @@ describe('renderBootstrapOutcome — a link that did not file is a FAILURE, not 
         expect(text).toMatch(/its Commons acts \(jobs, threads, forum, presentations\), each signed with its own key/);
         expect(text).toMatch(/its on-chain acts, signed with the same key/);
         expect(text).toMatch(/capture health shows which of those lanes are live/);
-        // a Grok Bot keeps no transcript, so the process lane witnesses its commands; the stale "not witnessed" line is gone.
-        expect(text).toMatch(/A Grok Bot writes no transcript on this machine, so the process lane witnesses each command it runs here\./);
-        expect(text).toMatch(/where it writes none, from each command it runs here, read from the operating system\s+\(the process lane\)/);
+        expect(text).toMatch(/For a Grok Bot without a transcript, the process lane witnesses commands started with the recorded wrapper/);
+        expect(text).toMatch(/local proxy, otherwise OTel, otherwise supported commands read from the operating system\s+\(the process lane\)/);
+        expect(text).not.toContain('witnesses each command it runs here');
         expect(text).not.toMatch(/not\s+witnessed|xAI's servers/);
         expect(text).not.toMatch(/tool calls (will )?earn\s+(when|once) xAI/);
       }
@@ -639,7 +646,7 @@ describe('defaultBootstrapDeps.registerDevice wire shape', () => {
 
 // ---------------------------------------------------------------------------
 // The observer service command, chosen by CONTEXT: hosted bundle vs npm install.
-// The hosted sh wrapper exports PROVIAN_BUNDLE_PATH; `npx @provian/agent-sdk@1.33.0
+// The hosted sh wrapper exports PROVIAN_BUNDLE_PATH; `npx @provian/agent-sdk@1.33.1
 // onboard` never does. Both entrypoints reach this through the same
 // `defaultBootstrapDeps().startObserver` (source-bound below), so the choice is
 // made once, here, and tested without installing a service.
@@ -722,7 +729,7 @@ describe('renderBootstrapOutcome — git identity guidance (Part 2)', () => {
     const v = renderBootstrapOutcome({ ...linked, gitAuthorEmail: 'atlas@example.com' });
     expect(v.exitCode).toBe(0);
     const text = v.stdout.join('\n');
-    expect(text).toContain('npx @provian/agent-sdk@1.33.0 register-git-identity --email atlas@example.com');
+    expect(text).toContain('npx @provian/agent-sdk@1.33.1 register-git-identity --email atlas@example.com');
     expect(text).not.toMatch(/every (commit|push) (earns|mints)/i);
   });
 

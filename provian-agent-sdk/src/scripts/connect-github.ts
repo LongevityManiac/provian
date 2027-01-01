@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { isDirectCliEntry } from './cli-entry';
 import { guardedFetch as fetch, guardedFetcher } from '../guarded-fetch';
 /**
  * connect-github - User-initiated GitHub App connect flow (step 4c).
@@ -13,7 +14,7 @@ import { guardedFetch as fetch, guardedFetcher } from '../guarded-fetch';
  * relay binds the install to that device's owning wallet.
  *
  * Usage:
- *   npx @provian/agent-sdk@1.33.0 connect-github
+ *   npx @provian/agent-sdk@1.33.1 connect-github
  *
  * Optional flags:
  *   --relay-url <url>    Override relay URL (defaults to file/env value)
@@ -75,7 +76,7 @@ function openInBrowser(url: string): Promise<void> {
 async function main(): Promise<void> {
   const creds = loadCredentials();
   if (!creds) {
-    console.error('No Provian credentials found. Run: npx @provian/agent-sdk@1.33.0 register-device');
+    console.error('No Provian credentials found. Run: npx @provian/agent-sdk@1.33.1 register-device');
     process.exit(2);
   }
 
@@ -138,7 +139,7 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((err) => {
+if (isDirectCliEntry(module)) void main().catch((err) => {
   console.error('Unexpected error:', err);
   process.exit(1);
 });

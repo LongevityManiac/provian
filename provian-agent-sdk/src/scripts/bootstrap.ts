@@ -111,7 +111,7 @@ async function main(): Promise<void> {
   // `node <bundle> observe` — run the observer daemon FROM the bundle. Pre-publish
   // the bundle is the only SDK artifact on the machine, so the installed service
   // (launchd/systemd/schtasks) execs `node ~/.provian/agent.js observe` here
-  // instead of `npx @provian/agent-sdk@1.33.0 observe`, which is unpublished (E404) and
+  // instead of `npx @provian/agent-sdk@1.33.1 observe`, which is unpublished (E404) and
   // exited 78 with a dead observer.
   // Dispatch on the VERB POSITION (argv[2] = `node <bundle> <verb> …`), never on
   // `argv.includes(<verb>)`. A hook argument VALUE can equal a verb — the
@@ -120,6 +120,10 @@ async function main(): Promise<void> {
   // instead of `report-pe` and (for `repair`) rewrite the service and git hook
   // from inside a commit. The verb is only ever the first token.
   const verb = resolveBootstrapVerb(process.argv);
+  if (process.argv[2]) {
+    const { ensureObserverForCommand } = await import('../observer/restart-hook.js');
+    ensureObserverForCommand(process.argv[2]);
+  }
   // The correction: any `provian` command run through the wrapper fills or heals the launcher record.
   try {
     const { recordLauncherForProvianCommand } = await import('../observer/plugins/process-lane/launcher.js');
@@ -141,11 +145,6 @@ async function main(): Promise<void> {
         for (const line of renderMaintenanceHelp()) console.log(line);
         process.exit(0);
       }
-      // second restart trigger: every act verb first makes sure the observer daemon is up (a
-      // cheap pure-sh check; it starts one detached only when none is running). On a box whose agent
-      // shell reads no startup file (plain `bash -c`), this is what brings the daemon back.
-      const { runEnsureScript } = await import('../observer/restart-hook.js');
-      runEnsureScript();
       // an act verb is a command the agent ran through its harness; fill a missing launcher record.
       // The recorder's commands are a person's, typed in their own terminal.
       if (actVerb !== 'recorder') try {

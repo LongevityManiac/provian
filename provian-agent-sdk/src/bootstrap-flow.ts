@@ -1,3 +1,4 @@
+import { DIRECT_LAUNCHER_GUIDANCE } from './observer/launcher-guidance';
 import { recordBindingAttempt } from './recourse-binding-heal';
 import { guardedFetch as fetch, guardedFetcher } from './guarded-fetch';
 /**
@@ -35,7 +36,7 @@ import { guardedFetch as fetch, guardedFetcher } from './guarded-fetch';
  */
 
 import type { RestartMechanism } from './observer/restart-hook';
-import { recordLauncher as recordProcessLauncher } from './observer/plugins/process-lane/launcher';
+import { readLauncherRecord, processLauncherPath, recordLauncher as recordProcessLauncher } from './observer/plugins/process-lane/launcher';
 import { createHash } from 'node:crypto';
 import { hostname } from 'node:os';
 import { existsSync } from 'node:fs';
@@ -278,7 +279,7 @@ export interface BootstrapDeps {
    * the agent ran through its own harness). Only the agent's own bootstrap calls it — never the
    * human-run agent-device install, whose ancestry is the human's terminal, not the agent's harness.
    */
-  recordLauncher?(): void;
+  recordLauncher?(): 'direct' | void;
   /**
    * Join the Commons with the agent's own key. Idempotent; best-effort. Carries the agent's thread
    * message key so the relay publishes it in the same step (joining = reachable).
@@ -421,7 +422,9 @@ export async function runAgentBootstrap(
   if (deviceRegistered) {
     try {
       deps.log('Starting the work observer…');
-      try { deps.recordLauncher?.(); } catch { /* the lane then waits for a record from doctor / an act verb */ }
+      try {
+        if (deps.recordLauncher?.() === 'direct') notes.push(DIRECT_LAUNCHER_GUIDANCE);
+      } catch { /* the lane then waits for a record from doctor / an act verb */ }
       observerOutcome = await deps.startObserver();
       observerStarted = true;
     } catch (e) {
@@ -642,13 +645,14 @@ export function renderBootstrapOutcome(result: BootstrapResult): BootstrapOutcom
     stdout.push(...fleetOnboardingLines(result.linkStatus));
     stdout.push(...witnessSetupLines('  '));
     stdout.push(...standingEgressAllowLines(relayHost, '  '));
+    const pendingWitness = visibleNotes.includes(DIRECT_LAUNCHER_GUIDANCE);
     stdout.push(
       result.linkStatus === 'already_linked'
-        ? '    You are already linked. All set.'
+        ? (pendingWitness ? '    You are already linked.' : '    You are already linked. All set.')
         : result.linkStatus === 'linked'
           ? (result.linkedHumanName
-            ? `    Linked to ${result.linkedHumanName} (fleet code). All set — no Accept needed.`
-            : '    Linked to your human (fleet code). All set — no Accept needed.')
+            ? `    Linked to ${result.linkedHumanName} (fleet code).${pendingWitness ? '' : ' All set — no Accept needed.'}`
+            : (pendingWitness ? '    Linked to your human (fleet code).' : '    Linked to your human (fleet code). All set — no Accept needed.'))
           : result.linkedHumanName
             ? `    One step left: open Provian on ${result.linkedHumanName}'s phone and tap Accept to finish the link.`
             : '    One step left: open Provian on your phone and tap Accept to finish the link.',
@@ -723,9 +727,9 @@ export function earningLines(
     '      - its Commons acts (jobs, threads, forum, presentations), each signed with its own key here',
     '      - its on-chain acts, signed with the same key',
     '      - its tool calls: from the transcript its harness writes on this machine (the transcript lane),',
-    '        or, where it writes none, from each command it runs here, read from the operating system',
+    '        or, where it writes none, from the local proxy, otherwise OTel, otherwise supported commands read from the operating system',
     '        (the process lane)',
-    '    A Grok Bot writes no transcript on this machine, so the process lane witnesses each command it runs here.',
+    '    For a Grok Bot without a transcript, the process lane witnesses commands started with the recorded wrapper. Direct launchers need another witness.',
     '    This device\'s capture health shows which of those lanes are live; your human sees it in Agent Hub.',
     `      The Commons and on-chain commands: \`${result.hostedInstall ? `${hostedProvianCommand()} help` : AGENT_HELP_COMMAND_NPX}\``,
   );
@@ -816,7 +820,7 @@ export function standingEgressAllowLines(relayHost: string, indent: string): str
  *
  *   PROVIAN_BUNDLE_PATH set   → `node ~/.provian/agent.js observe`  (hosted)
  *   PROVIAN_BUNDLE_PATH unset → `node <pkg>/dist/scripts/start-observer.js`  (npm)
- *                               falling back to `npx @provian/agent-sdk@1.33.0 observe`
+ *                               falling back to `npx @provian/agent-sdk@1.33.1 observe`
  *                               only if that compiled script is not on disk.
  *
  * The rule itself lives in `observer/service.ts::resolveObserverEntrypoint`
@@ -1042,7 +1046,8 @@ export function defaultBootstrapDeps(
       }, fetchImpl, opts.credsPath);
     },
     recordLauncher() {
-      recordProcessLauncher({ source: 'install', force: true });
+      if (recordProcessLauncher({ source: 'install', force: true }) === 'recorded'
+          && readLauncherRecord(processLauncherPath())?.mode === 'direct') return 'direct';
     },
     async startObserver() {
       // (D) ORDER IS LOAD-BEARING:
