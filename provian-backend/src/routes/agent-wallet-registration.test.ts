@@ -936,7 +936,16 @@ describe('canonical native agent registration route', () => {
     expect(countPrefix(fake.store, 'agent_sessions')).toBe(0);
   });
 
-  test('recovers a current-tip-authenticated chain after more than 256 PEs', async () => {
+  // These recovery fixtures require the original two-record chain. After
+  // Genesis, a new wallet no longer has a badge chained onto its birth.
+  function testWithGenesisBadge(name: string, scenario: () => Promise<void>): void {
+    test(name, async () => {
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(FIRST_RECORD_START_MS - 1);
+      try { await scenario(); } finally { clock.mockRestore(); }
+    });
+  }
+
+  testWithGenesisBadge('recovers a current-tip-authenticated chain after more than 256 PEs', async () => {
     const { app, fake } = buildRoute();
     const body = registrationBody();
     const created = await request(app).post('/v1/agent/wallet/create').send(body);
@@ -1079,7 +1088,7 @@ describe('canonical native agent registration route', () => {
   // records. Every identity PE it reads must be authored by the wallet's lineage or by an address
   // the agent has proven (`proven_addresses`), and an unknown actor on one is refused before any
   // secret is generated.
-  test('accepts proven external actors and rejects an unknown actor on an identity PE before secret generation', async () => {
+  testWithGenesisBadge('accepts proven external actors and rejects an unknown actor on an identity PE before secret generation', async () => {
     const validRoute = buildRoute();
     const body = registrationBody();
     const created = await request(validRoute.app)
@@ -1604,7 +1613,7 @@ describe('canonical native agent registration route', () => {
     expect(sameLegacySession.body.wallet_id).toBe(first.body.wallet_id);
   });
 
-  test('actual-route identity mutation matrix rejects every load-bearing field without side effects', async () => {
+  testWithGenesisBadge('actual-route identity mutation matrix rejects every load-bearing field without side effects', async () => {
     const fixture = buildRoute();
     const createdResponse = await request(fixture.app)
       .post('/v1/agent/wallet/create')
