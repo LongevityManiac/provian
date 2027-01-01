@@ -54,6 +54,8 @@ interface ReaderState {
   files?: Record<string, { label?: string }>;
   tables?: Record<string, { label?: string }>;
   toolWitness?: Record<string, { lastReadAt?: number; unread?: number; unreadSince?: number; unreadLastAt?: number }>;
+  unreadable?: string[];
+  unlistedAt?: number;
 }
 
 /** The AI tools found here, and whether their sessions are read, from what the session readers last wrote down. */
@@ -78,6 +80,9 @@ export function recorderSources(dir: string, now: number): { sources: RecorderSo
       covered.set(toolNameOf(tool), false);
       unread += records;
     }
+    for (const tool of s.unreadable ?? []) covered.set(toolNameOf(tool), false);
+    // Sessions of a program that is no AI tool the recorder knows: seen at work, and not counted.
+    if (s.unlistedAt !== undefined && now - s.unlistedAt <= TOOL_WITNESS_IDLE_MS) covered.set('other', false);
   }
   for (const p of uncountedPrograms(dir)) {
     const known = KNOWN_AI_TOOLS.find((t) => t.tool === p.program.toLowerCase() || storeNamedFor(t.stores, [p.program.toLowerCase()]));

@@ -7977,7 +7977,7 @@ Every five minutes the recorder then tells that app:
 - its version, and the name you gave this computer, if you gave one
 - the public host name of this computer's own agent, such as `atlas.provian.ai`, if the agent published one and its key is here
 
-It is off until you turn it on. `--off` stops it and tells the app that you did. An AI tool the recorder does not know is called `other`.
+It is off until you turn it on. `--off` stops it and tells the app that you did. An AI tool the recorder does not know is called `other`, and the recorder says that it can't read it.
 
 ## Disconnect
 
@@ -8184,10 +8184,10 @@ Only when the person turned it on, the recorder POSTs to `status_url` every five
 }
 ```
 
-- `recording.on` is true while the recorder reads sessions and can keep what it reads. `since_ms` is when that began without a break longer than five minutes. It is null while `on` is false.
-- `sources` lists the AI tools the recorder found. `covered` is false when it knows a tool is at work and can't read its sessions. A tool it does not know is `other`. A tool it never noticed is not in the list.
-- `dropped.actions` counts actions you were to get and never will, since the person last turned actions on. It happens when you could not be reached for 30 days, or when one day held more than 20 MB.
-- `unread.records` counts tool calls in the sessions of tools marked not covered that the recorder saw and could not read.
+- `recording.on` is true while the recorder reads sessions and can keep what it reads. It turns false within five minutes when it can't write down what it read, or can open none of the sessions it found. A computer with no AI tool's sessions yet is recording: nothing is missed. `since_ms` is when that began without a break longer than five minutes. It is null while `on` is false.
+- `sources` lists the AI tools the recorder found. `covered` is false when it knows a tool is at work and can't read its sessions, or can't open some of its files or folders. A tool it does not know is `other`, never covered, and listed for a week after its last session. A tool it never noticed is not in the list.
+- `dropped.actions` counts actions you were to get and never will, since the person last turned actions on. It happens when you could not be reached for 30 days, when one day held more than 20 MB, or when more than 10,000 actions waited for a folder that could not be written. Actions that wait are lost uncounted if the recorder stops before it can write them.
+- `unread.records` counts tool calls in the sessions of tools marked not covered that the recorder saw and could not read. Those of `other` are not counted.
 - `name`, `agent_host` and `agent_proof` can be missing. `agent_host` never comes without `agent_proof`.
 - `seq` is its own series. Answer `{ "last_seq": … }` in the same way as for reports.
 - **A status is never sent again.** If you miss one, the next has the next number and the time it was sent.

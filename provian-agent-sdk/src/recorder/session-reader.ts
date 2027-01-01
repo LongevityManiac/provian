@@ -41,6 +41,8 @@ export async function startSessionReader(opts: {
   let lastFault = '';
   const guarded = async (step: () => Promise<void>): Promise<void> => {
     try { await step(); lastFault = ''; } catch (err) {
+      // No reader, so no pass of its own says so.
+      if (!plugin) opts.activity.passed(opts.otherLanes ? 'other_lanes' : 'all', { kept: false, read: 0, unreadable: 0 });
       const fault = (err as Error).message;
       if (fault !== lastFault) opts.log('warn', "recorder: AI tools' sessions are not read", { error: fault });
       lastFault = fault;

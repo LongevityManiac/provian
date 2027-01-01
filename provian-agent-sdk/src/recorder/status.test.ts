@@ -46,6 +46,8 @@ function fakeApp(over: { answer?: (s: Sent) => Response | null | Promise<Respons
 }
 type App = ReturnType<typeof fakeApp>;
 const opts = (app: App) => ({ dir, now, net: app.net });
+/** One pass of a session reader that could read everything and keep it. */
+const pass = (r: ReturnType<typeof createRecorder>, reader = 'all') => r.activity.passed(reader, { kept: true, read: 1, unreadable: 0 });
 const recorderFor = (app: App, proof = false, log: (l: string) => void = () => undefined) => createRecorder({ proof, ...opts(app), log });
 async function sharing(app: App, name?: string) {
   await connectRecorder({ app: APP, code: 'AAAA-BBBB' }, opts(app));
@@ -57,7 +59,7 @@ describe('who gets it', () => {
     const app = fakeApp();
     await connectRecorder({ app: APP, code: 'AAAA-BBBB' }, opts(app));
     const r = recorderFor(app);
-    r.activity.flush();
+    pass(r);
     await r.sendStatus();
     expect(app.status()).toEqual([]);
     expect(recorderStatus(opts(app)).apps[0]).toMatchObject({ shares_status: false });
@@ -106,7 +108,7 @@ describe('what it says', () => {
   it('has exactly the documented fields, signed by the connection\'s key', async () => {
     const app = fakeApp(), r = recorderFor(app);
     await sharing(app, '  Front\u202edesk ');
-    r.activity.flush();
+    pass(r);
     await r.sendStatus();
     expect(app.status()[0]).toEqual({
       v: 1, connection_id: 'con_1', seq: expect.any(Number), sent_at_ms: clock, recorder_version: expect.any(String), name: 'Front desk',
@@ -124,12 +126,27 @@ describe('what it says', () => {
     const say = async () => { await r.sendStatus(); const { on, since_ms } = app.status().at(-1)!.recording; return { on, since_ms }; };
     expect(await say()).toEqual({ on: false, since_ms: null });
     const start = clock;
-    r.activity.flush(); clock += MIN; r.activity.flush();
+    pass(r); clock += MIN; pass(r);
     expect(await say()).toEqual({ on: true, since_ms: start });
     clock += 6 * MIN; // the reader stopped, and this process still runs
     expect(await say()).toEqual({ on: false, since_ms: null });
-    r.activity.flush();
+    pass(r);
     expect(await say()).toEqual({ on: true, since_ms: clock });
+  });
+
+  it('with two readers, recording is on only while both keep what they read', async () => {
+    const app = fakeApp(), r = recorderFor(app);
+    await sharing(app);
+    const start = clock;
+    pass(r, 'own'); pass(r, 'other_lanes');
+    for (let n = 0; n < 10; n++) { clock += MIN; pass(r, 'own'); pass(r, 'other_lanes'); }
+    expect(r.activity.recording()).toEqual({ on: true, since_ms: start });
+    // One that stopped is not covered up by the other.
+    for (let n = 0; n < 6; n++) { clock += MIN; pass(r, 'own'); }
+    expect(r.activity.recording().on).toBe(false);
+    // One with nothing to read has no say.
+    r.activity.passed('other_lanes', null); pass(r, 'own');
+    expect(r.activity.recording()).toEqual({ on: true, since_ms: clock });
   });
 
   it('a record that can\'t be written is not recording', async () => {
@@ -138,6 +155,7 @@ describe('what it says', () => {
     fs.writeFileSync(path.join(dir, 'activity'), 'not a folder');
     r.activity.record({ source: 's', file: undefined, position: 0, label: 'claude', record: { type: 'user', sessionId: 's', cwd: home, entrypoint: 'cli', timestamp: new Date(clock).toISOString(), message: { role: 'user', content: 'x' } }, at: clock, cwd: home, model: null, calls: [], again: false });
     expect(() => r.activity.flush()).toThrow();
+    r.activity.passed('all', { kept: false, read: 1, unreadable: 0 });
     await r.sendStatus();
     expect(app.status()[0].recording.on).toBe(false);
   });

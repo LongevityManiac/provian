@@ -37,6 +37,8 @@ export const ACTIONS_MAX = 500;
 /** Actions an app has not taken after this long are dropped. */
 const ACTIONS_KEPT_MS = 30 * 86_400_000;
 const ACTIONS_DAY_MAX_BYTES = 20 * 1024 * 1024;
+/** Actions held in memory for an app while its folder can't be written. Older ones are dropped, and counted. */
+export const ACTIONS_HELD_MAX = 10_000;
 
 /** What is POSTed to an app's `reports_url`. */
 export interface RecorderReport {
@@ -178,6 +180,8 @@ export class RecorderConnections {
   private readonly now: () => number;
   private readonly net: RecorderNet;
   private actionApps: { at: number; apps: string[] } | null = null;
+  /** For each app that may see actions: since when, as last read, what its folder could not take yet, and the drops not yet written down. */
+  private readonly unwritten = new Map<string, { since: number; rows: ActionRow[]; dropped: number }>();
 
   constructor(private readonly opts: { dir?: string; now?: () => number; net?: RecorderNet; ledger?: ActivityLedger; projects?: ProjectStore } = {}) {
     const dir = opts.dir ?? recorderDir();
@@ -313,28 +317,65 @@ export class RecorderConnections {
 
   private appsSeeingActions(): string[] {
     if (!this.actionApps || this.now() - this.actionApps.at > 5_000) {
-      this.actionApps = { at: this.now(), apps: this.apps().filter((a) => { try { return this.state(a).actions !== null; } catch { return false; } }) };
+      // An app whose folder can't be read now may still see what it could before.
+      let found: string[] = [];
+      try { found = fs.readdirSync(this.root); } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') found = [...this.unwritten.keys()]; }
+      this.actionApps = { at: this.now(), apps: found.sort().filter((app) => this.actionsSince(app) !== null) };
     }
     return this.actionApps.apps;
   }
 
+  /** Since when this app may see actions, or null when it may not. When that can't be read: as it last was. */
+  private actionsSince(app: string): number | null {
+    let since: number | null;
+    try {
+      JSON.parse(fs.readFileSync(path.join(this.dirOf(app), 'connection.json'), 'utf8'));
+      since = this.state(app).actions?.since_ms ?? null;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      since = code === 'ENOENT' || code === 'ENOTDIR' ? null : this.unwritten.get(app)?.since ?? null;
+    }
+    const known = this.unwritten.get(app);
+    if (since === null) this.unwritten.delete(app);
+    else if (known?.since !== since) this.unwritten.set(app, { since, rows: [], dropped: 0 });
+    return since;
+  }
+
   wantsActions(): boolean { return this.appsSeeingActions().length > 0; }
 
-  /** Keep actions for the apps that may see them, until each has taken them. */
-  queueActions(rows: readonly ActionRow[]): void {
+  /**
+   * Keep actions for the apps that may see them, until each has taken them. False: a folder could not be
+   * written, and what it was to get is held here for the next call.
+   */
+  queueActions(rows: readonly ActionRow[]): boolean {
+    let kept = true;
     for (const app of this.appsSeeingActions()) {
-      const dir = path.join(this.dirOf(app), 'actions');
-      const file = path.join(dir, `${utcDay(this.now())}.jsonl`);
-      let since: number;
-      try { const s = this.state(app); if (!s.actions) continue; since = s.actions.since_ms; } catch { continue; }
-      const mine = rows.filter((r) => r.at_ms >= since);
-      if (!mine.length) continue;
-      let full = false;
-      try { full = fs.statSync(file).size > ACTIONS_DAY_MAX_BYTES; } catch { /* the day's first */ }
-      if (full) { this.noteDropped(app, mine.length); continue; }
-      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-      appendLines(file, mine.map((r) => JSON.stringify(r)));
+      const waiting = this.unwritten.get(app);
+      if (!rows.length && !waiting?.rows.length && !waiting?.dropped) continue;
+      const since = this.actionsSince(app), own = this.unwritten.get(app);
+      if (since === null || !own) continue;
+      for (const r of rows) if (r.at_ms >= since) own.rows.push(r);
+      const over = own.rows.length - ACTIONS_HELD_MAX;
+      try {
+        const dir = path.join(this.dirOf(app), 'actions');
+        const file = path.join(dir, `${utcDay(this.now())}.jsonl`);
+        if (own.rows.length) {
+          let full = false;
+          try { full = fs.statSync(file).size > ACTIONS_DAY_MAX_BYTES; } catch { /* the day's first */ }
+          if (full) own.dropped += own.rows.length;
+          else {
+            fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+            appendLines(file, own.rows.map((r) => JSON.stringify(r)));
+          }
+          own.rows = [];
+        }
+        this.writeDropped(app);
+      } catch {
+        kept = false;
+        if (over > 0 && own.rows.length) { own.rows = own.rows.slice(over); own.dropped += over; }
+      }
     }
+    return kept;
   }
 
   private droppedFile(app: string): string { return path.join(this.dirOf(app), 'actions', 'dropped.json'); }
@@ -342,8 +383,19 @@ export class RecorderConnections {
   private dropped(app: string): number {
     try { const n: unknown = JSON.parse(fs.readFileSync(this.droppedFile(app), 'utf8')); return typeof n === 'number' && Number.isSafeInteger(n) && n > 0 ? n : 0; } catch { return 0; }
   }
+  /** Add the drops counted in memory to the file. They stay counted here while it can't be written. */
+  private writeDropped(app: string): void {
+    const own = this.unwritten.get(app);
+    if (!own?.dropped) return;
+    const file = this.droppedFile(app);
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    withFileLockSync(`${file}.lock`, { timeoutMs: 5_000, staleMs: 0, syncOnly: true }, () => atomicReplacePrivateFile(file, JSON.stringify(this.dropped(app) + own.dropped)));
+    own.dropped = 0;
+  }
   private noteDropped(app: string, n: number): void {
-    if (n > 0) withFileLockSync(`${this.droppedFile(app)}.lock`, { timeoutMs: 5_000, staleMs: 0, syncOnly: true }, () => atomicReplacePrivateFile(this.droppedFile(app), JSON.stringify(this.dropped(app) + n)));
+    if (n <= 0 || this.actionsSince(app) === null) return;
+    this.unwritten.get(app)!.dropped += n;
+    try { this.writeDropped(app); } catch { /* counted here until it can be written */ }
   }
 
   // ─── status ──────────────────────────────────────────────────────────────────
@@ -400,7 +452,7 @@ export class RecorderConnections {
       this.save(c, s);
       const body = JSON.stringify(heartbeatOf({
         app, connectionId: c.connection_id, connectionKey: requestKeyFromPrivate(c.private_key_pem).thumbprint, seq, at: this.now(), version: SDK_VERSION,
-        ...(s.status.name ? { name: s.status.name } : {}), recording, droppedActions: this.dropped(app), dir: path.dirname(this.root),
+        ...(s.status.name ? { name: s.status.name } : {}), recording, droppedActions: this.dropped(app) + (this.actionsSince(app) === null ? 0 : this.unwritten.get(app)?.dropped ?? 0), dir: path.dirname(this.root),
       }));
       const outcome = await this.deliver(c, c.status_url, { seq, body });
       if (outcome === 'ended') { this.remove(app); return { app, status: 'ended', detail: `${app} ended the connection` }; }

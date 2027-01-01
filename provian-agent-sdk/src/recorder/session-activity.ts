@@ -171,6 +171,14 @@ function calledTool(record: Obj, name: string): string {
   return str(tool) ?? '';
 }
 
+/** How one pass over AI tools' stores went. */
+export interface ReaderPass {
+  /** What it read, and how far, was written down. */
+  readonly kept: boolean;
+  /** Session files of known AI tools it could read, and known AI tools with files or folders it could not. */
+  readonly read: number; readonly unreadable: number;
+}
+
 export class SessionActivity {
   private readonly sources = new Map<string, Source | null>();
   /** When a person last wrote in each session (by its hash), latest last. */
@@ -179,8 +187,10 @@ export class SessionActivity {
   private rows: NewRow[] = [];
   private actions: ActionRow[] = [];
   private seenCalls: SeenCalls | null = null;
-  /** The reader's latest finished pass, and the first of the unbroken stretch it belongs to. */
-  private passes: { since: number; last: number } | null = null;
+  /** How each session reader's latest pass went, and when. */
+  private readonly readers = new Map<string, ReaderPass & { readonly at: number }>();
+  /** The unbroken stretch in which every reader could read and keep what it read. */
+  private stretch: { since: number; last: number } | null = null;
 
   constructor(private readonly deps: {
     readonly ledger: ActivityLedger;
@@ -189,7 +199,8 @@ export class SessionActivity {
     readonly enabled: () => boolean;
     /** Whether any app may see actions. Until one may, no action is kept. */
     readonly wantsActions?: () => boolean;
-    readonly onActions?: (rows: readonly ActionRow[]) => void;
+    /** Takes the actions. False: it holds them, and could not write them down yet. */
+    readonly onActions?: (rows: readonly ActionRow[]) => unknown;
     readonly now?: () => number;
   }) {}
 
@@ -350,7 +361,7 @@ export class SessionActivity {
     return { d: (this.wrote.get(rowId('s', src.session)) ?? []).some((t) => t <= at && at - t <= DIRECTED_WINDOW_MS) ? 1 : 0 };
   }
 
-  /** Write what was read. Called before the reader saves its place, so a crash repeats rows (which are recognized) and never loses them. */
+  /** Write what was read, or throw. Called before the reader saves its place, so a crash repeats rows (which are recognized) and never loses them. */
   flush(all = false): void {
     // Rows that could not be written are kept for the next try.
     if (this.rows.length > ROWS_HELD_MAX) this.rows = this.rows.slice(-ROWS_HELD_MAX);
@@ -358,19 +369,29 @@ export class SessionActivity {
     const oldest = this.now() - RESULT_WAIT_MS;
     for (const [id, call] of this.pending) if (all || call.at < oldest || this.pending.size > PENDING_CALLS_MAX) this.settle(id, 'unknown');
     this.seenCalls?.save();
-    if (this.actions.length) { const actions = this.actions; this.actions = []; this.deps.onActions?.(actions); }
-    // Reached only when everything above was kept.
+    const held = this.deps.onActions?.(this.actions) === false;
+    this.actions = [];
+    if (held) throw new Error('actions could not be written down; they are held and tried again');
+  }
+
+  /** A session reader finished a pass. Null: it has no sessions to read, and says nothing about recording. */
+  passed(reader: string, pass: ReaderPass | null): void {
     const at = this.now();
+    if (pass) this.readers.set(reader, { ...pass, at }); else this.readers.delete(reader);
     let on = false;
-    try { on = this.deps.enabled(); } catch { /* the recorder's folder can't be written: nothing is kept */ }
-    if (!on) this.passes = null;
-    else this.passes = { since: this.passes && Math.abs(at - this.passes.last) <= PASS_GAP_MS ? this.passes.since : at, last: at };
+    try { on = this.deps.enabled(); } catch { return; /* the recorder's folder can't be written: nothing is kept */ }
+    if (!on) { this.readers.clear(); this.stretch = null; return; }
+    const all = [...this.readers.values()];
+    const read = all.reduce((n, r) => n + r.read, 0), unreadable = all.reduce((n, r) => n + r.unreadable, 0);
+    if (!all.length || !all.every((r) => r.kept) || (unreadable > 0 && read === 0)) return;
+    const last = Math.min(...all.map((r) => r.at));
+    this.stretch = { since: this.stretch && Math.abs(at - this.stretch.last) <= PASS_GAP_MS ? this.stretch.since : at, last };
   }
 
   /** Whether sessions are being read and kept now, and since when without a break. */
   recording(): { on: boolean; since_ms: number | null } {
-    const on = this.passes !== null && Math.abs(this.now() - this.passes.last) <= PASS_GAP_MS;
-    return { on, since_ms: on ? this.passes!.since : null };
+    const on = this.stretch !== null && Math.abs(this.now() - this.stretch.last) <= PASS_GAP_MS;
+    return { on, since_ms: on ? this.stretch!.since : null };
   }
 }
 
