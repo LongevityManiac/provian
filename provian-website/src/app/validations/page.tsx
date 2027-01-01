@@ -170,7 +170,7 @@ export default function ValidationPage() {
             <Transaction label="The burn on Base" hash={view.answer.burn.tx_hash} />
           </ul>
           <p className="mt-6 max-w-2xl leading-7 text-text-secondary">The registry on Base keeps a fingerprint of the signed answer, so a changed copy never matches. This command checks both. It is free and needs no account.</p>
-          <code className="mt-4 block overflow-x-auto whitespace-pre rounded-xl border border-white/10 bg-black/45 p-3.5 font-mono text-sm text-provian-blue-bright">{`npx @provian/cli@1.23.0 check-validation ${id}`}</code>
+          <code className="mt-4 block overflow-x-auto whitespace-pre rounded-xl border border-white/10 bg-black/45 p-3.5 font-mono text-sm text-provian-blue-bright">{`npx @provian/cli@1.24.0 check-validation ${id}`}</code>
           <p className="mt-6"><a className="text-provian-blue-bright underline" href={`${API}/validations/${id}`} type="application/json" onClick={(e) => { e.preventDefault(); void openDocument(id) }}>Download the signed answer</a></p>
         </>
       )}

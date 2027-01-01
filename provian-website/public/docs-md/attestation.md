@@ -70,7 +70,7 @@ On the machine, with Node.js 20 or newer:
 
 ```bash
 sudo apt-get update && sudo apt-get install -y tpm2-tools
-sudo npm install -g @provian/cli@1.23.0
+sudo npm install -g @provian/cli@1.24.0
 sudo env TPM2TOOLS_TCTI=device:/dev/tpmrm0 provian attest --nonce <nonce> --out report.json
 ```
 

@@ -1,8 +1,10 @@
 # @provian/cli release notes
 
-## Unreleased
+## 1.24.0
 
-`attest` asks this machine's hardware to sign a nonce someone gave you, on a Google Confidential VM. `verify-attestation` checks such a report, free, with no account. `recorder share-status` lets an app see whether this computer is recording. Needs the next @provian/agent-sdk release.
+`attest` asks this machine's hardware to sign a nonce someone gave you, on a Google Confidential VM. `verify-attestation` checks such a report, free, with no account. `recorder share-status` lets an app see whether this computer is recording. Uses @provian/agent-sdk 1.34.0.
+
+Commands that run in the SDK now exit with its code: 2, not 1, when something in the command was wrong. These are `attest`, `verify-attestation`, `recorder`, `signed-fetch`, `publish-directory` and `receipt draft`, `publish`, `show` and `evidence`.
 
 ## 1.23.0
 
