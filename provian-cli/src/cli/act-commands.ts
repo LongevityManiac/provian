@@ -1,19 +1,20 @@
 /**
- * Commands this CLI hands to the SDK whole: the receipt commands, `publish-directory` and
- * `signed-fetch`. One implementation, two front doors: the SDK's own command
+ * Commands this CLI hands to the SDK whole: the receipt commands, `publish-directory`,
+ * `signed-fetch`, `recorder`, `attest` and `verify-attestation`. One implementation, two front doors: the SDK's own command
  * runs the same code, reads the same ~/.provian and prints the same JSON.
  */
 import { defaultActDeps, runActVerbCli, type ActDeps } from '@provian/agent-sdk';
+import { withExitCode } from './exit-code';
 import type { CommandResult } from './relay-http';
 
 /** `receipt-publish rcp_…` as this CLI spells it. */
 export const cliReceiptCommand = (sub: string): string => `provian ${sub.replace(/^receipt-/, 'receipt ')}`;
 
-/** Run one SDK command on the arguments as they were typed. */
+/** Run one SDK command on the arguments as they were typed. Its exit code is the process's. */
 export async function runSdkCommand(verb: string, args: readonly string[], deps: Partial<ActDeps> = {}): Promise<CommandResult> {
   let out = '';
-  await runActVerbCli(verb, args, { ...defaultActDeps(), receiptCommand: cliReceiptCommand, ...deps }, { stdout: (text) => { out = text; } });
-  return JSON.parse(out) as CommandResult;
+  const code = await runActVerbCli(verb, args, { ...defaultActDeps(), receiptCommand: cliReceiptCommand, ...deps }, { stdout: (text) => { out = text; } });
+  return withExitCode(JSON.parse(out) as CommandResult, code);
 }
 
 const RECEIPT_COMMANDS = ['draft', 'publish', 'show', 'evidence'];
@@ -65,7 +66,7 @@ export function printAttestHelp(): void {
   provian verify-attestation <file> --nonce <hex> [--audience <text>] [--at <time>]
       Check a report against the nonce you chose: the signature, the certificates, the
       machine they name, and a list of what was not checked. Free, no account, and no
-      Provian server is contacted. Exit 0 verified, 1 not.
+      Provian server is contacted. Exit 0 verified, 1 not, 2 a mistake in the command.
 
   Make a nonce with: openssl rand -hex 32. docs/ATTESTATION.md says what each check proves.
 `);
