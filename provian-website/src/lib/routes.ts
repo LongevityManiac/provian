@@ -48,6 +48,7 @@ export const route = {
   // One page per share line.
   lines: '/lines',
   security: 'https://security.provian.ai',
+  work: 'https://work.provian.ai',
   // Public functional pages live at the domain root, not under BASE.
   download: '/download',
   daemon: '/daemon',

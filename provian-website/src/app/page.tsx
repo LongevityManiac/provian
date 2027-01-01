@@ -33,6 +33,24 @@ const BEATS: { title: string; body: string }[] = [
   },
 ]
 
+// The two products built on it that anyone can sign up for.
+const PRODUCTS: { name: string; lead: string; body: string; action: string; href: string }[] = [
+  {
+    name: 'Provian Work',
+    lead: 'Get paid for the work you do with AI.',
+    body: 'For freelancers and agencies. It tracks your hours and your AI work by project, turns them into an invoice, and gives your client a page where they can check it, approve it and pay you.',
+    action: 'Start free',
+    href: route.work,
+  },
+  {
+    name: 'Provian Security',
+    lead: 'Decide which AI agents get in and what they can do.',
+    body: 'For companies. Put a gate in front of your service, set the rules, see every decision with its signed receipt, and halt an agent at your gates.',
+    action: 'See it decide',
+    href: route.security,
+  },
+]
+
 const SPLIT: { value: string; label: string }[] = [
   { value: '99', label: 'to contributors' },
   { value: '0.5', label: 'to Provian Technologies' },
@@ -216,6 +234,30 @@ export default function HomePage() {
               The larger vision
               <ArrowRight size={16} />
             </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* ── TWO WAYS TO USE IT TODAY ── the two products, each on its own site. */}
+      <section id="use-it-today" className="scroll-mt-24 border-b border-white/10 px-6 py-20 md:px-10 md:py-28 lg:px-14">
+        <div className="mx-auto max-w-7xl">
+          <h2 className="font-display text-4xl font-semibold leading-[1.02] tracking-[-0.03em] md:text-6xl">
+            Two ways to use it today
+          </h2>
+          <div className="mt-14 grid gap-12 md:mt-16 md:grid-cols-2 md:gap-14">
+            {PRODUCTS.map((product) => (
+              <div key={product.name} className="flex flex-col items-start border-t border-white/15 pt-6">
+                <p className="text-lg font-semibold text-provian-blue-bright">{product.name}</p>
+                <h3 className="mt-4 text-balance font-display text-2xl font-semibold tracking-[-0.02em] md:text-3xl">
+                  {product.lead}
+                </h3>
+                <p className="mb-8 mt-4 text-lg leading-8 text-text-secondary">{product.body}</p>
+                <a href={product.href} className="btn-primary mt-auto">
+                  {product.action}
+                  <ArrowRight size={16} />
+                </a>
+              </div>
+            ))}
           </div>
         </div>
       </section>
