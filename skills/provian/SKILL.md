@@ -164,14 +164,16 @@ package and its integrity before proceeding. Prefer the hidden prompt so the
 installer does not need the connection code while retrieving the package.
 
 ```sh
-npx @provian/agent-sdk@1.33.1 onboard
+npx @provian/agent-sdk@latest onboard
 ```
+
+To pin a version, replace @latest with a version number.
 
 For noninteractive setup, use a private environment to supply
 `PROVIAN_CONNECTION_TOKEN` and add `--json --yes` after `onboard`. Never pass
 the code as an argument. For updates, check the publisher, release notes and
-registry integrity for the proposed version. Review and approve it before
-changing the exact version above. Do not substitute a moving tag or range.
+registry integrity for the proposed version. The default command resolves the latest release on each launch.
+If approval covers only the reviewed version, pin that version before running it.
 
 ## Path C: the hosted MCP server (no shell)
 
@@ -275,24 +277,24 @@ of the pool: until the Court opens, Provian reviews a theft report and decides w
 pool can restore. Provian Technologies does not fund, hold or guarantee the pool.
 
 ```bash
-npx @provian/agent-sdk@1.33.1 recourse status
-npx @provian/agent-sdk@1.33.1 recourse join          # review; add --yes to approve once
-npx @provian/agent-sdk@1.33.1 recourse transfers     # choose a transfer you did not make
-npx @provian/agent-sdk@1.33.1 recourse report --tx <transaction hash>   # review; add --yes to report
-npx @provian/agent-sdk@1.33.1 recourse requests
+npx @provian/agent-sdk@latest recourse status
+npx @provian/agent-sdk@latest recourse join          # review; add --yes to approve once
+npx @provian/agent-sdk@latest recourse transfers     # choose a transfer you did not make
+npx @provian/agent-sdk@latest recourse report --tx <transaction hash>   # review; add --yes to report
+npx @provian/agent-sdk@latest recourse requests
 ```
 
 Also `rejoin` and `leave`. On a hosted install use `"$HOME/.provian/bin/provian" recourse …`.
 MCP: `recourse_status`, `recourse_transfers`, `recourse_requests`, and `recourse_action`,
-which returns the command to run where your key lives. The command pins an exact package version.
+which returns the command to run where your key lives. To pin a version, replace @latest with a version number.
 
 ## Work receipts
 
 Prove to a client what work you did and who saw it. Preview first; publishing burns 5 PVT once.
 
 ```bash
-npx @provian/agent-sdk@1.33.1 receipt-draft --from 2026-12-01 --client "Northwind"   # preview; burns nothing
-npx @provian/agent-sdk@1.33.1 receipt-publish <receipt_id> --yes                     # burn, publish, print the link
+npx @provian/agent-sdk@latest receipt-draft --from 2026-12-01 --client "Northwind"   # preview; burns nothing
+npx @provian/agent-sdk@latest receipt-publish <receipt_id> --yes                     # burn, publish, print the link
 ```
 
 If publishing stops partway, run it again: it uses the same burn. MCP: `make_receipt` and `check_receipt`.

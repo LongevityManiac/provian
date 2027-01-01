@@ -48,7 +48,7 @@ export interface RepairDeps {
   /** Retired Grok hook-file removal (injectable for tests). Default: the real removal. */
   removeGrokHooks?: () => GrokHookRemoval;
   /**
-   * A repair run from the npm package (`npx @provian/agent-sdk@1.33.1 repair`): the release channel
+   * A repair run from the npm package (`npx @provian/agent-sdk@latest repair`): the release channel
    * that supplies the signed hosted bundle. When the installed service points at a package script
    * (npm, npx's cache) or a file that no longer exists, or no bundle is in place yet, the bundle at
    * `target` (default `~/.provian/agent.js`) is installed or checked against the current signed
@@ -79,6 +79,23 @@ export interface RepairDeps {
    * line leaves an old package daemon running, so one found here is replaced (see `restartService`).
    */
   runningObserverCommand?: () => string | null;
+  /** A package daemon initiated this repair and is still the verified observer. */
+  packageParentRunning?: () => boolean;
+}
+
+/** Only a repair launched by the still-running observer should force a restart
+ * of an unchanged service. Consume the marker before starting any children. */
+export function takePackageParentCheck(
+  observer: () => number | null,
+  env: NodeJS.ProcessEnv = process.env,
+  parent: () => number = () => process.ppid,
+): () => boolean {
+  const marker = env.PROVIAN_MOVE_PARENT;
+  delete env.PROVIAN_MOVE_PARENT;
+  return () => {
+    const pid = parent();
+    return pid > 1 && marker === String(pid) && observer() === pid;
+  };
 }
 
 /** True when an observer command line runs a package script (npm, or npx's cache), not the hosted bundle. */
@@ -196,7 +213,8 @@ export async function repairInstall(deps: RepairDeps): Promise<RepairOutcome> {
   let running: string | null = null;
   try { running = deps.runningObserverCommand?.() ?? null; } catch { running = null; }
   const oldDaemonStays = (svc.method === 'cron' || svc.method === 'detached') && target.kind === 'bundle' && runsPackageObserver(running);
-  const repointed = readAll(serviceFiles) !== serviceBefore || oldDaemonStays;
+  const repointed = readAll(serviceFiles) !== serviceBefore || oldDaemonStays
+    || (target.kind === 'bundle' && deps.packageParentRunning?.() === true);
 
   let hookPath: string | null = null;
   let hookAction: string | null = null;

@@ -1,8 +1,10 @@
 # Daemon self-update
 
 The hosted single-file observer checks for Provian-signed updates by default.
-If you run the SDK from npm or `npx`, [update that installation](../README.md#install)
-and restart the observer. Its package files are outside this update channel.
+A running npm or npx observer moves itself onto that signed runtime by default.
+If the move fails, it keeps observing and retries automatically. The installed npm
+package stays unchanged. [Update older packages](../README.md#install) once to
+get this behavior. Keep the same account, keys and work history.
 
 ## Trust model (read this first)
 
@@ -66,9 +68,11 @@ changes nothing but the runtime in `~/.provian`: no wallet, no credentials, no P
 old install line to update: it carries a used connection code and starts setup again.
 
 The target must be the single-file bundle the daemon runs (`~/.provian/agent.js` for the
-hosted installer). A multi-file `npx @provian/agent-sdk@1.33.1` install has no
-single-file entry to swap, so self-update is inert there (nothing to replace) — that is not
-the same as opting out, and it is safe: it simply does nothing.
+hosted installer). A multi-file npm installation has no single file to swap.
+The package observer verifies the hosted bundle and launches its repair command
+to repoint the service and Git hook. Retries start after one minute and back off
+to hourly. Repair launches are limited to once per hour across restarts.
+The existing self-update opt-out also disables this move.
 
 ## Publishing a release (operator)
 

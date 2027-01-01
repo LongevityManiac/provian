@@ -111,7 +111,7 @@ async function main(): Promise<void> {
   // `node <bundle> observe` — run the observer daemon FROM the bundle. Pre-publish
   // the bundle is the only SDK artifact on the machine, so the installed service
   // (launchd/systemd/schtasks) execs `node ~/.provian/agent.js observe` here
-  // instead of `npx @provian/agent-sdk@1.33.1 observe`, which is unpublished (E404) and
+  // instead of `npx @provian/agent-sdk@latest observe`, which is unpublished (E404) and
   // exited 78 with a dead observer.
   // Dispatch on the VERB POSITION (argv[2] = `node <bundle> <verb> …`), never on
   // `argv.includes(<verb>)`. A hook argument VALUE can equal a verb — the
@@ -263,13 +263,14 @@ async function main(): Promise<void> {
   // plist / systemd unit and the global git hook at THIS bundle and verifies
   // they resolve. Identity is untouched: no wallet, no credentials, no PE.
   if (verb === 'repair') {
-    const { repairInstall, renderRepairOutcome, linuxObserverCommand } = await import('../repair-install.js');
+    const { repairInstall, renderRepairOutcome, linuxObserverCommand, takePackageParentCheck } = await import('../repair-install.js');
     const { installService, restartService, isObserverRunning } = await import('../observer/service.js');
     const { installGlobal } = await import('../hook-install.js');
     const { OTLP_DEFAULT_PORT } = await import('../observer/plugins/OTelPlugin.js');
     const outcome = await repairInstall({
       installService,
       restartService,
+      packageParentRunning: takePackageParentCheck(isObserverRunning),
       runningObserverCommand: () => linuxObserverCommand(isObserverRunning),
       installGlobalHook: installGlobal,
       otlpPort: OTLP_DEFAULT_PORT,

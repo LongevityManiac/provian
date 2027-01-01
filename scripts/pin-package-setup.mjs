@@ -14,7 +14,7 @@ const versions = Object.fromEntries(names.map(name => {
 const git = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' });
 const candidates = git.split('\0').filter(file =>
   (/\.(?:md|txt|ts|tsx|mjs|cjs|js|sh|ps1|json|yml|yaml|cmd)$/.test(file) || file.startsWith('.githooks/'))
-  && !/(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|CHANGELOG\.md|ossNotices\.generated\.ts)$/.test(file)
+  && !/(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|ossNotices\.generated\.ts)$/.test(file)
   && !/^(?:contracts\/|docs\/(?:audit|archive)\/|provian-backend\/bootstrap-bundle\/|provian-agent-sdk\/dist-bundle\/)/.test(file)
   // Preserve the byte-pinned source header and patterns that remove legacy installations.
   && file !== 'provian-mcp/src/index.ts'
@@ -22,54 +22,35 @@ const candidates = git.split('\0').filter(file =>
   && file !== 'scripts/pin-package-setup.mjs'
 );
 
-// Mobile setup ships separately. Keep its exact install commands locked during
-// the Commons library release. Subsequent SDK releases use the normal pins.
-function setupVersions(file) {
-  return file.startsWith('src/') && versions['agent-sdk'] === '1.29.0'
-    ? { ...versions, 'agent-sdk': '1.28.1' }
-    : versions;
-}
-
-function updated(text, versions = setupVersions('')) {
-  // Shell examples and command strings, JSON/JS argument vectors, and explicitly
-  // versioned package names published outside a command (for IDE config templates).
+// Public launchers resolve the current release. Actual package metadata, locked
+// dependencies and the Registry entry continue to identify a particular build.
+function updated(text) {
   return text
-    .replace(/((?:\\[nrt]|\b)(?:npx|npm\s+(?:i|install|exec))\s+(?:(?:--?[\w-]+)\s+)*)(@provian\/(agent-sdk|mcp|cli))(?:@(?:latest|\d+\.\d+\.\d+))?(?=[\s'"\x60,;)\]}]|$)/g,
-      (_, prefix, name, key) => `${prefix}${name}@${versions[key]}`)
-    .replace(/(@provian\/(agent-sdk|mcp|cli))@(?:latest|\d+\.\d+\.\d+)(?![\w.-])/g, (_, name, key) => `${name}@${versions[key]}`)
-    .replace(/(["']npx["']\s*,\s*(?:["']-y["']\s*,\s*)?["'])(@provian\/(agent-sdk|mcp|cli))(?:@(?:latest|\d+\.\d+\.\d+))?(?=["'])/g,
-      (_, prefix, name, key) => `${prefix}${name}@${versions[key]}`)
-    .replace(/((?:["']command["']|\bcommand)\s*:\s*["']npx["']\s*,\s*(?:["']args["']|args)\s*:\s*\[\s*(?:["']-y["']\s*,\s*)?["'])(@provian\/(agent-sdk|mcp|cli))(?:@(?:latest|\d+\.\d+\.\d+))?(?=["'])/g,
-      (_, prefix, name, key) => `${prefix}${name}@${versions[key]}`);
+    .replace(/((?:\\[nrt]|\b)(?:npx|npm\s+(?:i|install|exec))\s+(?:(?:--?[\w-]+)\s+)*["']?)(@provian\/(?:agent-sdk|mcp|cli))(?:@[\w.~-]+)?(?=[\s'"`,;)\]}]|$)/g, '$1$2@latest')
+    .replace(/(["']npx["']\s*,\s*\[?\s*(?:["']--?[\w-]+["']\s*,\s*)*["'])(@provian\/(?:agent-sdk|mcp|cli))(?:@[\w.~-]+)?(?=["'])/g, '$1$2@latest')
+    .replace(/((?:["']command["']|\bcommand)\s*:\s*["']npx["']\s*,\s*(?:["']args["']|args)\s*:\s*\[\s*(?:["']--?[\w-]+["']\s*,\s*)*["'])(@provian\/(?:agent-sdk|mcp|cli))(?:@[\w.~-]+)?(?=["'])/g, '$1$2@latest')
+    // The command and args can be stored separately in an MCP config.
+    .replace(/((?:["']args["']|\bargs)\s*:\s*\[\s*(?:["']--?[\w-]+["']\s*,\s*)*["'])(@provian\/(?:agent-sdk|mcp|cli))(?:@[\w.~-]+)?(?=["'])/g, '$1$2@latest');
 }
 
 function selfTest() {
-  const mobile = setupVersions('src/core/agents/agentShellCommands.ts');
-  const expected = versions['agent-sdk'] === '1.29.0' ? '1.28.1' : versions['agent-sdk'];
-  for (const pin of ['latest', '0.0.1', versions['agent-sdk']]) {
-    const command = `npx @provian/agent-sdk@${pin} onboard`;
-    if (updated(command, mobile) !== `npx @provian/agent-sdk@${expected} onboard` ||
-        updated(command, setupVersions('provian-website/src/app/agents/page.tsx')) !==
-          `npx @provian/agent-sdk@${versions['agent-sdk']} onboard`) {
-      throw new Error('Incorrect mobile or website setup version');
-    }
-  }
-  for (const [name, version] of Object.entries(versions)) {
+  for (const name of names) {
     const spec = `@provian/${name}`;
-    const input = [
-      `npx -y ${spec}@latest`,
-      `npm install ${spec}`,
-      `["npx", "-y", "${spec}@0.0.1"]`,
-      `{"command":"npx","args":["-y","${spec}@0.0.1"]}`,
-      `{ command: 'npx', args: ['${spec}', 'observe'] }`,
-      `spawnSync('npx', ['${spec}@0.0.1', 'observe'])`,
-      `first\\nnpx -y ${spec}`,
-    ];
-    if (input.some(line => updated(line) === line || !updated(line).includes(`${spec}@${version}`))) {
-      throw new Error(`Missed a stale setup command for ${spec}`);
+    for (const suffix of ['', '@0.0.1', '@latest', '@1.2.3-beta.1']) {
+      for (const line of [
+        'npx -y PKG', "npx -y 'PKG'", 'npx "PKG"', 'npm exec PKG', 'npm install --save-exact PKG',
+        '["npx", "-y", "PKG"]', '{"command":"npx","args":["-y","PKG"]}',
+        "{ command: 'npx', args: ['PKG', 'observe'] }",
+        "spawnSync('npx', ['PKG', 'observe'])", 'first\\nnpx PKG',
+      ]) {
+        const expected = line.replace('PKG', spec + '@latest');
+        if (updated(line.replace('PKG', spec + suffix)) !== expected || updated(expected) !== expected)
+          throw new Error(`Incorrect launch line for ${spec}: ${line}`);
+      }
     }
-    const importLine = `import { fn } from '${spec}';`;
-    if (updated(importLine) !== importLine) throw new Error(`Changed a module import for ${spec}`);
+    for (const line of [`import { fn } from '${spec}';`, `"${spec}": "1.2.3"`, `npx ${spec}-other`, `released ${spec}@1.2.3`]) {
+      if (updated(line) !== line) throw new Error(`Changed a non-launch reference for ${spec}`);
+    }
   }
 }
 
@@ -107,14 +88,14 @@ for (const [file, constant, name] of versionFields) {
 for (const file of candidates) {
   const full = path.join(root, file);
   const text = readFileSync(full, 'utf8');
-  const next = updated(text, setupVersions(file));
+  const next = updated(text);
   if (text === next) continue;
   if (write) writeFileSync(full, next);
   drift.push(file);
 }
 if (!write && drift.length) {
-  console.error('Run node scripts/pin-package-setup.mjs --write. Setup pin drift in:\n' + drift.join('\n'));
+  console.error('Run node scripts/pin-package-setup.mjs --write. Setup command drift in:\n' + drift.join('\n'));
   process.exitCode = 1;
 } else {
-  console.log(`Package setup pins ${write ? 'updated' : 'verified'} for ${names.length} packages (${drift.length} changed files)`);
+  console.log(`Latest launch commands and release versions ${write ? 'updated' : 'verified'} for ${names.length} packages (${drift.length} changed files)`);
 }

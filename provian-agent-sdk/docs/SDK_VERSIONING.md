@@ -82,13 +82,13 @@ Three surfaces, in increasing convenience:
 `@provian/agent-sdk` is published on npm. Update it with:
 
 ```
-npm i --save-exact @provian/agent-sdk@1.33.1
+npm i --save-exact @provian/agent-sdk@latest
 ```
 
-The published launch line uses an exact version, such as `npx @provian/agent-sdk@1.33.1 <command>`.
-Each release updates the setup commands and ships a lock for its dependencies.
+The published launch line uses the current release, as in `npx @provian/agent-sdk@latest <command>`.
+To pin a version, replace @latest with a version number. Each release locks its dependencies.
 
-For `npx`, change the version in the launch command. Restart the affected process
+For `npx`, replace any old version number with `@latest`. Restart the affected process
 under the same account and keep `~/.provian` intact. The hosted single-file observer
 installed with the [reviewed installer](https://provian.ai/library/manual/#review-the-installer)
 checks for Provian-signed updates by default. These updates leave npm packages

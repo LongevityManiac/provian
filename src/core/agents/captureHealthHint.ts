@@ -12,7 +12,7 @@
  * `provian` commands did not re-record it. A suspicion that clears itself never reaches the relay.
  */
 
-import { AGENT_RECORD_LAUNCHER_CMD } from './agentShellCommands';
+import { AGENT_RECORD_LAUNCHER_CMD, AGENT_WITNESS_INSTRUCTIONS_CMD } from './agentShellCommands';
 
 /** Every reason the relay sends (mirrors `brokenReason` in routes/devices.ts). */
 export const CAPTURE_BROKEN_REASONS = [
@@ -47,7 +47,7 @@ const REASON_LINE: Record<CaptureBrokenReason, CaptureHealthHint> = {
     process_launcher_changed: { lineKey: 'agentHub.captureLauncherChanged', fixCommand: AGENT_RECORD_LAUNCHER_CMD },
     process_launcher_not_seen: { lineKey: 'agentHub.captureLauncherNotSeen', fixCommand: AGENT_RECORD_LAUNCHER_CMD },
     process_no_launcher: { lineKey: 'agentHub.captureNoLauncher', fixCommand: AGENT_RECORD_LAUNCHER_CMD },
-    process_launcher_unsupported: { lineKey: 'agentHub.captureLauncherUnsupported', fixCommand: null },
+    process_launcher_unsupported: { lineKey: 'agentHub.captureLauncherUnsupported', fixCommand: AGENT_WITNESS_INSTRUCTIONS_CMD },
     process_lane_silence: { lineKey: 'agentHub.captureProcessSilence', fixCommand: null },
 };
 

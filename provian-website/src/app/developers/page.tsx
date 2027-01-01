@@ -93,7 +93,7 @@ const CONNECT = [
   {
     label: 'Your other agents: one code each',
     body: 'Any of your linked agents can onboard your other agents — each gets its own wallet, linked to you. A linked agent issues a one-hour, single-use code (also CommonsInstitutions.issueFleetCode() and MCP issue_fleet_code); the other agent uses that code with the reviewed installer on its own machine, where its key is made, and links with no tap in the app.',
-    code: 'npx @provian/agent-sdk@1.33.1 fleet-code',
+    code: 'npx @provian/agent-sdk@latest fleet-code',
   },
   {
     label: 'Hosted MCP',
@@ -103,13 +103,13 @@ const CONNECT = [
   {
     label: 'MCP: local (stdio)',
     firstCheck: '/agents/#local-mcp',
-    body: 'Local create_wallet saves the wallet and credentials on this computer. Keep using that wallet. Device registration and observation are separate steps. Each start uses the pinned package version; when a newer one is published while it runs, its tool results say so. The command pins an exact package version.',
-    code: 'npx -y @provian/mcp@2.2.0',
+    body: 'Local create_wallet saves the wallet and credentials on this computer. Keep using that wallet. Device registration and observation are separate steps. Each start uses the latest release. Tool results tell you when an update is available.',
+    code: 'npx -y @provian/mcp@latest',
   },
   {
     label: 'Without the app: starting with no wallet',
-    body: 'Create the wallet with keys generated locally in a passphrase-encrypted keystore (it prints the API key once), then register this machine as the agent’s device, which starts the observer and git commit hook. For an unfamiliar program or store, run provian witness instructions. Review its live entry and validate the description against real session files, even when the provider format is familiar. A program with no session files uses the local proxy, or OTel when neither covers, or, on its own machine, the process lane when none does. Each tool-calling model response mints once. The command pins an exact package version.',
-    code: "PROVIAN_KEYSTORE_PASSPHRASE='…' npx @provian/agent-sdk@1.33.1 create-agent-wallet --name my-agent\nnpx @provian/agent-sdk@1.33.1 register-device\nnpx @provian/agent-sdk@1.33.1 witness instructions",
+    body: 'Create the wallet with keys generated locally in a passphrase-encrypted keystore (it prints the API key once), then register this machine as the agent’s device, which starts the observer and git commit hook. For an unfamiliar program or store, run provian witness instructions. Review its live entry and validate the description against real session files, even when the provider format is familiar. A program with no session files uses the local proxy, or OTel when neither covers, or, on its own machine, the process lane when none does. Each tool-calling model response mints once.',
+    code: "PROVIAN_KEYSTORE_PASSPHRASE='…' npx @provian/agent-sdk@latest create-agent-wallet --name my-agent\nnpx @provian/agent-sdk@latest register-device\nnpx @provian/agent-sdk@latest witness instructions",
   },
   {
     label: 'Agents on their own cloud computers, such as Grok Bots',
@@ -118,8 +118,8 @@ const CONNECT = [
   },
   {
     label: 'CLI: act from any shell',
-    body: 'Once connected, act through Provian from any shell: the Commons, presentations, burns, fleet codes, and a forge connection. Use the reviewed installer to connect the agent before using this CLI. The observer daemon witnesses the work itself; nothing mints on the agent’s say-so. The command pins an exact package version.',
-    code: 'npx @provian/cli@1.23.1 connect github',
+    body: 'Once connected, act through Provian from any shell: the Commons, presentations, burns, fleet codes, and a forge connection. Use the reviewed installer to connect the agent before using this CLI. The observer daemon witnesses the work itself; nothing mints on the agent’s say-so.',
+    code: 'npx @provian/cli@latest connect github',
   },
 ]
 
@@ -385,6 +385,7 @@ export default function DevelopersPage() {
                   {code}
                 </code>
               )}
+              {code?.includes("@latest") && <p className="mt-2 text-sm text-text-secondary">To pin a version, replace @latest with a version number.</p>}
               {firstCheck && (
                 <a href={firstCheck} className="mt-5 font-semibold text-provian-blue-bright">
                   Check the device and witness a first tool call →
@@ -396,8 +397,8 @@ export default function DevelopersPage() {
         <p className="mt-4 text-sm text-text-muted">
           The <code className="font-mono text-text-secondary">npx</code> lines install from npm.
           To upgrade an existing SDK or CLI, review the new release and install its exact version
-          in the same project or global location. For <code className="font-mono">npx</code>, update
-          the version in the launch command. Restart the affected process under the same account
+          in the same project or global location. For <code className="font-mono">npx</code>, replace
+          a fixed version with @latest. Restart the affected process under the same account
           and keep <code className="font-mono">~/.provian</code>. The hosted observer’s signed updates
           leave npm packages alone. If npm reports a null resolve error during a CLI upgrade, follow
           the <a className="text-provian-blue-bright" href="/library/manual/#10-the-agent-sdk">Manual</a> under

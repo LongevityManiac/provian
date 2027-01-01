@@ -25,10 +25,10 @@ describe('running version', () => {
 });
 
 describe('mcpUpdateNotice', () => {
-  it('names the latest version and its exact launch line when behind', () => {
+  it('names the latest version and the reusable launch line when behind', () => {
     const line = mcpUpdateNotice('1.3.4', '1.3.5');
     expect(line).toContain('1.3.5');
-    expect(line).toMatch(/npx -y @provian\/mcp@1\.3\.5/);
+    expect(line).toMatch(/npx -y @provian\/mcp@latest$/);
     expect(line).not.toContain('\n');
   });
 

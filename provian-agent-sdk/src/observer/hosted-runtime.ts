@@ -47,13 +47,24 @@ export async function installHostedBundle(
   const target = opts.target ?? HOSTED_BUNDLE;
   const versionFile = opts.versionFile ?? RELEASE_VERSION_FILE;
   if (!opts.verifyExisting && fs.existsSync(target)) return { status: 'present' };
+  // An installation can need the SAME signed version again (missing or damaged
+  // file). Reject anything earlier than the last release accepted here.
+  let minimum = 0;
+  try {
+    const text = fs.readFileSync(versionFile, 'utf8').trim();
+    if (!/^\d+$/.test(text) || !Number.isSafeInteger(Number(text))) {
+      return { status: 'failed', reason: 'invalid_release_version' };
+    }
+    minimum = Number(text);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return { status: 'failed', reason: 'unreadable_release_version' };
+  }
   const io: SelfUpdateIO = {
     fetchManifest: () => fetchers.fetchManifest(),
     fetchBundle: () => fetchers.fetchBundle(),
-    // Judged against the current signed release only: any validly signed release is newer than nothing,
-    // and bytes already in place count only when they ARE that release's bytes.
     readCurrent: () => { try { return fs.readFileSync(target); } catch { return null; } },
-    readVersion: () => 0,
+    // runSelfUpdateOnce uses a strict greater-than comparison.
+    readVersion: () => Math.max(0, minimum - 1),
     applyBytes: (bytes) => {
       fs.mkdirSync(path.dirname(target), { recursive: true });
       atomicReplaceFile(target, bytes);
@@ -91,8 +102,8 @@ export async function relayReleaseFetchers(relayUrl: string): Promise<ReleaseFet
 
 /**
  * True when the observer was started from a package script (an npm install or npm's npx cache),
- * not from the hosted bundle: such an install moves onto the hosted bundle at its next repair or
- * setup, and the running daemon says so.
+ * not from the hosted bundle: such an install moves onto the hosted bundle automatically while
+ * the package daemon is running.
  */
 export function runsFromPackage(entry: string | undefined, hostedBundle: boolean): boolean {
   if (hostedBundle || !entry) return false;
@@ -115,7 +126,7 @@ export type HostedMoveOutcome = HostedBundleOutcome['status'] | 'repair_started'
  * is put in `~/.provian` (verified as above), then the bundle's own `repair` runs, detached in its
  * own session, and re-points the service and the git hook at the bundle (reloading the service
  * stops this daemon; the service then starts the bundle, which updates itself from then on). It runs
- * once per daemon start, at most once an hour, never on a timer, and starts no window.
+ * without a window. A failed handoff is retried, with repair launches at most once an hour.
  */
 export async function moveToHostedBundle(deps: {
   fetchers: ReleaseFetchers;
@@ -123,7 +134,9 @@ export async function moveToHostedBundle(deps: {
   target?: string;
   marker?: string;
   now?: () => number;
-  startRepair?: (nodeBin: string, bundle: string) => void;
+  startRepair?: (nodeBin: string, bundle: string) => void | Promise<void>;
+  versionFile?: string;
+  publicKeyHex?: string;
   log?: (line: string) => void;
 }): Promise<HostedMoveOutcome> {
   const now = deps.now ?? Date.now;
@@ -134,25 +147,51 @@ export async function moveToHostedBundle(deps: {
     const last = Number(fs.readFileSync(marker, 'utf8').trim());
     if (Number.isFinite(last) && now() - last >= 0 && now() - last < HOSTED_MOVE_RETRY_MS) return 'recently_tried';
   } catch { /* never tried */ }
-  const bundle = await installHostedBundle(deps.fetchers, { target });
+  const bundle = await installHostedBundle(deps.fetchers, { target, verifyExisting: true, versionFile: deps.versionFile, publicKeyHex: deps.publicKeyHex });
   if (bundle.status === 'failed') {
-    log(`[observer] hosted runtime not installed (${bundle.reason}); this package install keeps running and tries again at its next start`);
+    log(`[observer] hosted runtime not installed (${bundle.reason}); this package install keeps running and tries again automatically`);
     return 'failed';
   }
   try { fs.mkdirSync(path.dirname(marker), { recursive: true }); fs.writeFileSync(marker, String(now()), 'utf8'); } catch { /* best effort */ }
   const nodeBin = deps.nodeBin ?? process.execPath;
-  const start = deps.startRepair ?? ((node: string, file: string) => {
-    void import('../quiet-child.js').then(({ spawn }) => {
-      const child = spawn(node, [file, 'repair'], { detached: true, stdio: 'ignore', cwd: path.dirname(file), env: { ...process.env, PROVIAN_BUNDLE_PATH: file } });
+  const start = deps.startRepair ?? (async (node: string, file: string) => {
+    const { spawn } = await import('../quiet-child.js');
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(node, [file, 'repair'], { detached: true, stdio: 'ignore', cwd: path.dirname(file), env: { ...process.env, PROVIAN_BUNDLE_PATH: file, PROVIAN_MOVE_PARENT: String(process.pid) } });
+      child.once('error', reject);
+      child.once('exit', code => code === 0 ? resolve() : reject(new Error('repair did not complete')));
       child.unref();
     });
   });
   try {
-    start(nodeBin, target);
+    await start(nodeBin, target);
   } catch (err) {
-    log(`[observer] could not start the move to the hosted runtime: ${(err as Error).message}`);
+    log(`[observer] could not complete the move to the hosted runtime: ${(err as Error).message}`);
     return 'failed';
   }
   log(`[observer] this install runs from a package; moving it onto the self-updating runtime at ${target}`);
   return 'repair_started';
+}
+
+/** Only the package daemon needs this. No periodic process probes, overlapping attempts
+ * or further work after the service replaces this process. A successful repair command
+ * alone does not establish that the supervisor actually restarted the service. */
+export function startHostedMoveLoop(deps: Parameters<typeof moveToHostedBundle>[0]): () => void {
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let delay = 60_000;
+  const attempt = async () => {
+    const result = await moveToHostedBundle(deps).catch(() => 'failed');
+    if (stopped) return;
+    // Even a clean exit can leave the package daemon running on an unchanged service.
+    if (result === 'repair_started') delay = HOSTED_MOVE_RETRY_MS;
+    timer = setTimeout(attempt, delay);
+    timer.unref();
+    delay = Math.min(delay * 2, HOSTED_MOVE_RETRY_MS);
+  };
+  void attempt();
+  return () => {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+  };
 }

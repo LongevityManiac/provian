@@ -62,7 +62,7 @@ describe('make_receipt', () => {
   it('gives the exact command where Provian is not installed', async () => {
     const plain = parse(await callProvianTool('make_receipt', { from: '2026-12-01', hide: [2, 5] }, machine({ status: 'not_installed' }).ctx));
     expect(plain).toMatchObject({ status: 'run_this_command', done: false, run: { hosted: '"$HOME/.provian/bin/provian" receipt-draft --from=2026-12-01 --hide=2,5' } });
-    expect(plain.run.cli).toMatch(/^npx -y @provian\/cli@[\d.]+ receipt draft --from=2026-12-01 --hide=2,5$/);
+    expect(plain.run.cli).toMatch(/^npx -y @provian\/cli@latest receipt draft --from=2026-12-01 --hide=2,5$/);
     const packed = parse(await callProvianTool('make_receipt', { from: '2026-12-01', notes: ["Dana's $(call)"] }, machine({ status: 'not_installed' }).ctx));
     expect(packed.run.hosted).toMatch(/^"\$HOME\/\.provian\/bin\/provian" receipt-draft --args=[A-Za-z0-9_-]+$/);
     expect(packed.arguments).toEqual(['--from=2026-12-01', "--note=Dana's $(call)"]);

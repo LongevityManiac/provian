@@ -1602,7 +1602,7 @@ function auditCurrentTruth(overlay) {
 
   const mcpVersion = JSON.parse(readText('provian-mcp/package.json', overlay)).version;
   auditInvariant(/^\d+\.\d+\.\d+$/.test(mcpVersion), 'local MCP package lacks an exact version');
-  const localMcpCommand = `npx -y @provian/mcp@${mcpVersion}`;
+  const localMcpCommand = 'npx -y @provian/mcp@latest';
   const llms = readText('provian-website/public/llms.txt', overlay);
   const llmsFullCurrentMaterial = readText('provian-website/public/llms-full.txt', overlay).split('\n---\n')[0];
   // sync-docs writes a Genesis variant (served through 2026) and a

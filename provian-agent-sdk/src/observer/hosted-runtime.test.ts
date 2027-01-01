@@ -2,7 +2,7 @@
  * A package install (npm, npx's cache) moves onto the signed, self-updating hosted bundle — only
  * bytes the pinned release key signed are ever written.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { ed25519 } from '@noble/curves/ed25519';
 import { createHash } from 'crypto';
 import fs from 'fs';
@@ -10,7 +10,7 @@ import os from 'os';
 import path from 'path';
 import { canonicalJson } from './release-signature';
 import type { ReleaseManifest } from './self-update';
-import { installHostedBundle, moveToHostedBundle, runsFromNpxCache, runsFromPackage, type ReleaseFetchers } from './hosted-runtime';
+import { startHostedMoveLoop, installHostedBundle, moveToHostedBundle, runsFromNpxCache, runsFromPackage, type ReleaseFetchers } from './hosted-runtime';
 import { resolveRuntimeTarget } from './runtime-install';
 
 const KEY = ed25519.utils.randomPrivateKey();
@@ -62,10 +62,10 @@ describe('installHostedBundle', () => {
 describe('moveToHostedBundle — the daemon of a package install', () => {
   it('starts the bundle\'s repair once (re-pointing the service off the npx cache), and not again within the hour', async () => {
     const target = path.join(dir, 'agent.js');
-    fs.writeFileSync(target, 'signed bundle'); // already put there
+    fs.writeFileSync(target, BUNDLE); // already put there
     const started: string[][] = [];
     let clock = 1_000_000;
-    const deps = { fetchers: fetchers(), target, marker: path.join(dir, '.move'), nodeBin: '/usr/bin/node', now: () => clock, startRepair: (n: string, b: string) => { started.push([n, b, 'repair']); }, log: () => undefined };
+    const deps = { fetchers: fetchers(), target, publicKeyHex: PUB, versionFile: path.join(dir, '.version'), marker: path.join(dir, '.move'), nodeBin: '/usr/bin/node', now: () => clock, startRepair: (n: string, b: string) => { started.push([n, b, 'repair']); }, log: () => undefined };
     expect(await moveToHostedBundle(deps)).toBe('repair_started');
     expect(started).toEqual([['/usr/bin/node', target, 'repair']]);
     clock += 60_000;
@@ -79,6 +79,71 @@ describe('moveToHostedBundle — the daemon of a package install', () => {
     const out = await moveToHostedBundle({ fetchers: fetchers(Buffer.from('tampered')), target: path.join(dir, 'agent.js'), marker: path.join(dir, '.move'), startRepair: () => { started.push('x'); }, log: () => undefined });
     expect(out).toBe('failed');
     expect(started).toEqual([]);
+  });
+
+  it('recovers in the same process after a bad download and a failed repair, respecting the hourly marker', async () => {
+    vi.useFakeTimers();
+    try {
+      const target = path.join(dir, 'agent.js');
+      const source = fetchers();
+      const fetchBundle = vi.fn(source.fetchBundle).mockResolvedValueOnce(Buffer.from('invalid'));
+      const startRepair = vi.fn(async () => {}).mockRejectedValueOnce(new Error('repair failed'));
+      const stop = startHostedMoveLoop({
+        fetchers: { ...source, fetchBundle }, target, publicKeyHex: PUB,
+        marker: path.join(dir, '.move'), versionFile: path.join(dir, '.version'),
+        startRepair, log: () => undefined,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(startRepair).not.toHaveBeenCalled();
+      expect(fs.existsSync(target)).toBe(false);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fs.readFileSync(target)).toEqual(BUNDLE);
+      expect(startRepair).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(3_599_999);
+      expect(startRepair).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(startRepair).toHaveBeenCalledTimes(2);
+      // Repair exited zero but the package process survived. Retry next hour.
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(startRepair).toHaveBeenCalledTimes(3);
+      stop();
+      await vi.advanceTimersByTimeAsync(86_400_000);
+      expect(startRepair).toHaveBeenCalledTimes(3);
+      expect(fetchBundle).toHaveBeenCalledTimes(4);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('refuses a signed older bundle even if a hosted file already exists', async () => {
+    const target = path.join(dir, 'agent.js');
+    const versionFile = path.join(dir, '.version');
+    fs.writeFileSync(target, 'newer');
+    fs.writeFileSync(versionFile, '153');
+    const startRepair = vi.fn();
+    expect(await moveToHostedBundle({
+      fetchers: fetchers(), target, publicKeyHex: PUB, marker: path.join(dir, '.move'),
+      versionFile, startRepair, log: () => undefined,
+    })).toBe('failed');
+    expect(startRepair).not.toHaveBeenCalled();
+    expect(fs.readFileSync(target, 'utf8')).toBe('newer');
+    expect(fs.readFileSync(versionFile, 'utf8')).toBe('153');
+  });
+
+  it('never overlaps checks or reschedules after stopping during a slow fetch', async () => {
+    vi.useFakeTimers();
+    try {
+      let reject!: (e: Error) => void;
+      const fetchManifest = vi.fn(() => new Promise<never>((_, fail) => { reject = fail; }));
+      const stop = startHostedMoveLoop({
+        fetchers: { ...fetchers(), fetchManifest }, target: path.join(dir, 'agent.js'),
+        marker: path.join(dir, '.move'), log: () => undefined,
+      });
+      await vi.advanceTimersByTimeAsync(86_400_000);
+      expect(fetchManifest).toHaveBeenCalledTimes(1);
+      stop();
+      reject(new Error('offline'));
+      await vi.advanceTimersByTimeAsync(86_400_000);
+      expect(fetchManifest).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
   });
 
   it('knows a package entry (npm or npx cache) from the hosted bundle, on every platform', () => {

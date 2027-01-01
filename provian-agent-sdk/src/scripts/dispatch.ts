@@ -4,9 +4,9 @@
  *
  * npm exec / npx resolves a multi-bin package by looking for a bin whose name
  * matches the package name with the scope stripped ("agent-sdk"). Without this
- * bin, `npx @provian/agent-sdk@1.33.1 <command>` fails with "could not determine
+ * bin, `npx @provian/agent-sdk@latest <command>` fails with "could not determine
  * executable to run" - and every doc, in-code help string, and relay email
- * template invokes the SDK exactly that way (`npx @provian/agent-sdk@1.33.1
+ * template invokes the SDK exactly that way (`npx @provian/agent-sdk@latest
  * register-device --agent-token <token>`, `... request-link --token <t>`).
  *
  * This dispatcher makes the documented form real: it maps the first argument

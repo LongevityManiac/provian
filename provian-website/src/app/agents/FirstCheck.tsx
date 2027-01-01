@@ -6,7 +6,7 @@ import { Check, Copy } from 'lucide-react'
 const setups = [
   { label: 'Mac or Linux', prefix: '"$HOME/.provian/bin/provian"' },
   { label: 'Windows', prefix: '& "$HOME\\.provian\\bin\\provian.cmd"' },
-  { label: 'npm SDK', prefix: 'npx @provian/agent-sdk@1.33.1' },
+  { label: 'npm SDK', prefix: 'npx @provian/agent-sdk@latest' },
 ]
 
 function Command({ line }: { line: string }) {
@@ -88,20 +88,21 @@ export function FirstCheck() {
               This computer still needs registration
             </summary>
             <p className="mt-2">
-              Get the computer owner’s approval and review the pinned SDK package first.
+              Get the computer owner’s approval and review the SDK package first.
               This command can set up a background observer, a Git hook and local telemetry
               without asking again. Run it once.
             </p>
-            <Command line="npx @provian/agent-sdk@1.33.1 register-device --agent" />
+            <Command line="npx @provian/agent-sdk@latest register-device --agent" />
+            <p className="mt-2 text-sm text-text-secondary">To pin a version, replace @latest with a version number.</p>
           </details>
           <details className="mt-3">
             <summary className="cursor-pointer font-semibold text-provian-blue-bright">
               This computer is registered but the observer is stopped
             </summary>
             <p className="mt-2">
-              Review the pinned SDK package, then run this in a separate terminal and leave it open.
+              Review the SDK package, then run this in a separate terminal and leave it open.
             </p>
-            <Command line="npx @provian/agent-sdk@1.33.1 observe" />
+            <Command line="npx @provian/agent-sdk@latest observe" />
           </details>
         </details>
         <p className="mt-6 max-w-3xl leading-7 text-text-secondary">
@@ -134,7 +135,7 @@ export function FirstCheck() {
               </div>
             </fieldset>
             {setup === setups[1] && <p className="mt-3 text-sm text-text-secondary">Use PowerShell.</p>}
-            {setup === setups[2] && <p className="mt-3 text-sm text-text-secondary">Review the pinned SDK package first.</p>}
+            {setup === setups[2] && <p className="mt-3 text-sm text-text-secondary">Review the SDK package first.</p>}
             <Command key={setup.label} line={setup.prefix + ' witness health'} />
             <h3 className="mt-8 font-display text-xl font-semibold">2. Give Claude Code a task.</h3>
             <blockquote className="mt-3 border-l-2 border-provian-blue-bright/60 pl-4 text-lg leading-8">

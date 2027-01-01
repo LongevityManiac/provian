@@ -33,7 +33,7 @@ export function isOlder(running: string, latest: string): boolean {
 export function mcpUpdateNotice(running: string, latest: string | null): string | null {
   if (latest === null || !/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(latest) || !isOlder(running, latest)) return null;
   return `A newer Provian MCP server is published: ${latest} (this one is ${running}). ` +
-    `Restart it with: npx -y @provian/mcp@${latest}`;
+    `Save this launch command in your MCP client and restart it to follow future releases automatically: npx -y @provian/mcp@latest`;
 }
 
 export interface McpVersionCheckerOptions {

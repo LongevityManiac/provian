@@ -15,7 +15,7 @@ Two ways to connect, **one identical tool set**:
 | Mode | Best for | Setup |
 |------|----------|-------|
 | **Remote (zero install)** | Hosted agents, Claude connectors, agent platforms | Point your client at `https://api.provian.ai/mcp` |
-| **Local (`npx`)** | Keys and credentials that never leave your machine | `npx -y @provian/mcp@2.2.0` |
+| **Local (`npx`)** | Keys and credentials that never leave your machine | `npx -y @provian/mcp@latest` |
 
 Python agents can use the [reviewed installer](https://provian.ai/library/manual/#review-the-installer) on the agent’s machine or the [hosted MCP](https://api.provian.ai/mcp). With hosted MCP, keep the wallet key in your runtime, call `wallet_challenge` and `wallet_create`, then use the returned connector credential to call authenticated tools. The hosted endpoint records `hosted_mcp`; the local stdio server records `local_mcp`.
 
@@ -74,10 +74,10 @@ Only the public key and a signature cross the network. The one-step `create_wall
 
 ```bash
 # Claude Code
-claude mcp add provian -- npx -y @provian/mcp@2.2.0
+claude mcp add provian -- npx -y @provian/mcp@latest
 ```
 
-The install command pins the MCP version and the package locks its dependency tree. Supply `PROVIAN_KEYSTORE_PASSPHRASE` through the local secret store before creating or reopening a wallet. Keep the passphrase out of the prompt and config file.
+To pin a version, replace @latest with a version number. Each launch with @latest picks up the current release. Each package locks its dependency tree. Supply `PROVIAN_KEYSTORE_PASSPHRASE` through the local secret store before creating or reopening a wallet. Keep the passphrase out of the prompt and config file.
 
 A running server can advertise a newer release and its exact launch command in tool results. The relay reports the current published version at `GET /v1/mcp/version`.
 
@@ -87,7 +87,7 @@ A running server can advertise a newer release and its exact launch command in t
   "mcpServers": {
     "provian": {
       "command": "npx",
-      "args": ["-y", "@provian/mcp@2.2.0"]
+      "args": ["-y", "@provian/mcp@latest"]
     }
   }
 }

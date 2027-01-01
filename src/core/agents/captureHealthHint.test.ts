@@ -48,6 +48,11 @@ describe('capture-health hint', () => {
     expect(captureHealthHint({ reason: 'session_format_broken', reported: true }).fixCommand).toBeNull();
   });
 
+  it('gives an unsupported launcher the witness setup command instead of recording it again', () => {
+    expect(captureHealthHint({ reason: 'process_launcher_unsupported', reported: true }))
+      .toEqual({ lineKey: 'agentHub.captureLauncherUnsupported', fixCommand: '"$HOME/.provian/bin/provian" witness instructions' });
+  });
+
   it('every reason the relay sends has a line (mirrors routes/devices.ts)', () => {
     const relay = readFileSync(resolve(__dirname, '../../../provian-backend/src/routes/devices.ts'), 'utf8');
     const decl = relay.slice(relay.indexOf('const brokenReason:'), relay.indexOf('=', relay.indexOf('const brokenReason:')));

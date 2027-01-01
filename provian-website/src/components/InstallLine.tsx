@@ -7,9 +7,9 @@ export type InstallKind = 'npx' | 'mcp-url' | 'mcp-stdio'
 
 export function installLines(kind: InstallKind): string[] {
   switch (kind) {
-    case 'npx': return ['npx @provian/agent-sdk@1.33.1 onboard']
+    case 'npx': return ['npx @provian/agent-sdk@latest onboard']
     case 'mcp-url': return ['https://api.provian.ai/mcp']
-    case 'mcp-stdio': return ['npx -y @provian/mcp@2.2.0']
+    case 'mcp-stdio': return ['npx -y @provian/mcp@latest']
   }
 }
 
@@ -40,7 +40,7 @@ export function InstallLine({
     <div className={`min-w-0 max-w-full ${className}`}>
       {isExample && (
         <p className="mb-2 text-sm leading-6 text-text-secondary">
-          Review the pinned SDK package first. Enter the connection code only at its hidden prompt.
+          Review the SDK package first. Enter the connection code only at its hidden prompt.
         </p>
       )}
       <div
@@ -68,7 +68,7 @@ export function InstallLine({
       </div>
       {(kind === 'npx' || kind === 'mcp-stdio') && (
         <p className="mt-2 text-sm leading-6 text-text-secondary">
-          The command pins an exact package version.
+          To pin a version, replace @latest with a version number.
         </p>
       )}
     </div>

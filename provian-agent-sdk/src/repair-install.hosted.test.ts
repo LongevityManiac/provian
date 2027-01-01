@@ -11,7 +11,7 @@ import path from 'path';
 import { canonicalJson } from './observer/release-signature';
 import type { ReleaseManifest } from './observer/self-update';
 import type { ReleaseFetchers } from './observer/hosted-runtime';
-import { bakedNeedsHostedBundle, repairInstall, renderRepairOutcome, runsPackageObserver } from './repair-install';
+import { takePackageParentCheck, bakedNeedsHostedBundle, repairInstall, renderRepairOutcome, runsPackageObserver } from './repair-install';
 
 const KEY = ed25519.utils.randomPrivateKey();
 const PUB = Buffer.from(ed25519.getPublicKey(KEY)).toString('hex');
@@ -152,6 +152,28 @@ describe('repair moves a package install onto the signed hosted runtime', () => 
       const detached: unknown[] = [];
       await repairInstall(cronDeps(NPX_DAEMON, detached, 'detached') as never);
       expect(detached).toHaveLength(1);
+    });
+
+    it('consumes the marker and checks the caller against the actual observer at handoff', () => {
+      const env = { PROVIAN_MOVE_PARENT: '302' };
+      let owner: number | null = 302;
+      const check = takePackageParentCheck(() => owner, env, () => 302);
+      expect(env).toEqual({});
+      expect(check()).toBe(true);
+      owner = 304;
+      expect(check()).toBe(false);
+      owner = null;
+      expect(check()).toBe(false);
+      expect(takePackageParentCheck(() => 302, {}, () => 302)()).toBe(false);
+      expect(takePackageParentCheck(() => 302, { PROVIAN_MOVE_PARENT: '302' }, () => 304)()).toBe(false);
+    });
+
+    it('retries a supervised handoff only while the calling package observer is still running', async () => {
+      const restarted: unknown[] = [];
+      for (const alive of [true, false]) {
+        await repairInstall({ ...cronDeps(null, restarted, 'systemd'), packageParentRunning: () => alive } as never);
+        expect(restarted).toHaveLength(1);
+      }
     });
 
     it('RED: a daemon already on the bundle, or none running, is left alone', async () => {
