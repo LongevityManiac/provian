@@ -886,6 +886,26 @@ describe('store guards', () => {
     expect(await markBatchDead(db, { batchId: H(0x5001), nowMs: NOW + 7, reason: 'x' })).toEqual({ marked: true });
   });
 
+  it.each([0, 2])('preserves %i ordinary holds through a first-record outage', async prior => {
+    const fake = createFakeFirestore(), db = fake as unknown as SettlementDb;
+    await registerClaim(db, { ...standardClaim(1), first_record: true }, NOW);
+    const claimKey = claimKeyOf('pe-1', 'sole');
+    let nowMs = NOW;
+    const hold = async (detail: string) => {
+      await holdClaims(db, { nowMs, holds: [{ claimKey, reason: 'candidate_ineligible', detail }] });
+      const row = fake.store.get(CLAIM_LEDGER_COLLECTION + '/' + claimKey)!;
+      return row.hold as { count: number; retry_at_ms: number };
+    };
+    const block = 'mint_compliance_jurisdiction_blocked';
+    for (let i = 0; i < prior; ++i) nowMs = (await hold(block)).retry_at_ms;
+    for (let i = 0; i < 12; ++i) {
+      const transient = await hold(i % 2 ? 'mint_compliance_sdn_unavailable' : 'mint_compliance_jurisdiction_unknown_read_error');
+      expect(transient.retry_at_ms).toBe(nowMs + 300_000);
+      nowMs = transient.retry_at_ms;
+    }
+    expect(await hold(block)).toMatchObject({ count: prior + 1, retry_at_ms: nowMs + CLAIM_HOLD_BASE_MS * 2 ** prior });
+  });
+
   it('a hold never touches a claim that is reserved or settled', async () => {
     const db = createFakeFirestore() as unknown as SettlementDb;
     const fake = db as unknown as { store: Map<string, Record<string, unknown>> };

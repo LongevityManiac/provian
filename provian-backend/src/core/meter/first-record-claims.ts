@@ -31,6 +31,11 @@ function matches(key: MeterActKeyDoc, claim: MeterPendingClaim): boolean {
     && actBaseClaimKeyOf(key, leg) === claim.claim_key && pendingClaimIntact(claim);
 }
 
+// Never include exceptions from private records in scheduler logs.
+function alarm(step: 'repair scan' | 'carry' | 'chain writeback' | 'seal check'): void {
+  console.error(`[pvt9-settlement-run] SCHEDULED ALARM first record ${step} failed`);
+}
+
 /** Bound cutover work even with a long history of paid registrations. Advance
  * each physical cursor only after marking its page. A concurrent or restarted
  * worker can repeat a page but can never skip one. After cutover keep circling
@@ -44,23 +49,34 @@ async function carryFirstRecords(db: Firestore): Promise<void> {
   for (const type of TYPES) {
     if (!repair && prior?.[type] === null) { cursors[type] = null; continue; }
     const page = await readPrivateEqualityPage(db, METER_ACT_KEYS_COLLECTION,
-      { action_type: type }, prior?.[type] ?? null, repair ? 2 : 25);
+      { action_type: type }, prior?.[type] ?? null, repair ? 2 : 25, () => alarm('carry'))
+      .catch(() => { alarm('repair scan'); return null; });
+    if (!page) {
+      // Leave an unread index at its prior cursor. Only a successful
+      // end-of-page may write null and finish that part of cutover.
+      if (prior?.[type] !== undefined) cursors[type] = prior[type];
+      continue;
+    }
     for (const { id, data } of page.rows) {
-      if (data.unit !== 'batch' && data.unit !== 'act') continue;
-      if (data.pending_retention_v1 === true && data.expire_at != null) continue;
-      // A packed pointer omits the priced row and legs. Expand through the store.
-      const key = (data._meter_key_page === undefined ? data :
-        (await privateRetentionCollection(db, METER_ACT_KEYS_COLLECTION).doc(id).get()).data()) as MeterActKeyDoc | undefined;
-      if (!key || key.row.mint_status !== 'eligible' || !key.legs?.length) continue;
-      const member = actBaseClaimKeyOf(key, key.legs[0]);
-      if (!member) continue;
-      const ref = db.collection(METER_PENDING_CLAIMS_COLLECTION).doc(member);
-      await db.runTransaction(async tx => {
-        const claim = (await tx.get(ref)).data() as MeterPendingClaim | undefined;
-        if (!claim || claim.first_record_waiting !== undefined || !matches(key, claim)
-          || (claim.state !== 'pending' && claim.state !== 'aggregated')) return;
-        tx.update(ref, { first_record_waiting: true });
-      });
+      try {
+        if (data.unit !== 'batch' && data.unit !== 'act') continue;
+        if (data.pending_retention_v1 === true && data.expire_at != null) continue;
+        // A packed pointer omits the priced row and legs. Expand through the store.
+        const key = (data._meter_key_page === undefined ? data :
+          (await privateRetentionCollection(db, METER_ACT_KEYS_COLLECTION).doc(id).get()).data()) as MeterActKeyDoc | undefined;
+        if (!key || key.row.mint_status !== 'eligible' || !key.legs?.length) continue;
+        const member = actBaseClaimKeyOf(key, key.legs[0]);
+        if (!member) continue;
+        const ref = db.collection(METER_PENDING_CLAIMS_COLLECTION).doc(member);
+        await db.runTransaction(async tx => {
+          const claim = (await tx.get(ref)).data() as MeterPendingClaim | undefined;
+          if (!claim || claim.first_record_waiting !== undefined || !matches(key, claim)
+            || (claim.state !== 'pending' && claim.state !== 'aggregated')) return;
+          tx.update(ref, { first_record_waiting: true });
+        });
+      } catch {
+        alarm('carry');
+      }
     }
     cursors[type] = page.next;
   }
@@ -113,7 +129,8 @@ export async function waitingFirstRecords(
 ): Promise<FirstRecordScope> {
   if (!lookupFieldIndexed(METER_PENDING_CLAIMS_COLLECTION, 'first_record_waiting')
     || !lookupFieldIndexed(METER_ACT_KEYS_COLLECTION, 'action_type')) throw new Error('first_record_index_missing');
-  await carryFirstRecords(db);
+  // Marked claims remain payable even if coverage storage is unavailable.
+  await carryFirstRecords(db).catch(() => alarm('repair scan'));
   const claims = db.collection(METER_PENDING_CLAIMS_COLLECTION);
   const waiting = await claims.where('first_record_waiting', '==', true).get();
   const inletKeys: string[] = [];
@@ -145,14 +162,19 @@ export async function waitingFirstRecords(
     // A settled row never wakes the signer. Reconciliation owns batch
     // repairs and reorgs. Chain evidence has no owning batch to retry it.
     if (row?.settled === true && (row.settled_via !== 'chain_evidence' || owner !== payout.claim_key)) continue;
-    const key = (await privateRetentionCollection(db, METER_ACT_KEYS_COLLECTION)
-      .doc(claim.acts[0].relay_pe_id).get()).data() as MeterActKeyDoc | undefined;
-    if (row?.settled === true) {
-      if (key && matches(key, claim)) await repairChainWriteback(db, row, payout);
-      continue;
-    }
-    if (!key || !matches(key, claim)) {
-      console.error('[pvt9-settlement-run] SCHEDULED ALARM first record seal mismatch');
+    try {
+      const key = (await privateRetentionCollection(db, METER_ACT_KEYS_COLLECTION)
+        .doc(claim.acts[0].relay_pe_id).get()).data() as MeterActKeyDoc | undefined;
+      if (row?.settled === true) {
+        if (key && matches(key, claim)) await repairChainWriteback(db, row, payout);
+        continue;
+      }
+      if (!key || !matches(key, claim)) {
+        console.error('[pvt9-settlement-run] SCHEDULED ALARM first record seal mismatch');
+        continue;
+      }
+    } catch {
+      alarm(row?.settled === true ? 'chain writeback' : 'seal check');
       continue;
     }
     // Probe only live candidates. The runtime independently rechecks

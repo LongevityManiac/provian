@@ -104,6 +104,27 @@ it('honors the live worker, recovers an abandoned wakeup and refuses corrupted s
   expect(wakeups(fake)).toBe(0);
 });
 
+it.each(['genesis', 'standard', 'both'] as const)('retains %s scope across unreadable cursor evidence and alarms until recovery', async lane => {
+  const fake = createFakeFirestore(), db = fake as unknown as Firestore;
+  const alarm = jest.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const unavailable: ReturnType<typeof completed> = { ...completed(lane), settlement: {
+      ...completed(lane).settlement!, outcome: 'stopped', stopReason: 'cursor_evidence_unavailable',
+    }};
+    run.mockResolvedValueOnce(unavailable).mockResolvedValueOnce(unavailable).mockResolvedValueOnce(completed(lane));
+    const path = lane === 'genesis' ? SETTLEMENT_GENESIS_RUN_PATH : SETTLEMENT_RUN_PATH;
+    await server(db).post(path).send({ lane }).expect(202, { deferred: 'cursor_evidence_unavailable', lane, alarm: true });
+    expect(wakeups(fake)).toBe(1);
+    await server(db).post(sweep).expect(200);
+    expect(fake.store.get(collection + '/' + lane)).toMatchObject({ lane, worker: null, until: 0 });
+    expect(alarm.mock.calls.filter(([message]) => String(message).includes('SCHEDULED ALARM'))).toHaveLength(2);
+    await server(db).post(sweep).expect(200);
+    await server(db).post(sweep).expect(200);
+    expect(wakeups(fake)).toBe(0);
+    expect(run.mock.calls.map(([v]) => v.lane)).toEqual([lane, lane, lane]);
+  } finally { alarm.mockRestore(); }
+});
+
 it('alarms once on a stopped cycle without consuming the daily retry budget or starving another lane', async () => {
   const db = createFakeFirestore() as unknown as Firestore;
   run.mockRejectedValue(new SettlementMonthPending());

@@ -71,6 +71,10 @@ async function retryLane(db: Firestore, lane: SettlementLaneScope): Promise<void
     const summary = summarizeSettlementRun(result);
     if (settlementRunNeedsAlarm(result)) {
       console.error('[pvt9-settlement-run] SCHEDULED ALARM after month wait', summary);
+      if (result.settlement?.stopReason === 'cursor_evidence_unavailable') {
+        wait = true;
+        return;
+      }
       throw new Error('scheduled_month_retry_stopped');
     }
     if (result.dryRun || !result.settlement || result.settlement.outcome !== 'completed' || result.lane !== lane) {

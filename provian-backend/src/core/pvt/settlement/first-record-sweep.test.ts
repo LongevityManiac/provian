@@ -1,3 +1,5 @@
+import * as meter from '../../meter/meter-settlement';
+import * as privateStore from '../../provenance/private-store';
 import * as issuance from '../../recourse/settlement-issuance-runtime';
 import type { Firestore } from 'firebase-admin/firestore';
 import { createFakeFirestore } from '../__test-helpers__/fake-firestore';
@@ -269,4 +271,91 @@ it('isolates an unreadable issuance check from the other payee and retries it', 
   hold.mockResolvedValue(null);
   await sweepFirstRecords(db);
   expect(run.mock.calls[1][0].firstRecords?.payouts.size).toBe(2);
+});
+
+it.each(['decode', 'expand', 'parse'])('passes a broken act key during %s and pays the healthy page', async failure => {
+  const fake = createFakeFirestore(), db = fake as unknown as Firestore;
+  await sweepFirstRecords(db); // two rows per repair page
+  const bad = await seedFirstRecord(db, 101, 'wallet_created', { marked: false, timestamp: now });
+  const good = await seedFirstRecord(db, 102, 'wallet_created', { marked: false, timestamp: now });
+  const keys = 'meter_act_keys_v1';
+  const ref = db.collection(keys).doc(bad.id);
+  if (failure === 'parse') await ref.update({ row: null });
+  if (failure === 'expand') await ref.update({ _meter_key_page: 'bad' });
+  const collection = fake.collection.bind(fake);
+  const fail = () => { throw new Error('private ' + bad.id); };
+  jest.spyOn(fake, 'collection').mockImplementation(name => {
+    const col = collection(name);
+    if (name === keys && failure === 'expand') {
+      const doc = col.doc.bind(col);
+      col.doc = id => id === bad.id ? { ...doc(id), get: fail } : doc(id);
+    }
+    if (name === keys && failure === 'decode') {
+      const where = col.where.bind(col);
+      col.where = (...args) => {
+        const query = where(...args);
+        const read = query.get.bind(query);
+        query.get = async () => {
+          const page = await read();
+          for (const doc of page.docs) if (doc.id === bad.id) doc.data = fail;
+          return page;
+        };
+        return query;
+      };
+    }
+    return col;
+  });
+  // Other consumers of the shared page reader still fail closed on decode.
+  if (failure === 'decode') await expect(privateStore.readPrivateEqualityPage(
+    db, keys, { action_type: 'wallet_created' }, null, 2,
+  )).rejects.toThrow('private');
+  run.mockImplementation(async ({ firstRecords }) => {
+    await runMeterClaimInlet(db, { firstRecords, nowMs: now });
+    await settleMeterClaims(db, { claimKeys: [...firstRecords!.payouts.keys()], batchId: 'batch', txHash: 'tx', nowMs: now });
+    return result();
+  });
+  await sweepFirstRecords(db);
+  expect(run.mock.calls[0][0].firstRecords?.inletKeys).toEqual([good.claim.claim_key]);
+  expect(fake.store.get('meter_pending_claims_v1/' + good.claim.claim_key)?.state).toBe('settled');
+  expect(fake.store.get('meter_pending_claims_v1/' + bad.claim.claim_key)?.state).toBe('pending');
+  expect(fake.store.get('meter_pending_index_coverage_v1/first_records')?.wallet_created).toBe(good.id);
+  expect(jest.mocked(console.error).mock.calls).toEqual([['[pvt9-settlement-run] SCHEDULED ALARM first record carry failed']]);
+});
+
+it.each(['coverage', 'page'])('still pays marked records after a %s read failure without completing cutover', async failure => {
+  const fake = createFakeFirestore(), db = fake as unknown as Firestore;
+  const old = await seedFirstRecord(db, 103, 'wallet_created', { marked: false, timestamp: now });
+  const marked = await seedFirstRecord(db, 104, 'agent_wallet_created', { timestamp: now });
+  if (failure === 'coverage') {
+    jest.spyOn(fake, 'collection').mockImplementationOnce(() => { throw new Error('private coverage failure'); });
+  } else jest.spyOn(privateStore, 'readPrivateEqualityPage').mockRejectedValueOnce(new Error('private page failure'));
+  run.mockResolvedValue(result());
+  await sweepFirstRecords(db);
+  expect(run.mock.calls[0][0].firstRecords?.inletKeys).toEqual([marked.claim.claim_key]);
+  expect(fake.store.get('meter_pending_index_coverage_v1/first_records')?.complete).not.toBe(true);
+  expect(jest.mocked(console.error).mock.calls).toEqual([['[pvt9-settlement-run] SCHEDULED ALARM first record repair scan failed']]);
+  await sweepFirstRecords(db);
+  expect(run.mock.calls[1][0].firstRecords?.inletKeys).toContain(old.claim.claim_key);
+  expect(fake.store.get('meter_pending_index_coverage_v1/first_records')?.complete).toBe(true);
+});
+
+it('isolates a failed chain writeback and retries it without re-paying its member', async () => {
+  const db = createFakeFirestore() as unknown as Firestore;
+  const paid = await seedFirstRecord(db, 105, 'agent_wallet_created', { timestamp: now });
+  const firstRecords = await waitingFirstRecords(db, now);
+  await runMeterClaimInlet(db, { firstRecords, nowMs: now });
+  const [id] = firstRecords.payouts.keys();
+  await db.collection('pvt9_claim_ledger_v1').doc(id + '#sole').update({
+    settled: true, settled_at: now, settled_via: 'chain_evidence',
+    chain_settlement_evidence: { safe_block: 123, recorded_at_ms: now, concluding_batch_id: null, reason: 'paid' },
+  });
+  const good = await seedFirstRecord(db, 106, 'wallet_created', { timestamp: now });
+  jest.spyOn(meter, 'settleMeterClaims').mockRejectedValueOnce(new Error('private ' + paid.payee));
+  run.mockResolvedValue(result());
+  await sweepFirstRecords(db);
+  expect(run.mock.calls[0][0].firstRecords?.inletKeys).toEqual([good.claim.claim_key]);
+  expect(jest.mocked(console.error).mock.calls).toEqual([['[pvt9-settlement-run] SCHEDULED ALARM first record chain writeback failed']]);
+  await sweepFirstRecords(db);
+  expect(run.mock.calls[1][0].firstRecords?.inletKeys).toEqual([good.claim.claim_key]);
+  expect((await db.collection('meter_pending_claims_v1').doc(paid.claim.claim_key).get()).get('state')).toBe('settled');
 });

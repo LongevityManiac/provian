@@ -255,7 +255,7 @@ export interface ClaimHold {
   readonly detail: string;
   readonly held_at_ms: number;
   readonly retry_at_ms: number;
-  /** How many times this claim has been held; drives the backoff. */
+  /** Ordinary holds only. Transient first-record retries preserve this backoff. */
   readonly count: number;
 }
 
@@ -2384,12 +2384,12 @@ export async function holdClaims(
       const row = (snap.data() ?? {}) as unknown as ClaimLedgerRow;
       if (row.settled !== false) return false;
       if (typeof row.reserved_batch_id === 'string' && row.reserved_batch_id.length > 0) return false;
-      const count = (row.hold?.count ?? 0) + 1;
       // Shorten only a single transient approval refusal on a first record.
       // Mixed reasons, unknown evidence and actual blocks retain full backoff.
       const transient = row.first_record === true && hold.reason === 'candidate_ineligible'
         && (hold.detail === 'mint_compliance_jurisdiction_unknown_read_error'
           || hold.detail === 'mint_compliance_sdn_unavailable');
+      const count = (row.hold?.count ?? 0) + (transient ? 0 : 1);
       const next: ClaimHold = {
         reason: hold.reason,
         detail: hold.detail.slice(0, 500),

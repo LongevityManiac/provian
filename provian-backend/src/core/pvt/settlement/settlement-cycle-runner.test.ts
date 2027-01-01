@@ -3399,6 +3399,42 @@ describe('PE meter claims through the settlement cycle', () => {
       expect(claims.every(c => h.chain.claimSettled.has(c.claim_id))).toBe(true);
     });
 
+    it.each(['once', 'persistent', 'deadline'])('handles an unreadable sweep receipt (%s) without losing the day', async failure => {
+      const h = makeHarness();
+      await registerClaimsBulk(h.db, [standardClaim(1, ADDR(70))], 50_000);
+      await interruptDay(h, 'genesis', 0n);
+      await seedFirstRecord(firestore(h), 44);
+      const sweep = await prepare(h, day + '-first-4');
+      expect((await runSettlementCycle(h.deps, sweep.config)).claimsSettled).toBe(1);
+      const [batch] = batchDocs(h.store);
+      const read = h.chain.getReceipt.bind(h.chain);
+      let failures = 0;
+      h.chain.getReceipt = async hash => {
+        if (hash === batch.confirmed_tx_hash && (failure !== 'once' || !failures)) {
+          failures++;
+          throw new Error('RPC unavailable');
+        }
+        return read(hash);
+      };
+      const started = h.deps.now();
+      let result = await runSettlementCycle(h.deps, nextRun(h, day, {
+        laneScope: 'standard', ...(failure === 'deadline' ? { maxRunMs: 10 } : {}),
+      }));
+      if (failure !== 'once') {
+        expect(result).toMatchObject({ outcome: 'stopped', stopReason: 'cursor_evidence_unavailable' });
+        expect(cycleDoc(h.store, day)).toMatchObject({ status: 'active', cursor_next: '0' });
+        expect(cycleDoc(h.store, day + '-r2')).toBeUndefined();
+        expect(h.chain.broadcasts).toBe(1);
+        if (failure === 'deadline') expect(h.deps.now() - started).toBeLessThanOrEqual(10);
+        else expect(failures).toBe(3);
+        h.chain.getReceipt = read;
+        result = await runSettlementCycle(h.deps, nextRun(h, day, { laneScope: 'standard' }));
+      } else expect(failures).toBe(1);
+      expect(result).toMatchObject({ stopReason: 'backlog_exhausted', claimsSettled: 1, cycleId: day + '-r2' });
+      expect(h.chain.broadcasts).toBe(2);
+      expect(h.chain.claimSettled.size).toBe(2);
+    });
+
     it('resumes after a broadcast failure adopted by a sweep and a paid payout', async () => {
       const h = makeHarness();
       await registerClaimsBulk(h.db, [genesisClaim(1, ADDR(18)), standardClaim(2, ADDR(19)), standardClaim(3, ADDR(20))], 50_000);
@@ -3417,18 +3453,19 @@ describe('PE meter claims through the settlement cycle', () => {
       expect(h.chain.claimSettled.size).toBe(4);
     });
 
-    it.each(['gap', 'foreign', 'unapplied', 'regression', 'wrong receipt'])('RED: never supersedes a day across %s', async fault => {
+    it.each(['gap', 'gap behind unreadable receipt', 'foreign', 'unapplied', 'regression', 'wrong receipt'])('RED: never supersedes a day across %s', async fault => {
       const h = makeHarness();
       h.chain.cursor = 2n;
       await registerClaimsBulk(h.db, [standardClaim(1, ADDR(70))], 50_000);
       await interruptDay(h, 'genesis', 2n);
-      if (fault === 'gap') h.chain.cursor++;
+      if (fault.startsWith('gap')) h.chain.cursor++;
       await seedFirstRecord(firestore(h), 43);
       const sweep = await prepare(h, day + '-first-3');
       expect((await runSettlementCycle(h.deps, sweep.config)).claimsSettled).toBe(1);
       const [batch] = batchDocs(h.store);
       if (fault === 'foreign') h.store.set('pvt9_settlement_cycles_v1/' + batch.cycle_id, { ...cycleDoc(h.store, batch.cycle_id), signer: ADDR(99) });
       if (fault === 'unapplied') h.store.set('pvt9_settlement_batches_v1/' + batch.batch_id, { ...batch, applied: false });
+      if (fault === 'gap behind unreadable receipt') h.chain.hiddenReceipts.add(batch.confirmed_tx_hash!);
       if (fault === 'wrong receipt') {
         const unrelated = H(0x9999);
         h.chain.receipts.set(unrelated, h.chain.receipts.get(batch.confirmed_tx_hash!)!);

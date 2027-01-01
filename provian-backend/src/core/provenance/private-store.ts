@@ -292,9 +292,11 @@ export async function migrateGitHubWalletLinks(db:Firestore):Promise<{moved:numb
 export function isPrivateFirestore(db:any):boolean{return !!db?.[RAW];}
 
 /** Seek a bounded physical equality page and verify the decrypted values.
- * `after` advances past every examined row, including skipped rows. */
+ * `after` advances past every examined row, including skipped rows.
+ * Decode failures propagate unless a repair scan explicitly handles them. */
 export async function readPrivateEqualityPage(
  db:Firestore, collection:string, equals:Readonly<Record<string,string>>, after:string|null, limit:number,
+ onUnreadableRow?:()=>void,
 ):Promise<{rows:{id:string;data:DocumentData}[];next:string|null}> {
  if(!Number.isSafeInteger(limit)||limit<1||limit>100)throw new Error('Invalid account erasure page limit');
  const raw=rawPrivateFirestore(db);
@@ -310,12 +312,18 @@ export async function readPrivateEqualityPage(
  }else for(const [field,value] of filters)query=query.where(field,'==',value);
  query=query.orderBy(FieldPath.documentId()).limit(limit);
  const page=await (after===null?query:query.startAfter(after)).get();
- const rows=page.docs.map(doc=>{
-  if(!encrypted)return {id:doc.id,data:doc.data()};
-  const result=decodePrivateRecord(collection,doc.id,doc.data(),db);
-  if(doc.get('_provian_store')!==1||doc.id!==privateStorageId(collection,result.id))throw new Error('Equality page found an uncertified private record');
-  return result;
- }).filter(row=>filters.every(([field,value])=>row.data[field]===value));
+ const rows:{id:string;data:DocumentData}[]=[];
+ for(const doc of page.docs){
+  try{
+   const data=doc.data();
+   const row=encrypted?decodePrivateRecord(collection,doc.id,data,db):{id:doc.id,data};
+   if(encrypted&&(doc.get('_provian_store')!==1||doc.id!==privateStorageId(collection,row.id)))throw new Error('Equality page found an uncertified private record');
+   if(filters.every(([field,value])=>row.data[field]===value))rows.push(row);
+  }catch(error){
+   if(!onUnreadableRow)throw error;
+   onUnreadableRow();
+  }
+ }
  return {rows,next:page.size===limit?page.docs[page.docs.length-1].id:null};
 }
 export { readPrivateEqualityPage as readAccountErasurePage };

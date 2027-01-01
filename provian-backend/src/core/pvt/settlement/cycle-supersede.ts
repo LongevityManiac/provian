@@ -138,12 +138,13 @@ export async function supersedableDayBase(
   db: SettlementDb,
   cycle: SettlementCycleDoc,
   observed: bigint,
-  canonical: (batch: SettlementBatchDoc) => Promise<boolean>,
-): Promise<string | null> {
+  verify: (batch: SettlementBatchDoc) => Promise<'canonical' | 'reorged' | 'unavailable'>,
+): Promise<{ day: string } | 'unavailable' | null> {
   const day = /^(epoch[0-9]+-\d{4}-\d{2}-\d{2})(?:-r\d+)?$/.exec(cycle.cycle_id)?.[1];
   const durable = BigInt(cycle.cursor_next);
   if (!day || observed <= durable || observed > BigInt(Number.MAX_SAFE_INTEGER)
     || (await listUnresolvedBatches(db, cycle.cycle_id)).length) return null;
+  let unavailable = false;
   let end = observed;
   while (end > durable) {
     const page = await db.collection(SETTLEMENT_BATCHES_COLLECTION).where('cursor_end_n', '==', Number(end)).get();
@@ -172,8 +173,15 @@ export async function supersedableDayBase(
     const owner = await readCycle(db, batch.cycle_id);
     if (!owner || owner.cycle_id !== batch.cycle_id || owner.signer !== cycle.signer
       || owner.epoch !== cycle.epoch || owner.policy_hash !== cycle.policy_hash
-      || BigInt(owner.cursor_start) > start || BigInt(owner.cursor_next) < end || !await canonical(batch)) return null;
+      || BigInt(owner.cursor_start) > start || BigInt(owner.cursor_next) < end) return null;
+    // Even if a receipt cannot be read, check the remaining durable ranges.
+    // A missing interval is an unexplained gap, never a retryable read.
+    if (!unavailable) {
+      const verdict = await verify(batch);
+      if (verdict === 'reorged') return null;
+      unavailable = verdict === 'unavailable';
+    }
     end = start;
   }
-  return day;
+  return unavailable ? 'unavailable' : { day };
 }

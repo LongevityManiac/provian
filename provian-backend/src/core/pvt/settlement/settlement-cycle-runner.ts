@@ -356,6 +356,7 @@ export type CycleStopReason =
   | 'run_time_limit'
   | 'lease_refused'
   | 'resumption_abort'
+  | 'cursor_evidence_unavailable'
   // A terminal reached only when the chain never reflected the last durable
   // cursor advance within the cursor-reflect bound. The settles ARE canonical
   // (durable recorded them from real receipts) and the next run re-seeds from the
@@ -2914,12 +2915,9 @@ async function runSettlementCycleAttempt(
       extras: { deferredClaims: number; resumedBatches: number },
       status: 'completed' | 'stopped' = 'stopped',
     ): Promise<CycleRunReport> => {
-      // `broadcast_failed` still leaves the cycle OPEN (a same-cycle resume adjudicates the
-      // recorded attempt first). that is no longer what keeps the attempt reachable —
-      // the cross-cycle reconciler reaches a batch in ANY cycle — so every other stop closes
-      // its cycle safely. The lease is released either way (in `finally`): worker ids are
-      // unique per run, and a lease left standing would refuse the next run until its TTL.
-      if (reason === 'broadcast_failed' && status !== 'completed') {
+      // Leave the original cycle active for same-cycle broadcast recovery
+      // or an inconclusive cursor check. Both leases release in finally.
+      if ((reason === 'broadcast_failed' || reason === 'cursor_evidence_unavailable') && status !== 'completed') {
         const open = await readCycleOrThrow(db, config.cycleId);
         return report(open, {
           cycleId: config.cycleId, outcome: 'stopped', stopReason: reason, detail, ...extras, heldClaims, reconciliation,
@@ -3028,14 +3026,26 @@ async function runSettlementCycleAttempt(
     // A crashed day can still be active after a different run advanced the
     // shared cursor. Supersede only before resumption, never mid-cycle.
     if (acquired.kind === 'acquired' && ownActive && acquired.cycle.cycle_id === config.cycleId) {
-      const day = await supersedableDayBase(db, acquired.cycle, observation.nextFinalizedCursor,
-        async batch => (await verifyAppliedBatch(chain, batch)).kind === 'canonical');
-      if (day) {
+      const proof = await supersedableDayBase(db, acquired.cycle, observation.nextFinalizedCursor, async batch => {
+        for (let attempt = 0; attempt < 3 && now() < deadline; attempt++) {
+          const verdict = await verifyAppliedBatch(chain, batch);
+          if (verdict.kind === 'canonical' || verdict.kind === 'reorged') return verdict.kind;
+          // An unavailable receipt or pending safe-head check proves neither direction.
+          if (attempt === 2 || now() + 1_000 >= deadline) break;
+          await deps.sleep(1_000);
+        }
+        return 'unavailable';
+      });
+      if (proof === 'unavailable') {
+        return await stop('cursor_evidence_unavailable', 'cannot verify applied batches at the safe head',
+          { deferredClaims: 0, resumedBatches: 0 });
+      }
+      if (proof) {
         const closed = await closeCycle(db, { cycleId: config.cycleId, workerId: config.workerId,
           nowMs: now(), status: 'stopped', stopReason: 'cursor_advanced_by_other_cycles' });
         if (!closed.closed) throw new Error('idle_cycle_close_refused');
         await releaseCycleLease(db, { cycleId: config.cycleId, workerId: config.workerId, nowMs: now() });
-        const next = await resolveEffectiveCycleId(db, day, log);
+        const next = await resolveEffectiveCycleId(db, proof.day, log);
         if (next.kind !== 'ok') throw new Error('idle_cycle_supersede_' + next.reason);
         log(`CYCLE SUPERSEDE: applied batches advanced ${config.cycleId} to ${observation.nextFinalizedCursor}, continuing as ${next.cycleId}`);
         config = { ...config, cycleId: next.cycleId };
