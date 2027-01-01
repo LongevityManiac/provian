@@ -31,6 +31,11 @@ if ! cmp -s provian-agent-sdk/src/receipt-request.ts src/core/meter/receipt-requ
   echo "check-pe-export-wire-parity: DRIFT src/core/meter/receipt-request.ts differs from provian-agent-sdk/src/receipt-request.ts (or is missing)"
   drift=1
 fi
+# The app reads a halt link by the same rules the SDK writes one.
+if ! cmp -s provian-agent-sdk/src/agent-halt-link.ts src/core/agents/agent-halt-link.ts; then
+  echo "check-pe-export-wire-parity: DRIFT src/core/agents/agent-halt-link.ts differs from provian-agent-sdk/src/agent-halt-link.ts (or is missing)"
+  drift=1
+fi
 # Each package's keccak adapter exists beside its copy. The SDK's and the app's are identical; the
 # relay's uses its own library.
 if ! cmp -s provian-agent-sdk/src/export-hash.ts src/core/meter/export-hash.ts || [ ! -f provian-backend/src/core/meter/export-hash.ts ]; then

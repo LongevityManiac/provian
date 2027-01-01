@@ -179,7 +179,9 @@ export type AppParamList = {
 
     // Agent Stack
     AgentHub: undefined;
-    AgentDetail: { agentId: string };
+    /** `agentWalletId` picks the agent when the caller knows it: an agent chooses its own `agentId`. */
+    AgentDetail: { agentId: string; agentWalletId?: string };
+    AgentHaltLink: { a: string };
     LinkAccept: { inviteId: string; agentWalletId?: string };
     ConnectAgent: { mode?: 'device' | 'agent' | 'codeHost' } | undefined;
     RecoverAgent: { walletId: string; agentName?: string };

@@ -6231,5 +6231,17 @@
       "refused": "Le lien est incomplet ou demande quelque chose que Provian n’accepte pas. Aucun reçu n’a été créé et rien n’a été envoyé. Revenez à l’application et réessayez.",
       "refusedCode": "Pour le développeur de l’application : {{code}}"
     }
+  },
+  "agentHaltLink": {
+    "title": "Arrêter un agent à tous les points d'accès",
+    "checking": "Vérification : {{agent}} est-il à vous ?",
+    "notOwnerTitle": "Seul le propriétaire de l'agent peut faire cela",
+    "notOwner": "{{agent}} n'est pas lié à ce portefeuille. Seul son propriétaire peut l'arrêter à tous les points d'accès. Si c'est vous, rouvrez le lien avec le portefeuille auquel l'agent est lié.",
+    "noAgentTitle": "Aucun agent ne porte ce nom",
+    "noAgent": "Aucun agent n'a réservé {{agent}}. Vérifiez l'adresse auprès de la personne qui vous a donné le lien.",
+    "unknownTitle": "Impossible de vérifier cet agent",
+    "unknown": "Provian n'a pas pu savoir si {{agent}} est à vous. Rien n'a changé. Vérifiez votre connexion et réessayez.",
+    "refusedTitle": "Ce lien ne peut pas être utilisé",
+    "refused": "Le lien n'indique aucun agent. Rien n'a changé. Retournez là où vous l'avez trouvé et réessayez."
   }
 }

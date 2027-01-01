@@ -6231,5 +6231,17 @@
       "refused": "Tautannya tidak lengkap atau meminta sesuatu yang tidak diterima Provian. Tidak ada tanda terima yang dibuat dan tidak ada yang dikirim. Kembali ke aplikasi dan coba lagi.",
       "refusedCode": "Untuk pengembang aplikasi: {{code}}"
     }
+  },
+  "agentHaltLink": {
+    "title": "Hentikan agen di setiap gerbang",
+    "checking": "Memeriksa apakah {{agent}} milik Anda…",
+    "notOwnerTitle": "Hanya pemilik agen yang bisa melakukan ini",
+    "notOwner": "{{agent}} tidak tertaut ke dompet ini. Hanya pemiliknya yang bisa menghentikannya di setiap gerbang. Jika itu Anda, buka lagi tautan ini dengan dompet yang tertaut ke agen tersebut.",
+    "noAgentTitle": "Tidak ada agen dengan nama ini",
+    "noAgent": "Belum ada agen yang mengklaim {{agent}}. Tanyakan alamat yang benar kepada pemberi tautan.",
+    "unknownTitle": "Agen ini tidak bisa diperiksa",
+    "unknown": "Provian tidak bisa memastikan apakah {{agent}} milik Anda. Tidak ada yang berubah. Periksa koneksi Anda lalu coba lagi.",
+    "refusedTitle": "Tautan ini tidak bisa digunakan",
+    "refused": "Tautan ini tidak menyebutkan agen. Tidak ada yang berubah. Kembali ke tempat Anda menemukannya lalu coba lagi."
   }
 }

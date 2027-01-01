@@ -65,7 +65,7 @@ import { kickMailboxReceiver, startPhoneMeter } from '../core/meter/phoneMeterRu
 import { startReturnOutbox } from '../core/presentation/returnOutboxRuntime';
 import { legalAcceptanceCurrent } from '../core/legal/legalAcceptance';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { deepLinkValidator, matchesPath, isPromiseImportLink, isWebAppLink, isChallengeLink, isPairingLink, isReceiptRequestLink } from '../core/navigation/deepLinkValidator';
+import { deepLinkValidator, matchesPath, isPromiseImportLink, isWebAppLink, isChallengeLink, isPairingLink, isReceiptRequestLink, isAgentHaltLink } from '../core/navigation/deepLinkValidator';
 import { challengeFromLinkFragment } from '../core/presentation/challengeLink';
 import type { ProtectedNavTarget } from './pendingProtectedNav';
 import PromiseService from '../core/promises/PromiseService';
@@ -101,6 +101,7 @@ import withWebVault from '../platform/withWebVault';
 import {
     AgentHubScreen,
     AgentDetailScreen,
+    AgentHaltLinkScreen,
     LinkAcceptScreen,
     ConnectAgentScreen,
     RecoverAgentScreen,
@@ -340,12 +341,15 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
             // A gate's challenge (provian.ai/present#c=…) opens the present-and-burn screen with the
             // request filled in; a computer pairing code (provian.ai/pair/scan#code=…) opens pairing.
             // An app asking for a work receipt (app.provian.ai/receipt-request#r=…) opens its request; the
-            // screen itself says when a request can't be used.
+            // screen itself says when a request can't be used. A link to an agent's halt control
+            // (app.provian.ai/agent-halt#a=…) opens the screen that checks whose agent it is; it halts nothing.
             // All need a wallet and sit behind the lock.
-            if (isChallengeLink(parsed) || isPairingLink(parsed) || isReceiptRequestLink(parsed)) {
+            if (isChallengeLink(parsed) || isPairingLink(parsed) || isReceiptRequestLink(parsed) || isAgentHaltLink(parsed)) {
                 let target: ProtectedNavTarget | null = null;
                 if (isReceiptRequestLink(parsed)) {
                     target = { screen: 'ReceiptRequest', params: { r: parsed.params.r } };
+                } else if (isAgentHaltLink(parsed)) {
+                    target = { screen: 'AgentHaltLink', params: { a: parsed.params.a } };
                 } else if (isChallengeLink(parsed)) {
                     const envelope = challengeFromLinkFragment(parsed.params.c ?? '');
                     if (envelope) target = { screen: 'HumanPresentment', params: { challengeEnvelope: envelope, source: 'link' } };
@@ -427,7 +431,7 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
         void startDeferredInviteCheck();
     }, [hasHydrated, onboardingComplete]);
 
-    // Replay a challenge, pairing or receipt-request link that arrived before onboarding finished. It
+    // Replay a challenge, pairing, receipt-request or agent-halt link that arrived before onboarding finished. It
     // is tried again on every navigation, so it opens once the setup screens have made way for the app.
     useEffect(() => {
         replayHeldLink();
@@ -629,6 +633,7 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                 {/* Agent Stack */}
                 <Stack.Screen name="AgentHub" component={AgentHubScreen} />
                 <Stack.Screen name="AgentDetail" component={AgentDetailScreen} />
+                <Stack.Screen name="AgentHaltLink" component={AgentHaltLinkScreen} />
                 <Stack.Screen name="LinkAccept" component={LinkAcceptScreen} />
                 <Stack.Screen name="ConnectAgent" component={ConnectAgentScreen} />
                 <Stack.Screen name="RecoverAgent" component={RecoverAgentScreen} />

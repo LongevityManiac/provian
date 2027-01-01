@@ -11,6 +11,13 @@ describe('OwnerHaltCard wiring', () => {
     expect(read('provian-backend/src/server.ts')).toMatch(/isHalted\(db, doc\.id\)\.catch\(\(\) => null\)/);
   });
 
+  it('opens the agent a halt link resolved to by its wallet, since an agent chooses its own id', () => {
+    const screen = read('src/screens/Agent/AgentDetailScreen.tsx');
+    expect(screen).toContain('resolveAgentDetailSource(agentWalletId ?? agentId, linked_agents.map((a) => (agentWalletId === undefined ? a.agent_id : a.wallet_id)))');
+    // The page takes nothing else from a link: no action, and nothing chosen in advance.
+    expect(read('src/navigation/types.ts')).toContain('AgentDetail: { agentId: string; agentWalletId?: string };');
+  });
+
   it('sends the signed request alone: no account credential authorizes a halt', () => {
     const relay = read('src/services/RelayAPIService.ts');
     const send = relay.slice(relay.indexOf('async sendOwnerHalt'), relay.indexOf('async endAgentLink'));

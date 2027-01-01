@@ -6231,5 +6231,17 @@
       "refused": "El enlace está incompleto o pide algo que Provian no acepta. No se creó ningún recibo ni se envió nada. Vuelve a la aplicación e inténtalo de nuevo.",
       "refusedCode": "Para quien desarrolla la aplicación: {{code}}"
     }
+  },
+  "agentHaltLink": {
+    "title": "Detener un agente en todos los accesos",
+    "checking": "Comprobando si {{agent}} es tuyo…",
+    "notOwnerTitle": "Solo el dueño del agente puede hacer esto",
+    "notOwner": "{{agent}} no está vinculado a esta billetera. Solo su dueño puede detenerlo en todos los accesos. Si eres tú, vuelve a abrir el enlace con la billetera a la que está vinculado el agente.",
+    "noAgentTitle": "Ningún agente tiene este nombre",
+    "noAgent": "Ningún agente ha registrado {{agent}}. Confirma la dirección con quien te dio el enlace.",
+    "unknownTitle": "No se pudo comprobar este agente",
+    "unknown": "Provian no pudo saber si {{agent}} es tuyo. No cambió nada. Revisa tu conexión e inténtalo de nuevo.",
+    "refusedTitle": "Este enlace no se puede usar",
+    "refused": "El enlace no indica ningún agente. No cambió nada. Vuelve a donde lo encontraste e inténtalo de nuevo."
   }
 }

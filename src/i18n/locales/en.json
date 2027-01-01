@@ -6231,5 +6231,17 @@
       "refused": "The link is incomplete or asks for something Provian does not accept. No receipt was made and nothing was sent. Go back to the app and try again.",
       "refusedCode": "For the app's developer: {{code}}"
     }
+  },
+  "agentHaltLink": {
+    "title": "Stop an agent at every gate",
+    "checking": "Checking whether {{agent}} is yours…",
+    "notOwnerTitle": "Only the agent's owner can do this",
+    "notOwner": "{{agent}} isn't linked to this wallet. Only its owner can stop it at every gate. If that's you, open the link again with the wallet the agent is linked to.",
+    "noAgentTitle": "No agent has this name",
+    "noAgent": "No agent has claimed {{agent}}. Check the address with whoever gave you the link.",
+    "unknownTitle": "Couldn't check this agent",
+    "unknown": "Provian couldn't tell whether {{agent}} is yours. Nothing changed. Check your connection and try again.",
+    "refusedTitle": "This link can't be used",
+    "refused": "The link doesn't name an agent. Nothing changed. Go back to where you found it and try again."
   }
 }

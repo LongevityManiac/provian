@@ -6231,5 +6231,17 @@
       "refused": "O link está incompleto ou pede algo que a Provian não aceita. Nenhum recibo foi criado e nada foi enviado. Volte ao aplicativo e tente novamente.",
       "refusedCode": "Para quem desenvolve o aplicativo: {{code}}"
     }
+  },
+  "agentHaltLink": {
+    "title": "Parar um agente em todos os portões",
+    "checking": "Verificando se {{agent}} é seu…",
+    "notOwnerTitle": "Só o dono do agente pode fazer isso",
+    "notOwner": "{{agent}} não está vinculado a esta carteira. Só o dono pode pará-lo em todos os portões. Se for você, abra o link de novo com a carteira à qual o agente está vinculado.",
+    "noAgentTitle": "Nenhum agente tem este nome",
+    "noAgent": "Nenhum agente registrou {{agent}}. Confirme o endereço com quem passou o link.",
+    "unknownTitle": "Não foi possível verificar este agente",
+    "unknown": "A Provian não conseguiu saber se {{agent}} é seu. Nada mudou. Verifique sua conexão e tente de novo.",
+    "refusedTitle": "Este link não pode ser usado",
+    "refused": "O link não indica nenhum agente. Nada mudou. Volte para onde o encontrou e tente de novo."
   }
 }

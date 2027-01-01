@@ -6231,5 +6231,17 @@
       "refused": "Kiungo hakijakamilika au kinaomba kitu ambacho Provian haikubali. Hakuna risiti iliyotengenezwa na hakuna kilichotumwa. Rudi kwenye programu na ujaribu tena.",
       "refusedCode": "Kwa msanidi wa programu: {{code}}"
     }
+  },
+  "agentHaltLink": {
+    "title": "Simamisha wakala kwenye kila lango",
+    "checking": "Inaangalia kama {{agent}} ni wako…",
+    "notOwnerTitle": "Mmiliki wa wakala pekee ndiye anayeweza kufanya hivi",
+    "notOwner": "{{agent}} hajaunganishwa na pochi hii. Mmiliki wake pekee ndiye anayeweza kumsimamisha kwenye kila lango. Ikiwa ni wewe, fungua kiungo tena kwa pochi iliyounganishwa na wakala huyo.",
+    "noAgentTitle": "Hakuna wakala mwenye jina hili",
+    "noAgent": "Hakuna wakala aliyechukua {{agent}}. Thibitisha anwani na aliyekupa kiungo.",
+    "unknownTitle": "Wakala huyu hakuweza kuangaliwa",
+    "unknown": "Provian haikuweza kujua kama {{agent}} ni wako. Hakuna kilichobadilika. Angalia muunganisho wako kisha ujaribu tena.",
+    "refusedTitle": "Kiungo hiki hakiwezi kutumika",
+    "refused": "Kiungo hakitaji wakala yeyote. Hakuna kilichobadilika. Rudi ulikokipata kisha ujaribu tena."
   }
 }

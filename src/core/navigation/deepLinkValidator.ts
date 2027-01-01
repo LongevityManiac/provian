@@ -17,6 +17,7 @@
  * identically on device and under the Node test runner, so the tests are
  * faithful to runtime.
  */
+import { readHaltLinkAgent } from '../agents/agent-halt-link';
 import { RECEIPT_REQUEST_MAX_CHARS } from '../meter/receipt-request';
 import { CHALLENGE_LINK_MAX_LEN } from '../presentation/gateWire';
 
@@ -76,13 +77,27 @@ const WEB_APP_FORMS: Record<string, Record<string, RegExp>> = {
     [PAIRING_LINK_PATH]: PAIRING_LINK_FORM,
 };
 /**
- * Another app's request for a work receipt: `https://app.provian.ai/receipt-request#r=…`, or
- * `provian://receipt-request#r=…` straight to the phone app. A link to this path that carries
- * anything else still opens the request screen, with an empty `r`, so the person is told why
- * nothing happens.
+ * Links another app or site makes, each with one value in its fragment:
+ *   receipt-request#r=…   asks for a work receipt
+ *   agent-halt#a=…        names an agent whose owner may want to halt it
+ * Both open at `https://app.provian.ai/<name>` and, straight to the phone app, `provian://<name>`. A
+ * link that carries anything else still opens its screen, with an empty value, so the person is told
+ * why nothing happens.
  */
-const RECEIPT_REQUEST_HOST = 'receipt-request';
-const RECEIPT_REQUEST_PATH = `/${RECEIPT_REQUEST_HOST}`;
+const RECEIPT_REQUEST = 'receipt-request';
+const AGENT_HALT = 'agent-halt';
+const ASKING_LINKS = {
+    [RECEIPT_REQUEST]: { key: 'r', accepts: (r: string) => r.length <= RECEIPT_REQUEST_MAX_CHARS && BASE64URL.test(r) },
+    [AGENT_HALT]: { key: 'a', accepts: (a: string) => readHaltLinkAgent(a) !== null },
+} as const;
+type AskingLink = keyof typeof ASKING_LINKS;
+
+/** Which of those links this address is, if any. */
+function askingLinkAt(scheme: string, host: string, pathname: string): AskingLink | null {
+    const names = [RECEIPT_REQUEST, AGENT_HALT] as const;
+    if (scheme === HTTPS_SCHEME) return host === WEB_APP_HTTPS_HOST ? names.find((name) => isExactPath(pathname, `/${name}`)) ?? null : null;
+    return scheme === PROVIAN_SCHEME && isExactPath(pathname, '') ? names.find((name) => host === name) ?? null : null;
+}
 /** The camera-openable provian.ai links whose payload rides only the fragment. */
 const SITE_FRAGMENT_FORMS: Record<string, Record<string, RegExp>> = {
     [CHALLENGE_LINK_PATH]: CHALLENGE_LINK_FORM,
@@ -212,11 +227,12 @@ export function deepLinkValidator(url: string): ParsedDeepLink | null {
         return null;
     }
     const { scheme, host, pathname, query, fragment: rawFragment } = parts;
-    if (scheme === HTTPS_SCHEME ? host === WEB_APP_HTTPS_HOST && isExactPath(pathname, RECEIPT_REQUEST_PATH)
-        : scheme === PROVIAN_SCHEME && host === RECEIPT_REQUEST_HOST && isExactPath(pathname, '')) {
-        const r = query === '' && rawFragment.length <= RECEIPT_REQUEST_MAX_CHARS + 2 ? /^r=([A-Za-z0-9_-]+)$/.exec(rawFragment)?.[1] ?? '' : '';
-        const path = scheme === HTTPS_SCHEME ? RECEIPT_REQUEST_PATH : '';
-        return { scheme, host, pathname: path, params: { r }, fragment: '', rawUrl: `${scheme}://${host}${path}` };
+    const asking = askingLinkAt(scheme, host, pathname);
+    if (asking !== null) {
+        const { key, accepts } = ASKING_LINKS[asking];
+        const value = query === '' && rawFragment.startsWith(`${key}=`) ? rawFragment.slice(key.length + 1) : '';
+        const path = scheme === HTTPS_SCHEME ? `/${asking}` : '';
+        return { scheme, host, pathname: path, params: { [key]: accepts(value) ? value : '' }, fragment: '', rawUrl: `${scheme}://${host}${path}` };
     }
     let isPromiseImport = false;
 
@@ -335,8 +351,12 @@ export function isPairingLink(deepLink: ParsedDeepLink): boolean {
 
 /** Another app's request for a work receipt; the encoded request is `params.r`, empty when the link is broken. */
 export function isReceiptRequestLink(deepLink: ParsedDeepLink): boolean {
-    return (deepLink.scheme === HTTPS_SCHEME && deepLink.host === WEB_APP_HTTPS_HOST && deepLink.pathname === RECEIPT_REQUEST_PATH)
-        || (deepLink.scheme === PROVIAN_SCHEME && deepLink.host === RECEIPT_REQUEST_HOST);
+    return askingLinkAt(deepLink.scheme, deepLink.host, deepLink.pathname) === RECEIPT_REQUEST;
+}
+
+/** A link to an agent's halt control; the agent's wallet id or hostname is `params.a`, empty when the link is broken. */
+export function isAgentHaltLink(deepLink: ParsedDeepLink): boolean {
+    return askingLinkAt(deepLink.scheme, deepLink.host, deepLink.pathname) === AGENT_HALT;
 }
 
 /** True iff this parsed link is the web app's own form (app.provian.ai/p or /link). */

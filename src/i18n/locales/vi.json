@@ -6231,5 +6231,17 @@
       "refused": "Liên kết không đầy đủ hoặc yêu cầu điều mà Provian không chấp nhận. Không có biên nhận nào được tạo và không có gì được gửi đi. Hãy quay lại ứng dụng và thử lại.",
       "refusedCode": "Dành cho nhà phát triển ứng dụng: {{code}}"
     }
+  },
+  "agentHaltLink": {
+    "title": "Chặn một tác nhân tại mọi cổng",
+    "checking": "Đang kiểm tra {{agent}} có phải của bạn không…",
+    "notOwnerTitle": "Chỉ chủ sở hữu tác nhân mới làm được việc này",
+    "notOwner": "{{agent}} không liên kết với ví này. Chỉ chủ sở hữu mới có thể chặn tác nhân này tại mọi cổng. Nếu đó là bạn, hãy mở lại liên kết bằng ví đã liên kết với tác nhân.",
+    "noAgentTitle": "Không có tác nhân nào mang tên này",
+    "noAgent": "Chưa có tác nhân nào đăng ký {{agent}}. Hãy hỏi lại địa chỉ với người đã đưa bạn liên kết.",
+    "unknownTitle": "Không kiểm tra được tác nhân này",
+    "unknown": "Provian không xác định được {{agent}} có phải của bạn không. Không có gì thay đổi. Hãy kiểm tra kết nối rồi thử lại.",
+    "refusedTitle": "Không thể dùng liên kết này",
+    "refused": "Liên kết không nêu tác nhân nào. Không có gì thay đổi. Hãy quay lại nơi bạn thấy liên kết và thử lại."
   }
 }

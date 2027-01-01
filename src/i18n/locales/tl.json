@@ -6231,5 +6231,17 @@
       "refused": "Kulang ang link o may hinihingi itong hindi tinatanggap ng Provian. Walang ginawang resibo at walang ipinadala. Bumalik sa app at subukan muli.",
       "refusedCode": "Para sa developer ng app: {{code}}"
     }
+  },
+  "agentHaltLink": {
+    "title": "Pahintuin ang isang agent sa bawat gate",
+    "checking": "Tinitingnan kung sa iyo ang {{agent}}…",
+    "notOwnerTitle": "Ang may-ari lang ng agent ang makakagawa nito",
+    "notOwner": "Hindi naka-link ang {{agent}} sa wallet na ito. Ang may-ari lang nito ang makakapagpahinto rito sa bawat gate. Kung ikaw iyon, buksan muli ang link gamit ang wallet kung saan naka-link ang agent.",
+    "noAgentTitle": "Walang agent na may ganitong pangalan",
+    "noAgent": "Wala pang agent na kumuha ng {{agent}}. Kumpirmahin ang address sa nagbigay sa iyo ng link.",
+    "unknownTitle": "Hindi nasuri ang agent na ito",
+    "unknown": "Hindi matukoy ng Provian kung sa iyo ang {{agent}}. Walang nagbago. Tingnan ang iyong koneksiyon at subukan muli.",
+    "refusedTitle": "Hindi magagamit ang link na ito",
+    "refused": "Walang tinutukoy na agent ang link. Walang nagbago. Bumalik kung saan mo ito nakita at subukan muli."
   }
 }

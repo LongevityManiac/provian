@@ -835,6 +835,8 @@ export type { RobotsRule } from './robots';
 // An owner halts their agent at every gate, or lifts the halt.
 export { haltAgent, liftAgentHalt, ownerHaltSigningText, ownerKeySigner, OwnerHaltRequestError } from './owner-halt';
 export type { OwnerHaltAction, OwnerHaltRequest, OwnerHaltResult } from './owner-halt';
+export { agentHaltLink, readHaltLinkAgent, AGENT_HALT_URL } from './agent-halt-link';
+export type { HaltLinkAgent } from './agent-halt-link';
 
 // Work receipts (provian.receipt.v1, docs/WORK_RECEIPTS.md): the format and a checker that needs no
 // account, no wallet and no Provian server.
