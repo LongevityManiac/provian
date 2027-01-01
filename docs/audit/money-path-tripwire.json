@@ -229,7 +229,7 @@
     "provian-agent-sdk/src/x402-signer.test.ts": "804aba2da406dc06443f86cbdc121cfcc0dc4764b36e310a43b368b2df02f197",
     "provian-agent-sdk/src/x402-signer.ts": "ad3dfcdbbd557ca3457401454b584c3b103a94559a3247739655060894a63dd1",
     "provian-agent-sdk/src/zerox-swap-guard.ts": "02be3b8622b9ee7812a6ba554bb77e964e013ff954fd64805ced3ed39a91e02a",
-    "provian-backend/data/jurisdiction/blocked-ranges.json": "4489a5eacd7ac43e1ff87a3acc9993825cfc2f538d336d330cd8293c0a5267d6",
+    "provian-backend/data/jurisdiction/blocked-ranges.json": "93513fb70f8450741ce761018fea401405178e799a504fc70530d61c7728a2be",
     "provian-backend/scripts/recourse-break-authority.ts": "38ff1959da6da02d54e96873c9d5bc9a3fc6f8a6c0d32f07658d7bd2c4724546",
     "provian-backend/scripts/recourse-break-entitlements.ts": "d0ec90ab796260a15fc5f5e66331da4027ba19ae8a76bbff8ab03a4e70df1012",
     "provian-backend/scripts/recourse-determinations.ts": "1b3248fdcad222f3eac5e311a7bb85862ead2fab62d3627426e175fe925250e4",
