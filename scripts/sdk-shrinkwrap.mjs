@@ -16,7 +16,8 @@
 //
 //   node scripts/sdk-shrinkwrap.mjs --check      refuse drift (the default)
 //   node scripts/sdk-shrinkwrap.mjs --write      rewrite the committed copy from the lockfile
-//   node scripts/sdk-shrinkwrap.mjs --stage      stage the release lock and enable bundling (prepack)
+//   node scripts/sdk-shrinkwrap.mjs --stage      stage the release lock and enable bundling (prepack); refuses when
+//                                                what is installed, and would be bundled, is not what package.json asks for
 //   node scripts/sdk-shrinkwrap.mjs --unstage    restore the development manifest and lock (postpack)
 //   node scripts/sdk-shrinkwrap.mjs --self-test  show every check refusing a violating input
 import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -143,6 +144,23 @@ export function problems({ pkg, lock, release }) {
   return out;
 }
 
+/**
+ * Every reason the installed dependencies are not the ones package.json pins. They are bundled as they lie
+ * in node_modules, so a copy left from an older install would ship under the new version's name.
+ */
+export function bundleProblems(pkg, installedVersion) {
+  return Object.entries(pkg.dependencies ?? {}).flatMap(([name, range]) => {
+    const version = installedVersion(name);
+    if (version === null) return [`${name} is not installed, so it can't be bundled (run npm ci in ${project})`];
+    return satisfies(version, range) ? [] : [`${name} ${version} is installed and would be bundled, but package.json asks for ${range} (run npm ci in ${project})`];
+  });
+}
+
+function installedVersion(name) {
+  const file = path.join(directory, 'node_modules', name, 'package.json');
+  return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).version : null;
+}
+
 function load() {
   return {
     pkg: JSON.parse(readFileSync(PACKAGE_JSON, 'utf8')),
@@ -222,10 +240,15 @@ function selfTest() {
   }
   const devShipped = deriveShrinkwrap({ ...clone(base.lock), packages: { ...clone(base.lock).packages, 'node_modules/only-for-dev': { version: '1.0.0', resolved: 'x', integrity: 'y', dev: true } } });
   if (devShipped.packages['node_modules/only-for-dev']) { console.error('sdk-shrinkwrap self-test: a development-only entry would ship'); failed += 1; }
+  const pinned = { dependencies: { a: '1.34.0', b: '^2.1.0' } };
+  const installs = [[{ a: '1.34.0', b: '2.4.0' }, 0], [{ a: '1.31.0', b: '2.4.0' }, 1], [{ b: '2.4.0' }, 1], [{ a: '1.34.0', b: '3.0.0' }, 1]];
+  for (const [have, want] of installs) {
+    if (bundleProblems(pinned, (name) => have[name] ?? null).length !== want) { console.error(`sdk-shrinkwrap self-test: bundling ${JSON.stringify(have)} should give ${want} refusals`); failed += 1; }
+  }
   const ranges = [['1.2.3', '1.2.3', true], ['1.2.4', '1.2.3', false], ['1.9.0', '^1.2.3', true], ['2.0.0', '^1.2.3', false], ['1.2.2', '^1.2.3', false], ['0.3.9', '^0.3.1', true], ['0.4.0', '^0.3.1', false], ['1.2.3', '>=1.0.0', false], ['1.2.3', '*', false]];
   for (const [v, r, want] of ranges) if (satisfies(v, r) !== want) { console.error(`sdk-shrinkwrap self-test: satisfies(${v}, ${r}) should be ${want}`); failed += 1; }
   if (failed) process.exit(1);
-  console.log(`sdk-shrinkwrap self-test: ok (${cases.length + 2 + ranges.length} violating inputs refused or ranges decided)`);
+  console.log(`sdk-shrinkwrap self-test: ok (${cases.length + 2 + installs.length + ranges.length} violating inputs refused or ranges decided)`);
 }
 
 const mode = process.argv[2] ?? '--check';
@@ -238,6 +261,11 @@ else if (mode === '--write') {
   console.log(`sdk-shrinkwrap: wrote ${rel(RELEASE)}`);
 } else if (mode === '--stage') {
   const pkg = check();
+  const stale = bundleProblems(pkg, installedVersion);
+  if (stale.length) {
+    for (const p of stale) console.error(`sdk-shrinkwrap: ${p}`);
+    process.exit(1);
+  }
   // Keep bundling out of dependency installation, where it can make npm revisit
   // the locked peer graph. Pack the runtime tree that npm ci already installed.
   copyFileSync(PACKAGE_JSON, MANIFEST_BACKUP, constants.COPYFILE_EXCL);
