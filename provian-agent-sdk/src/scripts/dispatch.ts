@@ -4,9 +4,9 @@
  *
  * npm exec / npx resolves a multi-bin package by looking for a bin whose name
  * matches the package name with the scope stripped ("agent-sdk"). Without this
- * bin, `npx @provian/agent-sdk@1.33.0 <command>` fails with "could not determine
+ * bin, `npx @provian/agent-sdk@1.33.1 <command>` fails with "could not determine
  * executable to run" - and every doc, in-code help string, and relay email
- * template invokes the SDK exactly that way (`npx @provian/agent-sdk@1.33.0
+ * template invokes the SDK exactly that way (`npx @provian/agent-sdk@1.33.1
  * register-device --agent-token <token>`, `... request-link --token <t>`).
  *
  * This dispatcher makes the documented form real: it maps the first argument
@@ -15,6 +15,7 @@
  * with the remaining args, propagating the exit code. An act verb with no bin of
  * its own (`receipt-publish`, `signed-fetch`, …) runs through `act.js`.
  */
+import { ensureObserverForCommand } from '../observer/restart-hook';
 import { resolveActVerb } from '../act-verbs';
 import { cliCommand } from '../cli-command';
 import { spawn } from '../quiet-child';
@@ -130,6 +131,7 @@ function main(): void {
   }
 
   if (resolution.kind === 'exit') {
+    if (resolution.exitCode === 0) ensureObserverForCommand(process.argv[2]);
     (resolution.exitCode === 0 ? console.log : console.error)(resolution.message);
     process.exit(resolution.exitCode);
     return;
@@ -151,6 +153,6 @@ function main(): void {
   });
 }
 
-if (isDirectCliEntry(module)) {
+if (isDirectCliEntry(module, 'dispatch')) {
   main();
 }

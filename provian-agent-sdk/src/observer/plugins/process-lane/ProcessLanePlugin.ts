@@ -27,13 +27,14 @@
  * counts and privacy-classed origins reach a PE.
  */
 
+import { DIRECT_LAUNCHER_GUIDANCE } from '../../launcher-guidance';
 import * as os from 'os';
 import * as path from 'path';
 import * as fs from 'fs';
 import type { ObserverPlugin, PECommitOutcome } from '../PluginInterface';
 import type { ProvianObserver } from '../../ProvianObserver';
 import type { PluginContribution, PluginPE, SessionState } from '../../types';
-import { ProgramWitnessRegistry } from '../../program-witness';
+import { ProgramWitnessRegistry, directWitnessReady } from '../../program-witness';
 import { writeLocal } from '../../program-witness';
 import { createHash } from 'crypto';
 import { defaultSnapshotReader, LinuxLauncherSubtreeReader, scanLinuxLight, readLinuxProcEntry, processStartedAtMs, type ProcEntry, type ProcSnapshot, type SnapshotReader } from './snapshot';
@@ -195,6 +196,8 @@ export interface ProcessLaneOptions {
   readonly identifyProgram?: (entry: { pid: number; args: string; argv?: readonly string[]; exe?: string }) => string | null;
   /** True when this agent has another lane (then this lane is inert). Default: the registry holds a program. */
   readonly otherLaneActive?: () => boolean;
+  /** Automatic provider sessions do not have a program registration. */
+  readonly sessionRecordedSince?: (sinceMs: number) => boolean;
   /** On an agent's machine: claim it for this lane before a command mints (false: the session files hold
    *  it, and the command is not minted here). Default: always this lane's. */
   readonly laneClaim?: () => boolean;
@@ -311,7 +314,7 @@ export const PROCESS_LANE_NO_LAUNCHER_INSTRUCTION =
   + 'From your own session, as an ordinary command, run ' + cliPrefix(true) + ' process-lane record once. Keep the observer running. Never declare work or submit PEs.';
 /** The states that leave the agent an instruction in witness-action-required.json (the flagged ones;
  *  never the unshown suspicion). */
-const ACTION_STATES: ReadonlySet<ProcessLaneState> = new Set<ProcessLaneState>(['launcher_changed', 'launcher_not_seen', 'no_launcher']);
+const ACTION_STATES: ReadonlySet<ProcessLaneState> = new Set<ProcessLaneState>(['launcher_changed', 'launcher_not_seen', 'no_launcher', 'launcher_unsupported']);
 
 const sha = (v: string): string => createHash('sha256').update(v, 'utf8').digest('hex');
 
@@ -374,6 +377,7 @@ export class ProcessLanePlugin implements ObserverPlugin {
   private record: LauncherRecord | null = null;
   private recordKey = '';
   private inert = false;
+  private awaitingTool = false;
   private state: ProcessLaneState = 'no_launcher';
   private lastConfigAtMs = -Infinity;
   private lastDiscoveryAtMs = -Infinity;
@@ -502,6 +506,19 @@ export class ProcessLanePlugin implements ObserverPlugin {
     const file = this.opts.launcherFile ?? processLauncherPath();
     const rec = readLauncherRecord(file);
     const key = rec ? launcherRecordKey(rec) : '';
+    // Inert is a minting decision. A registration, listener or lane claim alone
+    // cannot prove that the replacement lane has observed a tool response.
+    this.awaitingTool = rec?.mode === 'direct';
+    if (this.awaitingTool && rec) {
+      const dir = this.opts.stateDir ?? path.dirname(file);
+      if (this.inert) try {
+        const programs = new ProgramWitnessRegistry(path.join(dir, 'program-witnesses.json')).programs();
+        this.awaitingTool = programs.length
+          ? !directWitnessReady(programs, rec.recorded_at_ms)
+          : !this.opts.sessionRecordedSince?.(rec.recorded_at_ms);
+      } catch { /* A missing or unreadable registry cannot demonstrate recovery. */ }
+      if (this.awaitingTool && this.stateWritten === 'launcher_unsupported') this.ensureDirectNotice(dir);
+    }
     if (key !== this.recordKey) {
       // A (re-)record applies to roots first seen from now on; a process is classified once, when
       // it is first seen, so nothing already tracked is re-judged and nothing new is lost to a
@@ -900,7 +917,7 @@ export class ProcessLanePlugin implements ObserverPlugin {
       }
       this.lastTickAtMs = now;
       if (this.platform !== 'linux' && this.platform !== 'darwin' && !this.opts.reader) { this.setState('unsupported_platform'); return; }
-      if (this.inert) { this.forgetSightings(); this.setState('inert_other_lane'); this.lastPollAtMs = now; return; }
+      if (this.inert) { this.forgetSightings(); this.setState(this.awaitingTool ? 'launcher_unsupported' : 'inert_other_lane'); this.lastPollAtMs = now; return; }
       // With no record the lane reads nothing, so the next discovery has no "previous read" to go by.
       // A record this version cannot read (`launcherRecordStatus` 'stale') is no usable record: `no_launcher`, never a
       // harness change. The fix is the same one command.
@@ -1104,6 +1121,20 @@ export class ProcessLanePlugin implements ObserverPlugin {
     this.setState('active');
   }
 
+  private ensureDirectNotice(dir: string): void {
+    const file = path.join(dir, 'witness-action-required.json');
+    try {
+      if (fs.existsSync(file)) {
+        const current = JSON.parse(fs.readFileSync(file, 'utf8'));
+        // Preserve active format-repair instructions. Commons yields to capture
+        // and refreshes its own notice once this one clears.
+        if (current.programs?.length || (current.instruction && current.lane !== 'process' && current.lane !== 'commons')) return;
+        if (current.lane === 'process' && current.state === 'launcher_unsupported' && current.instruction === DIRECT_LAUNCHER_GUIDANCE) return;
+      }
+      writeLocal(file, { instruction: DIRECT_LAUNCHER_GUIDANCE, lane: 'process', state: 'launcher_unsupported' });
+    } catch { /* Retry at the next config refresh, never in the fast polling loop. */ }
+  }
+
   /** `sinceMs`: when the state began, if earlier than now (a restored flag). `cause`: launcher_changed's. */
   private setState(next: ProcessLaneState, sinceMs: number | null = null, cause: ChangeCause | null = null): void {
     if (next === this.state && this.stateWritten === next && cause === this.stateCause) return;
@@ -1134,7 +1165,8 @@ export class ProcessLanePlugin implements ObserverPlugin {
       try { writeLocal(actionFile, { instruction: PROCESS_LANE_NO_LAUNCHER_INSTRUCTION, lane: 'process', state: next }); } catch { /* best-effort */ }
       this.observer.log('warn', 'capture.process_no_launcher — no launcher recorded; the agent runs process-lane record once from its own session', {});
     } else if (next === 'launcher_unsupported') {
-      this.observer.log('warn', 'capture.process_launcher_unsupported — this harness hands each command to its child itself; the process lane cannot tell its commands from its own programs', {});
+      this.ensureDirectNotice(dir);
+      this.observer.log('warn', 'capture.process_launcher_unsupported — ' + DIRECT_LAUNCHER_GUIDANCE, {});
     }
     // Recovered, or a daemon restart found nothing to restore (a re-record while it was down, the lane
     // inert): remove an instruction this lane left. An unrecorded lane leaves its own (above). A flag that stands is restored first

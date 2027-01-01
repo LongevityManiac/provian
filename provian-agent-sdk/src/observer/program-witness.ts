@@ -1,3 +1,4 @@
+import { readLauncherRecord } from './plugins/process-lane/launcher';
 import { recognizeResponseObject } from './plugins/transcript/provider-formats';
 import { storeIdentity, validBinding, type EntryBinding } from './entry-continuity';
 /** machine-local, setup-fixed witnesses. No harness or provider catalog. */
@@ -57,6 +58,8 @@ export interface ProgramWitness {
   setupAtMs: number;
   baseline: Record<string, number>;
   readyAtMs?: number;
+  /** Local setup feedback only. Last explicit selection for a direct launcher. */
+  directSetupAtMs?: number;
 }
 export interface ObservedRecord { source: string; ordinal: number; record: unknown; atMs: number | null }
 export const programWitnessPath = (home = os.homedir()): string => path.join(home, '.provian', 'program-witnesses.json');
@@ -422,7 +425,7 @@ export function writeLocalText(file: string, json: string): void {
 /** Validation is read-only against actual records; it cannot accept a declared turn or PE. */
 export function configureProgram(raw: unknown, file = programWitnessPath(), now = Date.now(), approved?: EntryBinding): { program: ProgramWitness; records: number; calls: number; turns: number } {
   const p = parseProgramDescription(raw); const programs = readPrograms(file);
-  if (Object.prototype.hasOwnProperty.call(p,'binding') || Object.prototype.hasOwnProperty.call(p,'readyAtMs')) throw Error('A description cannot supply approval or prior observations');
+  if (Object.prototype.hasOwnProperty.call(p,'directSetupAtMs') || Object.prototype.hasOwnProperty.call(p,'binding') || Object.prototype.hasOwnProperty.call(p,'readyAtMs')) throw Error('A description cannot supply approval or prior observations');
   const oldBinding = programs.find(x => x.program === p.program)?.binding;
   const binding = approved ?? oldBinding;
   if (p.session?.providerRecords && !binding) throw Error('Standard records in a new store require an independently bound live program');
@@ -510,11 +513,21 @@ export function configureProgram(raw: unknown, file = programWitnessPath(), now 
     }
     if (records === 0 || calls === 0 || turns === 0) throw new Error(`description did not parse real tool turns (records=${records}, calls=${calls}, ends=${turns})`);
   }
-  const program: ProgramWitness = { ...p, ...(binding ? {binding} : {}), setupAtMs: previous?.setupAtMs ?? now, baseline: { ...baseline, ...(previous?.baseline ?? {}) }, ...(!binding && previous?.readyAtMs ? { readyAtMs: previous.readyAtMs } : {}) };
+  const launcher = readLauncherRecord(path.join(path.dirname(file), 'process-launcher.json'));
+  const selecting = launcher?.mode === 'direct';
+  const program: ProgramWitness = { ...p, ...(selecting ? { directSetupAtMs: now } : {}), ...(binding ? {binding} : {}), setupAtMs: previous?.setupAtMs ?? now, baseline: { ...baseline, ...(previous?.baseline ?? {}) }, ...(!binding && !selecting && previous?.readyAtMs ? { readyAtMs: previous.readyAtMs } : {}) };
   // A refresh keeps the original admission watermark and lane. Nothing is uploaded.
   writeLocal(file, [...programs.filter(x => x.program !== p.program), program]);
   return { program, records, calls, turns };
 }
+/** A stale success from another program must neither clear nor hold the setup notice.
+ * configureProgram appends the selected program, even for an existing registration. */
+export function directWitnessReady(programs: ProgramWitness[], since: number): boolean {
+  const selected = [...programs].reverse().find(p => (p.directSetupAtMs ?? -1) >= since)
+    ?? (programs.length === 1 ? programs[0] : undefined);
+  return !!selected?.readyAtMs && selected.readyAtMs >= Math.max(since, selected.directSetupAtMs ?? selected.setupAtMs);
+}
+
 export class ProgramWitnessRegistry {
   constructor(private readonly file = programWitnessPath()) {}
   programs(): ProgramWitness[] { return readPrograms(this.file); }
@@ -529,7 +542,14 @@ export class ProgramWitnessRegistry {
   }
   captured(program: string, lane: ProgramLane, atMs: number): void {
     const ps=this.programs(); const p=ps.find(x=>x.program===program);
-    if (!p || p.lane!==lane || p.readyAtMs) return;
+    if (!p || p.lane !== lane || (p.directSetupAtMs !== undefined && atMs < p.directSetupAtMs)) return;
+    if (p.readyAtMs) {
+      // A new launcher can use an existing registration. Refresh its readiness
+      // once on fresh work, without changing the admission watermark.
+      if (ps.length !== 1) return;
+      const rec = readLauncherRecord(path.join(path.dirname(this.file), 'process-launcher.json'));
+      if (rec?.mode !== 'direct' || p.readyAtMs >= rec.recorded_at_ms || atMs < rec.recorded_at_ms) return;
+    }
     p.readyAtMs=atMs; writeLocal(this.file,ps);
   }
   identify(p: PeerProcessEntry): string | null {

@@ -17,14 +17,15 @@
  * The private key is encrypted at rest with a passphrase. Provide it via
  * PROVIAN_KEYSTORE_PASSPHRASE (required for non-interactive runs) or you will
  * be prompted. There is NO cloud backup - back up the keystore yourself:
- * npx @provian/agent-sdk@1.33.0 export-agent-keystore./agent-keystore.backup.json
+ * npx @provian/agent-sdk@1.33.1 export-agent-keystore./agent-keystore.backup.json
  *
  * Usage:
- * npx @provian/agent-sdk@1.33.0 create-agent-wallet --accept-constitution
- * npx @provian/agent-sdk@1.33.0 create-agent-wallet --accept-constitution --name "Atlas" --platform sdk
- * PROVIAN_KEYSTORE_PASSPHRASE=... npx @provian/agent-sdk@1.33.0 create-agent-wallet --accept-constitution
+ * npx @provian/agent-sdk@1.33.1 create-agent-wallet --accept-constitution
+ * npx @provian/agent-sdk@1.33.1 create-agent-wallet --accept-constitution --name "Atlas" --platform sdk
+ * PROVIAN_KEYSTORE_PASSPHRASE=... npx @provian/agent-sdk@1.33.1 create-agent-wallet --accept-constitution
  */
 
+import { isDirectCliEntry } from './cli-entry';
 import { recordBindingAttempt } from '../recourse-binding-heal';
 import { hostname } from 'os';
 import { bindRecourseOwnership } from '../recourse';
@@ -420,11 +421,11 @@ async function main(): Promise<void> {
       console.log(`  Requested --backup FAILED: ${backupError}`);
     }
     console.log('  You have NOT backed up yet. Export an encrypted backup now:');
-    console.log('    npx @provian/agent-sdk@1.33.0 export-agent-keystore ./agent-keystore.backup.json\n');
+    console.log('    npx @provian/agent-sdk@1.33.1 export-agent-keystore ./agent-keystore.backup.json\n');
   }
 }
 
-main().catch((error) => {
+if (isDirectCliEntry(module)) void main().catch((error) => {
   console.error('Unexpected error:', error);
   process.exit(1);
 });

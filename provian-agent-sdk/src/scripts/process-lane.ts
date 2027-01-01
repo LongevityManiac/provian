@@ -7,6 +7,7 @@
  * change). Only hashes are written. `status` prints the lane's state as the observer last wrote it.
  */
 
+import { DIRECT_LAUNCHER_GUIDANCE } from '../observer/launcher-guidance';
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -44,7 +45,7 @@ const STATE_TEXT: Record<string, string> = {
   launcher_not_seen: 'flagged — no running program matches the recorded launcher; run `process-lane record` from your own harness',
   launcher_unconfirmed: 'checking — your harness is starting programs that do not start the recorded way; any provian command you run re-records it',
   launcher_changed: 'flagged — your harness changed how it starts commands; run `process-lane record` from your own harness',
-  launcher_unsupported: 'not witnessing — your harness hands each command to its child itself (in its command line, or from a long-lived shell), so the process lane cannot tell your commands from its own programs and mints nothing',
+  launcher_unsupported: DIRECT_LAUNCHER_GUIDANCE,
   unsupported_platform: 'off — this platform has no process table the lane can read',
 };
 
@@ -54,7 +55,7 @@ export function runProcessLaneCli(argv: readonly string[]): number {
     const outcome = recordLauncher({ source: 'record', force: true });
     if (outcome === 'recorded') {
       if (readLauncherRecord(processLauncherPath())?.mode === 'direct') {
-        console.log(`  Recorded the program that launches your commands. ${STATE_TEXT.launcher_unsupported}.`);
+        console.log(`  Recorded the program that launches your commands. ${STATE_TEXT.launcher_unsupported}`);
         return 0;
       }
       console.log('  Recorded the program that launches your commands. The observer picks it up within seconds.');

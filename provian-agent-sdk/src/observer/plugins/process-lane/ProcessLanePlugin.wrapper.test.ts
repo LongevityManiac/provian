@@ -7,6 +7,7 @@
  * sandbox runs two `sleep 2` loops of its own. Each claim carries its RED control.
  */
 
+import { configureProgram, ProgramWitnessRegistry } from '../../program-witness';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -440,6 +441,31 @@ describe(' — a launcher that hands the command to its child itself is unsuppor
     const report = buildCaptureHealthReport({ harnesses: [], cursorTotal: 0, lastVerdictAtMs: null, lastVerdict: 'idle', lastCaptureAtMs: null, sqliteReadable: true, nowMs: 0,
       process: { active: true, watching: false, actsEverSealed: false, lastActAtMs: null, state: plugin.getState() } });
     expect(captureBrokenReason(report)).toBe('process_launcher_unsupported');
+    const notice = path.join(h.dir, 'witness-action-required.json');
+    const action = JSON.parse(fs.readFileSync(notice, 'utf8'));
+    expect(action.state).toBe('launcher_unsupported');
+    expect(action.instruction).toMatch(/session files.*local model proxy.*OTel.*real tool call.*witness status.*setup_complete:true/);
+    await plugin.stop();
+    const reg = path.join(h.dir, 'program-witnesses.json');
+    const registry = new ProgramWitnessRegistry(reg);
+    configureProgram({ program:'other', lane:'otel', processNames:['other'] }, reg, 2);
+    registry.captured('other', 'otel', 3);
+    configureProgram({ program:'idle', lane:'otel', processNames:['idle'] }, reg, 4);
+    configureProgram({ program:'fixture', lane:'model_proxy', processNames:['fixture'] }, reg, 10);
+    registry.captured('fixture', 'model_proxy', 9); // predates this selection
+    registry.captured('fixture', 'otel', 11);
+    const restart = async () => (await run(tl, { launcherFile: h.launcherFile, dir: h.dir, otherLane: true })).plugin;
+    const waiting = await restart();
+    expect(waiting.getState()).toBe('launcher_unsupported');
+    expect(fs.existsSync(notice)).toBe(true);
+    expect(waiting.drainPEs()).toEqual([]);
+    registry.captured('fixture', 'model_proxy', 12);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(waiting.getState()).toBe('inert_other_lane');
+    expect(fs.existsSync(notice)).toBe(false);
+    await waiting.stop();
+    expect((await restart()).getState()).toBe('inert_other_lane');
+    expect(fs.existsSync(notice)).toBe(false);
     nextPid = 10_000;
     const t2 = new Timeline(); grokSession(t2);
     expect((await run(t2)).plugin.drainPEs()).toHaveLength(3);

@@ -493,7 +493,7 @@ export function probeHasWitnessableSource(probe: LocalInferenceProbe): boolean {
 
 /**
  * One human-readable line shared by the daemon startup log, `register-device`,
- * `npx @provian/agent-sdk@1.33.0 start`, and `npx @provian/agent-sdk@1.33.0 doctor` (single copy source).
+ * `npx @provian/agent-sdk@1.33.1 start`, and `npx @provian/agent-sdk@1.33.1 doctor` (single copy source).
  */
 export function describeLocalInferenceProbe(probe: LocalInferenceProbe): string {
   const parts: string[] = [];

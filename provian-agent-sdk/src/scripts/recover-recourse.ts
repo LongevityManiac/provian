@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { isDirectCliEntry } from './cli-entry';
 import { homedir } from 'os';
 import * as path from 'path';
 import { recoverRecourseAgent } from '../recourse-recovery';
@@ -17,7 +18,7 @@ async function main(): Promise<void> {
     newRecovery: process.argv.includes('--new-recovery') });
   console.log(`Agent identity recovered to ${result.destination}. Retired keys remain encrypted. This operation does not transfer assets or request a pool determination.`);
 }
-void main().catch(() => {
+if (isDirectCliEntry(module)) void main().catch(() => {
   console.error('Recovery could not finish. The encrypted recovery record is retained; rerun to resume.');
   process.exitCode = 1;
 });

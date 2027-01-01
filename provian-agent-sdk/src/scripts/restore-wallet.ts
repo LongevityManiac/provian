@@ -20,6 +20,7 @@
  * plain sentences. Nothing is sent anywhere.
  */
 
+import { isDirectCliEntry } from './cli-entry';
 import { restoreWalletFromStdin, restoreWalletInteractive } from '../restore-wallet-flow';
 
 async function main(): Promise<void> {
@@ -41,4 +42,4 @@ async function main(): Promise<void> {
   }
 }
 
-void main();
+if (isDirectCliEntry(module)) void main();

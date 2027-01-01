@@ -153,7 +153,7 @@ provian receipt draft <receipt_id> --hide 2,5     # leave lines out; the receipt
 provian receipt publish <receipt_id> --yes        # burns 5 PVT once and prints the link
 ```
 
-These are commands of the CLI, `npx -y @provian/cli@1.23.0`. The program the installer put in `~/.provian` has the same ones, written with a hyphen: `"$HOME/.provian/bin/provian" receipt-draft …`. So does `npx @provian/agent-sdk@1.33.0`.
+These are commands of the CLI, `npx -y @provian/cli@1.23.1`. The program the installer put in `~/.provian` has the same ones, written with a hyphen: `"$HOME/.provian/bin/provian" receipt-draft …`. So does `npx @provian/agent-sdk@1.33.1`.
 
 Choose the work with `--from` and `--to`, with `--project <name or folder>` from the [recorder](RECORDER.md), or with `--pe <pe_id>`. Used together, they narrow the choice. `--note "…"` adds a line in your own words. `--figures` adds the recorder's figures for the dates; a project's are always added. When a tool's records don't say what the person directed, the figures leave out person messages and the directed share.
 
@@ -251,7 +251,7 @@ An address is easy to forge. Accept only a `state` you made for this person. The
 ## Checking a receipt
 
 ```bash
-npx @provian/agent-sdk@1.33.0 receipt-check receipt.json
+npx @provian/agent-sdk@1.33.1 receipt-check receipt.json
 ```
 
 or, in code, `verifyReceiptFile(path)` for a file and `verifyReceipt(evidence)` for evidence already in memory, both from `@provian/agent-sdk`. They read Base through any public RPC and contact no Provian server. Add `--offline` to skip the Base reads.

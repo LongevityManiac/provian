@@ -18,6 +18,8 @@
  * dispatcher. This is Node-version-independent: it does not rely on how the
  * bundle resolves `require.main`.
  */
+import { ensureObserverForCommand } from '../observer/restart-hook';
+
 const FLAG = '__PROVIAN_CLI_DISPATCHED__';
 
 /** Called by the bundle dispatcher (bootstrap) before it imports a verb module. */
@@ -29,7 +31,13 @@ export function markCliDispatched(): void {
  * True only for a direct `node <script>` invocation — never when the module was
  * imported by the dispatcher (flag set) or by a test (require.main is the runner).
  */
-export function isDirectCliEntry(mod: NodeModule): boolean {
+export function isDirectCliEntry(mod: NodeModule, mode: 'command' | 'dispatch' | 'uninstall' = 'command'): boolean {
   if ((globalThis as Record<string, unknown>)[FLAG]) return false;
-  return require.main === mod;
+  if (require.main !== mod) return false;
+  // Run once at the actual npm bin, including a direct .bin invocation.
+  // Never on library import, a bundled submodule or the dispatcher parent.
+  if (mode === 'command') {
+    ensureObserverForCommand(undefined);
+  }
+  return true;
 }

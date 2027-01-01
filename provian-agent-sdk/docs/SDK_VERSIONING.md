@@ -82,10 +82,10 @@ Three surfaces, in increasing convenience:
 `@provian/agent-sdk` is published on npm. Update it with:
 
 ```
-npm i --save-exact @provian/agent-sdk@1.33.0
+npm i --save-exact @provian/agent-sdk@1.33.1
 ```
 
-The published launch line uses an exact version, such as `npx @provian/agent-sdk@1.33.0 <command>`.
+The published launch line uses an exact version, such as `npx @provian/agent-sdk@1.33.1 <command>`.
 Each release updates the setup commands and ships a lock for its dependencies.
 
 For `npx`, change the version in the launch command. Restart the affected process

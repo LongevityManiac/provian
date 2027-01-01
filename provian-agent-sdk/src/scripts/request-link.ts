@@ -10,9 +10,10 @@
  * that is the security anchor. This command only files the request.
  *
  * Usage:
- * npx @provian/agent-sdk@1.33.0 request-link --token PROV-XXXX-XXXX
+ * npx @provian/agent-sdk@1.33.1 request-link --token PROV-XXXX-XXXX
  */
 
+import { isDirectCliEntry } from './cli-entry';
 import { loadAgentCredentialsFile } from './agent-credentials-file';
 import { requestLink } from '../request-link';
 
@@ -52,7 +53,7 @@ async function main(): Promise<void> {
   const creds = loadAgentCredentialsFile();
   if (!creds || !creds.api_key || !creds.api_secret || !creds.wallet_id) {
     console.error('  Error: no agent credentials found at ~/.provian/agent-credentials.json.');
-    console.error('  Create your wallet first: npx @provian/agent-sdk@1.33.0 create-agent-wallet\n');
+    console.error('  Create your wallet first: npx @provian/agent-sdk@1.33.1 create-agent-wallet\n');
     process.exit(1);
   }
   const walletId = (args.wallet as string) || creds.wallet_id;
@@ -101,7 +102,7 @@ async function main(): Promise<void> {
   process.exit(1);
 }
 
-main().catch((error) => {
+if (isDirectCliEntry(module)) void main().catch((error) => {
   console.error('Unexpected error:', error);
   process.exit(1);
 });

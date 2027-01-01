@@ -37,7 +37,7 @@
  * daemon start (run-daemon.ts), so already-installed daemons get it by self-update with no user
  * action. `PROVIAN_RESTART_HOOK=0` opts out of the STARTUP-FILE edits (the daemon removes its rc
  * blocks); the ensure script stays — it is Provian's own file under ~/.provian/bin, and it is what
- * the agent's `provian observe --if-not-running` and every act verb run (an
+ * every agent command except uninstall can run (an
  * opted-out box whose mechanism is `agent` must still be able to start its observer). Uninstall
  * removes both. Every function here is best-effort and never throws.
  *
@@ -144,7 +144,7 @@ export function ensureScriptContent(entry: RestartHookEntrypoint): string {
     '# Provian restart hook: starts the observer daemon when it is not running. Silent;',
     '# always exits 0. Written by the Provian install and refreshed by the daemon; uninstall removes it.',
     '# The opt-out stops the STARTUP-FILE trigger only. The agent running `provian observe',
-    '# --if-not-running` (the `agent` mechanism) and the act verbs run this directly and still start it.',
+    '# --if-not-running` (the `agent` mechanism) and other commands run this directly and still start it.',
     '# Same spellings as the daemon (restartHookOptedOut): 0, false, off, no — any case, spaces trimmed.',
     'P="$HOME/.provian"',
     `if [ "$1" = rc ]; then case "$(printf '%s' "\${${RESTART_HOOK_ENV}:-}" | tr -d ' \\t' | tr '[:upper:]' '[:lower:]')" in 0|false|off|no) exit 0 ;; esac; fi`,
@@ -520,7 +520,17 @@ export function runningObserverEntry(argv: readonly string[] = process.argv, exe
 }
 
 /**
- * Run the ensure script if this box has one (the act verbs' second trigger). Bounded; never throws.
+ * A foreground command is an explicit opportunity to recover even inside
+ * the startup-file throttle window. Observe starts the daemon itself, and
+ * uninstall must never race a new daemon. Only inspect the verb position.
+ */
+export function ensureObserverForCommand(verb: string | undefined, home: string = homedir()): void {
+  if (verb === 'uninstall' || verb === 'observe' || process.platform !== 'linux') return;
+  runEnsureScript(home, { PROVIAN_ENSURE_NOW: '1' });
+}
+
+/**
+ * Run the ensure script if this box has one. Bounded and best effort.
  * Returns whether it ran.
  */
 export function runEnsureScript(home: string = homedir(), extraEnv: Record<string, string> = {}): boolean {

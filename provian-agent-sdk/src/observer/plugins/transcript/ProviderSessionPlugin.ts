@@ -174,6 +174,8 @@ interface State {
   watermark: number; files: Record<string, FileState>; pending: Record<string, PluginPE>;
   /** The lane claim cannot be read: this lane reads nothing (kept across restarts). */
   stoodDown?: boolean;
+  /** Local setup feedback only. Never used for lane selection or pricing. */
+  recordedAgentToolMs?: number;
   /** The cut (the machine's move from the process lane) this lane has applied to its stores. */
   cutApplied?: number;
   /** Earlier versions: a discovery right after a cut. No longer read. */
@@ -546,6 +548,9 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     return null;
   }
   drainPEs(): PluginPE[] { const out = this.queue; this.queue = []; return out; }
+  recordedAgentToolSince(sinceMs: number): boolean {
+    return (this.state.recordedAgentToolMs ?? -1) >= sinceMs;
+  }
   onCommitted(pe: PluginPE, outcome: PECommitOutcome, replay = false): void {
     if (!pe.idempotencyKey) return;
     if (outcome === 'failed') { this.queue.push(pe); return; }
@@ -554,6 +559,9 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       const tool = typeof label === 'string' && this.aiTools.find(t => t.stores.includes(label))?.tool;
       const w = tool && this.state.toolWitness?.[tool];
       if (w && pe.actionType === 'agent_tool_orchestration') recorded(w, pe.windowStart);
+      if (this.agentLane && pe.actionType === 'agent_tool_orchestration') {
+        this.state.recordedAgentToolMs = Math.max(this.state.recordedAgentToolMs ?? 0, pe.windowStart);
+      }
     }
     delete this.state.pending[pe.idempotencyKey]; this.save();
   }

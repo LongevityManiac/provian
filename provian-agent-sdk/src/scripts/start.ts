@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * npx @provian/agent-sdk@1.33.0 start — guided setup and local diagnostics.
+ * npx @provian/agent-sdk@1.33.1 start — guided setup and local diagnostics.
  * A green result can include an idle personal device. Check new work separately.
  *
  * One terminal session:
@@ -96,7 +96,7 @@ function runRegisterDevice(passthrough: string[]): number {
   const script = resolveSiblingScript('register-device');
   if (!script) {
     // Fall back to the published bin via npx if the sibling isn't on disk.
-    const r = spawnSync('npx', ['@provian/agent-sdk@1.33.0', 'register-device', ...passthrough], { stdio: 'inherit' });
+    const r = spawnSync('npx', ['@provian/agent-sdk@1.33.1', 'register-device', ...passthrough], { stdio: 'inherit' });
     return r.status ?? 1;
   }
   const r = spawnSync(process.execPath, [script, ...passthrough], { stdio: 'inherit' });
@@ -139,7 +139,7 @@ export async function runStart(args: StartArgs): Promise<StartReport> {
       const code = runRegisterDevice(args.passthrough);
       onboarded = isOnboarded();
       if (code !== 0 && !onboarded) {
-        say('    Registration did not complete. Fix the error above and re-run `npx @provian/agent-sdk@1.33.0 start`.');
+        say('    Registration did not complete. Fix the error above and re-run `npx @provian/agent-sdk@1.33.1 start`.');
       }
     }
 
@@ -151,8 +151,8 @@ export async function runStart(args: StartArgs): Promise<StartReport> {
         harness_tier: harnessEnableGuidance(args.harness ?? detectAgentHarness()).tier,
         enable_steps: [],
         doctor: null,
-        next_step: 'Register this device, then re-run `npx @provian/agent-sdk@1.33.0 start`.',
-        next_command: 'npx @provian/agent-sdk@1.33.0 register-device --yes',
+        next_step: 'Register this device, then re-run `npx @provian/agent-sdk@1.33.1 start`.',
+        next_command: 'npx @provian/agent-sdk@1.33.1 register-device --yes',
       };
       return report;
     }
@@ -160,7 +160,7 @@ export async function runStart(args: StartArgs): Promise<StartReport> {
     if (isObserverRunning()) {
       say('    Observer is running.');
     } else {
-      say('    Observer not detected. To run it in the foreground, use `npx @provian/agent-sdk@1.33.0 observe` in a separate terminal.');
+      say('    Observer not detected. To run it in the foreground, use `npx @provian/agent-sdk@1.33.1 observe` in a separate terminal.');
     }
 
     // ---- [2/4] Detect the harness ----------------------------------------
@@ -170,7 +170,7 @@ export async function runStart(args: StartArgs): Promise<StartReport> {
     const transcriptSources = readPrograms().filter(p => p.lane === 'transcript').map(p => p.program);
     for (const line of witnessSetupLines()) say('    ' + line);
     if (transcriptSources.length > 0) {
-      say(`    Registered transcript programs — ${transcriptSources.join(', ')}. After a new tool response, run npx @provian/agent-sdk@1.33.0 witness health and check that the correct program shows observed with a newer last_observed_ms.`);
+      say(`    Registered transcript programs — ${transcriptSources.join(', ')}. After a new tool response, run npx @provian/agent-sdk@1.33.1 witness health and check that the correct program shows observed with a newer last_observed_ms.`);
     }
     // Zero-config local inference (Ollama / LM Studio / llama.cpp): witnessed
     // by the observer with no setup; say what was found on this machine.
@@ -243,7 +243,7 @@ async function main(): Promise<void> {
   const args = parseStartArgs(process.argv.slice(2));
   if (args.help) {
     console.log(`
-Usage: npx @provian/agent-sdk@1.33.0 start [options]
+Usage: npx @provian/agent-sdk@1.33.1 start [options]
 
 The guided, one-terminal-session setup for Provian tool-call capture:
 onboard → detect your program → follow its setup steps → check local status.
@@ -274,7 +274,7 @@ register-device during onboarding.
   } else if (report.status === 'green') {
     process.stderr.write('\n  Setup checks passed. This does not confirm a specific response, earnings or settlement.\n\n');
   } else {
-    process.stderr.write('\n  Not confirmed yet. Follow the next step above and re-run `npx @provian/agent-sdk@1.33.0 start` (or `npx @provian/agent-sdk@1.33.0 doctor`).\n\n');
+    process.stderr.write('\n  Not confirmed yet. Follow the next step above and re-run `npx @provian/agent-sdk@1.33.1 start` (or `npx @provian/agent-sdk@1.33.1 doctor`).\n\n');
   }
   process.exit(report.status === 'green' ? 0 : 1);
 }
