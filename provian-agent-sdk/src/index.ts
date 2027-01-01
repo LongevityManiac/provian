@@ -762,6 +762,11 @@ export {
   type HardwareWitnessInput, type HardwareWitnessProvider, type HardwareScheme,
 } from './hardware-witness';
 
+// Check a hardware report anyone's machine signed, and make one on yours (docs/ATTESTATION.md).
+// Everything else is in `@provian/agent-sdk/attest`.
+export { verifyHardwareReport, collectHardwareReport } from './attest';
+export type { HardwareReport, HardwareReportVerification, VerifyHardwareReportOptions, CollectHardwareReportOptions } from './attest';
+
 // PE meter : a PE lives with its owner. The device's own PE store
 // (operators may supply their own `PeStore`), the daily batcher, and proving an act from it.
 export { FsPeStore, MemoryPeStore, defaultPeStoreRoot, PE_STORE_DIR_ENV, PeStoreCorruptError } from './meter/pe-store';
@@ -1017,7 +1022,7 @@ export type { StandingMembershipAuthorization, StandingMembershipMandate } from 
 // The recorder (docs/RECORDER.md): a person's own record of the work done on their computer, sent as
 // figures to the apps they connect. It needs no wallet and no Provian account.
 export {
-  connectRecorder, disconnectRecorder, shareRecorderActions, reportRecorderNow, addRecorderProject,
+  connectRecorder, disconnectRecorder, shareRecorderActions, shareRecorderStatus, reportRecorderNow, addRecorderProject,
   recorderProjects, recorderProjectActs, moveRecorderProject, recorderMeasures, recorderStatus,
 } from './recorder';
 export type {
@@ -1025,4 +1030,5 @@ export type {
   RecorderOptions, RecorderReportOutcome, RecorderStatus,
 } from './recorder';
 export type { RecorderReport } from './recorder/connections';
+export type { RecorderHeartbeat, RecorderSource } from './recorder/heartbeat';
 export type { ActionRow as RecorderAction } from './recorder/session-activity';

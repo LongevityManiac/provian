@@ -14,7 +14,7 @@ import { noteProjectActs } from './acts';
 import type { PluginPE } from '../observer/types';
 import { ProviderSessionPlugin, PROVIDER_SESSION_DISCOVERY_MS, RESPONSE_SETTLE_MS } from '../observer/plugins/transcript/ProviderSessionPlugin';
 import { TurnLedger } from '../observer/turn-ledger';
-import { addRecorderProject, connectRecorder, disconnectRecorder, recorderMeasures, recorderProjectActs, recorderProjects, reportRecorderNow, shareRecorderActions } from './index';
+import { addRecorderProject, connectRecorder, disconnectRecorder, recorderMeasures, recorderProjectActs, recorderProjects, reportRecorderNow, shareRecorderActions, shareRecorderStatus } from './index';
 import { createRecorder } from './reporter';
 
 let home: string, dir: string, clock: number, born: number, file: string;
@@ -181,6 +181,7 @@ describe('with the example app', () => {
       expect(await connectRecorder({ app: 'work.example.com', code }, opts)).toMatchObject({ name: 'Work', account: 'ana@example.com' });
       addRecorderProject({ folder: home, name: 'Shop' }, opts);
       shareRecorderActions('work.example.com', true, opts);
+      await shareRecorderStatus('work.example.com', true, { name: 'Studio Mac' }, opts);
       const recorder = createRecorder({ proof: false, ...opts, log: () => undefined });
       const p = new ProviderSessionPlugin({ home, now, birthMs: () => born, tableStores: () => [], recordOnly: true, activity: recorder.activity, statePath: path.join(dir, 'session-state.json') });
       await p.start();
@@ -189,8 +190,9 @@ describe('with the example app', () => {
       await pass(p); await pass(p, RESPONSE_SETTLE_MS); await p.stop();
       vi.setSystemTime(clock);
       expect(await reportRecorderNow(opts)).toEqual([{ app: 'work.example.com', status: 'sent' }]);
+      await recorder.sendStatus();
       const html = await page();
-      for (const part of ['Shop', 'claude-code', 'model-x', '<dd>2 min</dd>', '<td>Bash</td>']) expect(html).toContain(part);
+      for (const part of ['Studio Mac', 'Recording since', 'Shop', 'claude-code', 'model-x', '<dd>2 min</dd>', '<td>Bash</td>']) expect(html).toContain(part);
       expect(await disconnectRecorder('work.example.com', opts)).toEqual({ app: 'work.example.com', app_told: true });
       expect(await page()).not.toContain('Disconnect');
     } finally { vi.useRealTimers(); server.close(); }

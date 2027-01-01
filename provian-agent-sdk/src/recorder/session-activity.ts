@@ -76,6 +76,10 @@ const count = (v: unknown): number => (typeof v === 'number' && Number.isSafeInt
 
 /** The names tools go by here, where the store's name is not the tool's. */
 const TOOL_NAMES: Readonly<Record<string, string>> = { claude: 'claude-code', grok: 'grok-build' };
+/** What a listed AI tool is called in the record and in every report. */
+export function toolNameOf(id: string): string { return TOOL_NAMES[id] ?? id; }
+/** A reader passes every few seconds. After a longer silence than this, recording is taken to have stopped. */
+const PASS_GAP_MS = 5 * 60_000;
 /** Where a person types to Claude Code. A session with another `entrypoint` was started by a program. */
 const CLAUDE_PERSON_ENTRYPOINTS: ReadonlySet<string> = new Set(['cli', 'claude-desktop', 'claude-vscode']);
 const CODEX_PERSON_SOURCES: ReadonlySet<string> = new Set(['cli', 'vscode']);
@@ -175,6 +179,8 @@ export class SessionActivity {
   private rows: NewRow[] = [];
   private actions: ActionRow[] = [];
   private seenCalls: SeenCalls | null = null;
+  /** The reader's latest finished pass, and the first of the unbroken stretch it belongs to. */
+  private passes: { since: number; last: number } | null = null;
 
   constructor(private readonly deps: {
     readonly ledger: ActivityLedger;
@@ -195,7 +201,7 @@ export class SessionActivity {
     const id = aiToolsForStore([r.label])[0];
     let made: Source | null = null;
     if (id) {
-      made = { tool: TOOL_NAMES[id] ?? id, session: r.source, cwd: null, model: null, person: false, usage: null, fork: null, ownFrom: 0, looked: 0, cached: new Map(), placeholder: null };
+      made = { tool: toolNameOf(id), session: r.source, cwd: null, model: null, person: false, usage: null, fork: null, ownFrom: 0, looked: 0, cached: new Map(), placeholder: null };
       if (id === 'codex') {
         const meta = r.file ? firstRecord(r.file) : null;
         const p = isObj(meta) && meta.type === 'session_meta' && isObj(meta.payload) ? meta.payload : {};
@@ -353,6 +359,18 @@ export class SessionActivity {
     for (const [id, call] of this.pending) if (all || call.at < oldest || this.pending.size > PENDING_CALLS_MAX) this.settle(id, 'unknown');
     this.seenCalls?.save();
     if (this.actions.length) { const actions = this.actions; this.actions = []; this.deps.onActions?.(actions); }
+    // Reached only when everything above was kept.
+    const at = this.now();
+    let on = false;
+    try { on = this.deps.enabled(); } catch { /* the recorder's folder can't be written: nothing is kept */ }
+    if (!on) this.passes = null;
+    else this.passes = { since: this.passes && Math.abs(at - this.passes.last) <= PASS_GAP_MS ? this.passes.since : at, last: at };
+  }
+
+  /** Whether sessions are being read and kept now, and since when without a break. */
+  recording(): { on: boolean; since_ms: number | null } {
+    const on = this.passes !== null && Math.abs(this.now() - this.passes.last) <= PASS_GAP_MS;
+    return { on, since_ms: on ? this.passes!.since : null };
   }
 }
 

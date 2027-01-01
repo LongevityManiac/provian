@@ -596,7 +596,7 @@ describe('the commands', () => {
 
   it('prove says what to do and what it does not change; an unknown command lists them all', async () => {
     expect(await run(['prove'])).toMatchObject({ open: 'https://provian.ai/pair', opened: true, note: expect.stringContaining('never shown as proven') });
-    expect((await run([])).commands).toHaveLength(9);
+    expect((await run([])).commands).toHaveLength(10);
     await expect(run(['connect', 'app.example.com'])).rejects.toThrow(/Usage: provian recorder connect/);
   });
 });

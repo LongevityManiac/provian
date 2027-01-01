@@ -1,3 +1,9 @@
+## Unreleased
+
+Check what a machine is. `verifyHardwareReport` checks a hardware-signed report against a nonce you chose: a TPM quote from a Google Confidential VM, an AMD SEV-SNP report signed by the processor's own key, or a Google attestation token. It needs no account and contacts no Provian server. The answer lists every check with its reason, the machine the certificate names, and what was not checked. `collectHardwareReport` makes the report on the machine. Both are in `@provian/agent-sdk/attest` and as the commands `attest` and `verify-attestation`. A report says what the machine is, never that the work on it was good. See `docs/ATTESTATION.md`.
+
+A recorder can tell an app whether it is recording. `recorder share-status <app>` sends a small signed message every five minutes: since when it has recorded without a break, which AI tools it can't read, and how many actions were dropped. On an agent's own computer it can name the agent's public host, with a proof the app can check. It is off until the person turns it on, and apps that don't publish a `status_url` get nothing new. The function is `shareRecorderStatus`.
+
 ## 1.33.0
 
 Make a work receipt from your own PEs. `receipt-draft` previews it in plain words: what each line says, who saw it, and what is left out and why. `receipt-publish --yes` burns 5 PVT once, signs it and prints the link for a client. If publishing stops at any point, running it again continues with the same burn. Titles, client names and notes are encrypted on the machine before anything is sent. `receipt-show` reads a published receipt with its answers, and `receipt-evidence` downloads its evidence and checks it. The functions are `draftReceipt`, `hideLines`, `receiptPreview`, `publishReceipt`, `getReceipt` and `downloadEvidence`.

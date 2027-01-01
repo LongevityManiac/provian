@@ -53,11 +53,14 @@ gcloud run deploy recorder-app --source . --allow-unauthenticated \
 
 | File | What it does |
 |---|---|
-| `server.mjs` | The routes: the recorder's three, and the person's pages. |
+| `server.mjs` | The routes: the recorder's four, and the person's pages. |
 | `signature.mjs` | Checks a signed request. No dependencies. |
-| `report.mjs` | Says whether a report or a list of actions has exactly the fields it should. |
+| `agent.mjs` | Checks which agent a computer belongs to, against the key that agent published. |
+| `report.mjs` | Says whether a report, a list of actions or a status has exactly the fields it should. |
 | `store.mjs` | Keeps the records. To use another database, write `get`, `update` and `find` for it. `update` must change one record as a single step. |
 | `mailer.mjs` | Sends a sign-in code. To use another service, write one function that takes `{ to, subject, text }`. |
 | `pages.mjs` | The pages. |
+
+A person can let the app see whether their computer is recording: `provian recorder share-status <app>`. The page then says since when, which AI tools are missed, and when a computer has gone quiet.
 
 The app shows figures as recorded, not as proven. Keep that when you build on it.

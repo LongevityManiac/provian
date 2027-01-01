@@ -8,6 +8,9 @@
     "*": {
       "observer": [
         "dist/observer/index.d.ts"
+      ],
+      "attest": [
+        "dist/attest/index.d.ts"
       ]
     }
   },
@@ -21,6 +24,11 @@
       "types": "./dist/observer/index.d.ts",
       "require": "./dist/observer/index.js",
       "default": "./dist/observer/index.js"
+    },
+    "./attest": {
+      "types": "./dist/attest/index.d.ts",
+      "require": "./dist/attest/index.js",
+      "default": "./dist/attest/index.js"
     },
     "./schema/pe": "./schema/pe-schema.json"
   },

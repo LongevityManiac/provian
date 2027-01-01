@@ -98,6 +98,7 @@ A project goes to one app: the one that is connected, or the one named with `--a
 | `provian recorder status` | Shows what is connected, what was last sent, today's figures and the programs whose sessions can't be counted. |
 | `provian recorder report` | Sends what is new now. It also happens every five minutes. |
 | `provian recorder share-actions <app> [--off]` | Lets an app see each action, or stops it. |
+| `provian recorder share-status <app> [--name "<label>"] [--off]` | Lets an app see whether this computer is recording, or stops it. |
 | `provian recorder disconnect <app>` | Ends a connection. |
 | `provian recorder prove` | Explains how to turn on proof and opens the page. |
 
@@ -114,6 +115,24 @@ provian recorder share-actions console.example.com
 From then on that app gets a row for each tool call: when, what kind of action, which tool, which AI tool made it and whether it worked. It covers every AI tool the recorder reads on this computer, not only work in a project. It never includes what was asked, the command, the file or the output.
 
 `--off` stops it and deletes what was waiting to be sent.
+
+## Whether it is recording
+
+Reports go out only when there is something new. An app that hears nothing can't tell a quiet day from a recorder that stopped. To let one app see the difference:
+
+```bash
+provian recorder share-status console.example.com --name "Studio Mac"
+```
+
+Every five minutes the recorder then tells that app:
+
+- whether it is recording, and since when without a break
+- which AI tools it found on this computer, and whether it can read them
+- how many actions the app was to get were dropped, and how many records could not be read
+- its version, and the name you gave this computer, if you gave one
+- the public host name of this computer's own agent, such as `atlas.provian.ai`, if the agent published one and its key is here
+
+It is off until you turn it on. `--off` stops it and tells the app that you did. An AI tool the recorder does not know is called `other`.
 
 ## Disconnect
 
@@ -153,14 +172,15 @@ An app publishes one document, shows a person a code and answers signed requests
   "name": "Example",
   "connect_url": "https://app.example.com/recorder/connect",
   "reports_url": "https://app.example.com/recorder/reports",
-  "actions_url": "https://app.example.com/recorder/actions"
+  "actions_url": "https://app.example.com/recorder/actions",
+  "status_url": "https://app.example.com/recorder/status"
 }
 ```
 
 - `<app>` is the host name the person types. Every address must be `https`, on that host or a name below it, with no port and no user name.
-- `actions_url` is only for an app that takes actions.
+- `actions_url` is only for an app that takes actions, and `status_url` only for one that takes the recorder's status. An app without them gets neither.
 - `name` is shown to the person, up to 80 characters.
-- The recorder reads this once, when it connects. It does not follow redirects. To move an address later, keep the old one answering.
+- The recorder reads this once, when it connects. It reads it again when the person turns on status and the app had no `status_url` before. It does not follow redirects. To move an address later, keep the old one answering.
 - The recorder refuses addresses on a private network, `localhost` included. To try an app from your own machine, give it a public `https` address.
 
 ## 2. Show a code
@@ -292,7 +312,68 @@ Only when the person turned it on, the recorder POSTs to `actions_url`:
 - `seq` here is its own series, separate from the reports'. Answer `{ "last_seq": … }` in the same way.
 - An app that can't be reached for 30 days misses what is older than that.
 
-## 7. Know when it ends
+## 7. Take the recorder's status, if you asked for it
+
+Only when the person turned it on, the recorder POSTs to `status_url` every five minutes while it runs:
+
+```json
+{
+  "v": 1,
+  "connection_id": "con_5b1e…",
+  "seq": 288,
+  "sent_at_ms": 1798761600000,
+  "recorder_version": "1.33.0",
+  "name": "Studio Mac",
+  "agent_host": "atlas.provian.ai",
+  "agent_proof": { "keyid": "…", "signature": "…" },
+  "recording": {
+    "on": true,
+    "since_ms": 1798700000000,
+    "sources": [
+      { "tool": "claude-code", "covered": true },
+      { "tool": "gemini", "covered": false }
+    ]
+  },
+  "dropped": { "actions": 0 },
+  "unread": { "records": 0 }
+}
+```
+
+- `recording.on` is true while the recorder reads sessions and can keep what it reads. `since_ms` is when that began without a break longer than five minutes. It is null while `on` is false.
+- `sources` lists the AI tools the recorder found. `covered` is false when it knows a tool is at work and can't read its sessions. A tool it does not know is `other`. A tool it never noticed is not in the list.
+- `dropped.actions` counts actions you were to get and never will, since the person last turned actions on. It happens when you could not be reached for 30 days, or when one day held more than 20 MB.
+- `unread.records` counts tool calls in the sessions of tools marked not covered that the recorder saw and could not read.
+- `name`, `agent_host` and `agent_proof` can be missing. `agent_host` never comes without `agent_proof`.
+- `seq` is its own series. Answer `{ "last_seq": … }` in the same way as for reports.
+- **A status is never sent again.** If you miss one, the next has the next number and the time it was sent.
+
+**What a missing status means: the computer was off, asleep or offline, or the recorder was not running.** It does not say which, and it does not say that any work was done. Allow for one that is late or lost before you show a gap. Your own app being down looks the same.
+
+When the person turns status off, one last message says so: the envelope above with `"ended": true` and nothing else. The connection goes on. It is sent once, so an app that was down does not hear it.
+
+### Which agent it is
+
+`agent_host` is a claim until you check it. The agent signed this text with the key it publishes at `https://<agent_host>/.well-known/http-message-signatures-directory`:
+
+```
+provian-recorder-status-v1
+app: app.example.com
+connection_id: con_5b1e…
+connection_key: <the RFC 7638 thumbprint of this connection's public key>
+agent_host: atlas.provian.ai
+seq: 288
+sent_at_ms: 1798761600000
+```
+
+The lines are joined by single newlines, with none at the end. `app` is your own host name, from your own settings. To check it:
+
+1. Accept only a name directly on `provian.ai`, so a message can't make you call an address of its choosing.
+2. Fetch the directory and find the key whose thumbprint is `agent_proof.keyid`.
+3. Check the Ed25519 signature, `agent_proof.signature` in base64url, over the text.
+
+If it holds, the key that agent publishes is on this computer. That does not say the agent did the work in the reports. [The example's check](https://github.com/LongevityManiac/provian/blob/master/examples/recorder-app/agent.mjs) is one short file.
+
+## 8. Know when it ends
 
 When a person disconnects, the recorder POSTs one last signed message to `reports_url`:
 
@@ -312,6 +393,8 @@ To end a connection from the app, answer its next request with 410.
 | 401 or 410 | The connection is over. The recorder deletes its key and sends nothing more. |
 | 408, 429, 5xx, or no answer | Sends the same body again later, with a new signature. It waits longer each time, up to an hour. |
 | Any other 4xx | Drops that body and puts together a new one under the next `seq`. |
+
+These hold for a status too, except that it is never sent again and never waits longer: the next one goes five minutes later.
 
 **Use 401 and 410 only to end a connection.** For a clock that is wrong, answer 400. For a signature that doesn't match, answer 403. Otherwise one bad request would disconnect the person for good.
 

@@ -55,3 +55,26 @@ describe('signed requests', () => {
     expect(await runSdkCommand('signed-fetch', ['http://plain.example'], { ...quiet, loadAgent })).toMatchObject({ status: 'error' });
   });
 });
+
+describe('machine reports', () => {
+  it('has help for both commands', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      for (const command of ['attest', 'verify-attestation']) {
+        log.mockClear();
+        await run(['node', 'provian', command, '--help']);
+        expect(log.mock.calls.flat().join('\n')).toContain('provian verify-attestation <file> --nonce <hex>');
+      }
+    } finally { log.mockRestore(); }
+  });
+
+  it('hands attest and verify-attestation to the SDK, with no wallet asked for', async () => {
+    const loadAgent = (): never => { throw new Error('no wallet here'); };
+    const nonce = 'ab'.repeat(32), file = path.join(home, 'report.json');
+    fs.writeFileSync(file, '{"format":"provian.hardware-report.v1"}');
+    expect(await runSdkCommand('verify-attestation', [file, '--nonce', nonce], { ...quiet, loadAgent })).toMatchObject({ status: 'error', verified: false, reason: 'the report holds nothing signed' });
+    const attest = { collect: async () => ({ report: null, collected: [], notes: ['no TPM'] }) };
+    expect(await runSdkCommand('attest', ['--nonce', nonce], { ...quiet, loadAgent, attest })).toMatchObject({ status: 'error', notes: ['no TPM'] });
+    expect(await run(['node', 'provian', 'verify-attestation', file])).toMatchObject({ status: 'error', error: expect.stringContaining('--nonce') });
+  });
+});

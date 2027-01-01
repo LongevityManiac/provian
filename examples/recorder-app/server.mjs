@@ -9,9 +9,10 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { provenAgent } from './agent.mjs'
 import { consoleMailer, resendMailer } from './mailer.mjs'
 import { dashboardPage, messagePage, signInPage, codePage } from './pages.mjs'
-import { isActions, isGoodbye, isReport } from './report.mjs'
+import { isActions, isGoodbye, isReport, isStatus } from './report.mjs'
 import { publicKeyOf, signatureProblem, thumbprintOf } from './signature.mjs'
 import { fileStore, firestoreStore } from './store.mjs'
 
@@ -44,9 +45,10 @@ async function bodyOf(req, limit) {
 
 /**
  * The app, as a Node request handler. `origin` is where people reach it, like `https://work.example.com`.
+ * `fetchFn` is only for looking up an agent's published key.
  * `trustProxy` says a proxy you run (Cloud Run's, for one) adds the caller's address to X-Forwarded-For.
  */
-export function createApp({ origin, name = 'Recorder app', store, mailer, now = Date.now, trustProxy = false }) {
+export function createApp({ origin, name = 'Recorder app', store, mailer, now = Date.now, trustProxy = false, fetchFn = fetch }) {
   const site = new URL(origin)
   const secure = site.protocol === 'https:'
   const cookieName = secure ? '__Host-session' : 'session'
@@ -148,6 +150,22 @@ export function createApp({ origin, name = 'Recorder app', store, mailer, now = 
     return { last_seq: saved.last_actions_seq }
   }
 
+  async function status(req, url) {
+    const { json, check } = await signedRequest(req, url, 32 * 1024)
+    const c = await connectionOf(json, check)
+    const last = c.last_status_seq ?? 0
+    // Turned off by the person. Silence from now on says nothing about the computer.
+    const off = isGoodbye(json)
+    if (!off && !isStatus(json)) throw new Answer(400, 'not_a_status')
+    if (json.seq <= last) return { last_seq: last }
+    const agent = off ? null : await provenAgent(json, { app: site.hostname, connectionKey: c.key, fetchFn })
+    const saved = await store.update('connections', c.id, (cur) => (json.seq <= (cur.last_status_seq ?? 0) ? undefined : {
+      ...cur, last_status_seq: json.seq,
+      status: off ? null : { at: now(), name: json.name ?? null, agent, recording: json.recording, dropped: json.dropped.actions, unread: json.unread.records },
+    }))
+    return { last_seq: saved.last_status_seq }
+  }
+
   // ─── the person's side ──────────────────────────────────────────────────────
 
   function sessionTokenOf(req) {
@@ -200,7 +218,7 @@ export function createApp({ origin, name = 'Recorder app', store, mailer, now = 
     const days = (await Promise.all(months.map((m) => store.find('days', 'bucket', `${account}|${m}`)))).flat()
     const acts = (await store.find('actions', 'bucket', `${account}|${new Date(now()).toISOString().slice(0, 10)}`))
       .flatMap((b) => b.rows).sort((a, b) => b.at_ms - a.at_ms).slice(0, 50)
-    return { status: 200, html: dashboardPage({ name, account, host: site.hostname, connections, days, actions: acts, connectCode }) }
+    return { status: 200, html: dashboardPage({ now: now(), name, account, host: site.hostname, connections, days, actions: acts, connectCode }) }
   }
 
   async function newConnectCode(account) {
@@ -234,7 +252,7 @@ export function createApp({ origin, name = 'Recorder app', store, mailer, now = 
 
   // ─── routes ─────────────────────────────────────────────────────────────────
 
-  const api = { '/recorder/connect': connect, '/recorder/reports': reports, '/recorder/actions': actions }
+  const api = { '/recorder/connect': connect, '/recorder/reports': reports, '/recorder/actions': actions, '/recorder/status': status }
 
   async function handle(req, res) {
     const json = (status, value) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); res.end(JSON.stringify(value)) }
@@ -245,7 +263,7 @@ export function createApp({ origin, name = 'Recorder app', store, mailer, now = 
       const url = new URL(req.url, origin)
       forRecorder = Object.hasOwn(api, url.pathname)
       if (req.method === 'GET' && url.pathname === '/.well-known/provian-recorder') {
-        return json(200, { v: 1, name, connect_url: `${site.origin}/recorder/connect`, reports_url: `${site.origin}/recorder/reports`, actions_url: `${site.origin}/recorder/actions` })
+        return json(200, { v: 1, name, connect_url: `${site.origin}/recorder/connect`, reports_url: `${site.origin}/recorder/reports`, actions_url: `${site.origin}/recorder/actions`, status_url: `${site.origin}/recorder/status` })
       }
       if (forRecorder) {
         if (req.method !== 'POST') throw new Answer(405, 'post_only')

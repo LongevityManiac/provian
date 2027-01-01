@@ -1,0 +1,311 @@
+/**
+ * verifyHardwareReport, on two real reports (a Google Confidential VM's TPM quote, a Milan processor's
+ * SEV-SNP report) and on made-up machines for the cases no real sample covers. Every check has a case
+ * that fails it and it alone, from a report that passes otherwise.
+ */
+import crypto from 'crypto';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { AMD_ROOT_FINGERPRINTS, AMD_TRUST_ANCHORS, DEFAULT_ATTEST_AUDIENCE, verifyHardwareReport, type HardwareReportVerification, type VerifyHardwareReportOptions } from './index';
+import { parseAmdAnchors } from './amd-roots';
+import * as gce from './gce-cvm-ak-sample.test-support';
+import { resetGcpDiscoveryForTests } from './gcp-confidential';
+import { gceIdentityOf } from './gce-identity';
+import { resetJwksCacheForTests } from './jwt';
+import { GCP_CONFIDENTIAL_ISSUER } from './roots';
+import * as snp from './snp-report-sample.test-support';
+import { amdProductOf, parseSnpReport, snpTcbOf, vcekUrl } from './snp';
+import { googleToken, makeCert, snpReport, snpWorld, tpmQuote, vcekExtensions, withTempDir, type SnpParts, type SnpWorld, type TestCert } from './synthetic.test-support';
+import { certFingerprintSha256, parseCertificate } from './x509';
+
+const FORMAT = 'provian.hardware-report.v1';
+const NONCE = crypto.createHash('sha256').update('a nonce').digest();
+const failures = (r: HardwareReportVerification): string[] => r.parts.flatMap((p) => p.checks.filter((c) => !c.ok).map((c) => c.check));
+const flip = (b64: string, at: number): string => { const b = Buffer.from(b64, 'base64'); b[at] ^= 1; return b.toString('base64'); };
+
+const tmp = withTempDir();
+let world: SnpWorld;
+beforeAll(() => { world = snpWorld(tmp.dir); });
+afterAll(() => tmp.remove());
+
+describe('a real quote from a Google Confidential VM', () => {
+  const tpm = { quote: gce.GCE_CVM_QUOTE_B64, signature: gce.GCE_CVM_SIGNATURE_B64, ak_public: gce.GCE_CVM_AK_PUBLIC_TPMT_B64, ak_cert_chain: [gce.GCE_CVM_AK_LEAF_PEM, gce.GCE_CVM_AK_ISSUER_PEM] };
+  const opts = { nonce: gce.GCE_CVM_BINDING_NONCE_HEX, now: gce.GCE_CVM_SAMPLE_NOW_MS };
+  const check = (part: Record<string, unknown>, o: Partial<VerifyHardwareReportOptions> = {}): Promise<HardwareReportVerification> => verifyHardwareReport({ format: FORMAT, tpm: { ...tpm, ...part } }, { ...opts, ...o });
+
+  it('is verified, and names the machine Google certified', async () => {
+    const r = await check({});
+    expect(r).toMatchObject({ verified: true, reason: 'verified' });
+    expect(r.parts[0]).toMatchObject({
+      kind: 'tpm2_quote', platform: 'Google Compute Engine virtual machine (vTPM)',
+      machine: { project_id: 'provian-ai', project_number: '185909722463', zone: 'us-central1-b', instance_id: '1337250517445149647', instance_name: 'provian-tpm-proof', production: true },
+      pcrs: { selection: 'sha256:0,1,2,3,4,5,6,7' },
+    });
+    expect(r.parts[0].not_checked.map((n) => n.item)).toEqual(['certificate_revocation', 'firmware_freshness', 'pcr_policy', 'event_log', 'pcr_values']);
+    expect(r.not_checked.map((n) => n.item)).toEqual(['work']);
+  });
+
+  it('is verified as a PE\'s hardware_witness slot, and with only its leaf certificate', async () => {
+    expect((await verifyHardwareReport({ scheme: 'tpm2_quote', nonce_binding: 'body_sha256', ...tpm }, opts)).verified).toBe(true);
+    expect((await check({ ak_cert_chain: [gce.GCE_CVM_AK_LEAF_PEM] })).verified).toBe(true);
+  });
+
+  it.each<[string, () => Promise<HardwareReportVerification>, string[]]>([
+    ['another nonce', () => check({}, { nonce: 'ab'.repeat(32) }), ['nonce']],
+    ['a changed quote', () => check({ quote: flip(tpm.quote, Buffer.from(tpm.quote, 'base64').length - 1) }), ['signature']],
+    ['a changed signature', () => check({ signature: flip(tpm.signature, 40) }), ['signature']],
+    ['a time after the certificate', () => check({}, { now: Date.UTC(2150, 0, 1) }), ['certificate_chain']],
+    ['another root', () => check({}, { trust: { tpmRoots: [world.ark.pem] } }), ['certificate_chain']],
+    ['no root at all', () => check({}, { trust: { tpmRoots: [] } }), ['certificate_chain']],
+    ['PCR values that are not the quoted ones', () => check({ pcrs: { sha256: Object.fromEntries([0, 1, 2, 3, 4, 5, 6, 7].map((n) => [n, '00'.repeat(32)])) } }), ['pcr_values']],
+    ['a missing signature', () => check({ signature: undefined }), ['report_format']],
+    ['text that is not base64', () => check({ quote: `${tpm.quote}!` }), ['report_format']],
+    ['an unreadable certificate beside the good ones', () => check({ ak_cert_chain: [...tpm.ak_cert_chain, 'nonsense'] }), ['report_format']],
+  ])('is refused with %s', async (_name, run, want) => {
+    const r = await run();
+    expect(r.verified).toBe(false);
+    expect(failures(r)).toEqual(want);
+  });
+
+  it('is refused when the quoting key is not the certified one', async () => {
+    const other = makeCert(tmp.dir, 'other-ak', 'prime256v1', null);
+    expect(failures(await check({ ak_public: tpmQuote(other.key, NONCE, { 0: '00'.repeat(32) }).ak_public }))).toEqual(['key_match']);
+  });
+});
+
+describe('a TPM quote with its raw PCR values', () => {
+  let root: TestCert, ak: TestCert;
+  const values = { 0: '11'.repeat(32), 4: '22'.repeat(32), 7: '33'.repeat(32) };
+  beforeAll(() => { root = makeCert(tmp.dir, 'tpm-root', 'secp384r1', null); ak = makeCert(tmp.dir, 'ak', 'prime256v1', root); });
+  const check = (pcrs: unknown, quoteOpts: Parameters<typeof tpmQuote>[3] = {}, quoted: Record<string, string> = values): Promise<HardwareReportVerification> =>
+    verifyHardwareReport({ format: FORMAT, tpm: { ...tpmQuote(ak.key, NONCE, quoted, quoteOpts), ak_cert_chain: [ak.pem], pcrs } }, { nonce: NONCE, trust: { tpmRoots: [root.pem] } });
+
+  it('is verified when they hash to the quoted digest, and hands them back', async () => {
+    const r = await check({ sha256: values });
+    expect(r.reason).toBe('verified');
+    expect(r.parts[0].pcrs?.values).toEqual({ sha256: values });
+    // A certificate from elsewhere names no machine, and that is said.
+    expect(r.parts[0].not_checked.map((n) => n.item)).toContain('machine_identity');
+    expect(r.parts[0].platform).toBe('TPM 2.0');
+  });
+
+  it.each<[string, unknown]>([
+    ['one value changed', { sha256: { ...values, 7: '34'.repeat(32) } }],
+    ['one value missing', { sha256: { 0: values[0], 4: values[4] } }],
+    ['a value for a register that was not quoted', { sha256: { ...values, 9: '44'.repeat(32) } }],
+    ['a bank that was not quoted', { sha256: values, sha1: { 0: '00'.repeat(20) } }],
+    ['a value of the wrong length', { sha256: { ...values, 0: '11' } }],
+    ['a list', [values]],
+    ['null', null],
+  ])('is refused with %s', async (_name, pcrs) => {
+    const r = await check(pcrs);
+    expect(failures(r)).toEqual(['pcr_values']);
+    expect(r.parts[0].pcrs?.values).toBeUndefined();
+  });
+
+  it('is refused when signed over SHA-1, or when it quotes nothing', async () => {
+    expect(failures(await check(undefined, { hash: 'sha1' }))).toEqual(['signature']);
+    expect(failures(await check(undefined, {}, {}))).toEqual(['pcr_selection']);
+  });
+});
+
+describe('the machine in Google\'s certificate', () => {
+  const OID = '1.3.6.1.4.1.11129.2.1.21';
+  const tlv = (tag: number, value: Buffer): Buffer => Buffer.concat([Buffer.from([tag, value.length]), value]);
+  const identity = (production: number): Buffer => tlv(0x30, Buffer.concat([
+    tlv(0x0c, Buffer.from('zone-a')), tlv(2, Buffer.from([7])), tlv(0x0c, Buffer.from('proj')), tlv(2, Buffer.from([9])), tlv(0x0c, Buffer.from('vm')),
+    tlv(0xa0, tlv(0x30, Buffer.concat([tlv(0xa0, tlv(2, Buffer.from([0]))), tlv(0xa1, tlv(1, Buffer.from([production])))]))),
+  ]));
+  it('must be a production machine, and must be readable', async () => {
+    const root = makeCert(tmp.dir, 'id-root', 'secp384r1', null);
+    const run = async (name: string, ext: Buffer): Promise<string[]> => {
+      const ak = makeCert(tmp.dir, name, 'prime256v1', root, { [OID]: ext });
+      return failures(await verifyHardwareReport({ format: FORMAT, tpm: { ...tpmQuote(ak.key, NONCE, { 0: '00'.repeat(32) }), ak_cert_chain: [ak.pem] } }, { nonce: NONCE, trust: { tpmRoots: [root.pem] } }));
+    };
+    expect(await run('id-good', identity(0xff))).toEqual([]);
+    expect(await run('id-test', identity(0))).toEqual(['machine_identity']);
+    expect(await run('id-bad', tlv(0x30, tlv(0x0c, Buffer.from('zone-a'))))).toEqual(['machine_identity']);
+    expect(gceIdentityOf(parseCertificate(root.pem)!.raw)).toBeNull();
+  });
+});
+
+describe('a real SEV-SNP report from a Milan processor', () => {
+  const opts = { nonce: snp.SNP_NONCE_HEX, now: snp.SNP_SAMPLE_NOW_MS };
+  const check = (part: Record<string, unknown> = {}, o: Partial<VerifyHardwareReportOptions> = {}): Promise<HardwareReportVerification> => verifyHardwareReport({ format: FORMAT, snp: { report: snp.SNP_REPORT_B64, vcek: snp.SNP_VCEK_B64, ...part } }, { ...opts, ...o });
+
+  it('passes every check but one: its policy allows debugging, so it is refused', async () => {
+    const r = await check();
+    expect(r.verified).toBe(false);
+    expect(r.parts[0].checks.map((c) => c.check)).toEqual(['report_format', 'signing_key', 'certificate_chain', 'chip_id', 'certified_firmware', 'signature', 'nonce', 'debug_disabled']);
+    expect(failures(r)).toEqual(['debug_disabled']);
+    expect(r.parts[0]).toMatchObject({
+      root_fingerprint: AMD_ROOT_FINGERPRINTS.Milan.ark,
+      snp: { product: 'Milan', vmpl: 0, measurement: 'b07af9620f3b839b47996422ddec6058338951d984e312115131ea82705eaf5b6bdf8a9ece31a5a608eb0cf2e4872b01', policy: { debug_allowed: true }, tcb: { reported: { boot_loader: 2, tee: 0, snp: 5, microcode: 68 } } },
+    });
+  });
+
+  it.each<[string, () => Promise<HardwareReportVerification>, string[]]>([
+    ['a changed measurement', () => check({ report: flip(snp.SNP_REPORT_B64, 0x90) }), ['signature', 'debug_disabled']],
+    ['the debug bit cleared after signing', () => check({ report: (() => { const b = Buffer.from(snp.SNP_REPORT_B64, 'base64'); b[0x0a] &= ~0x08; return b.toString('base64'); })() }), ['signature']],
+    ['another nonce', () => check({}, { nonce: 'ab'.repeat(32) }), ['nonce', 'debug_disabled']],
+    ['no certificate', () => check({ vcek: undefined }), ['certificate_chain', 'signature', 'debug_disabled']],
+    ['a time before the certificate', () => check({}, { now: Date.UTC(2021, 0, 1) }), ['certificate_chain', 'debug_disabled']],
+  ])('is refused with %s', async (_name, run, want) => { expect(failures(await run())).toEqual(want); });
+
+  it('is at the address AMD serves its certificate from', () => {
+    const r = parseSnpReport(Buffer.from(snp.SNP_REPORT_B64, 'base64'))!;
+    expect(vcekUrl(r, 'Milan')).toBe('https://kdsintf.amd.com/vcek/v1/Milan/3ac3fe21e13fb0990eb28a802e3fb6a29483a6b0753590c951bdd3b8e53786184ca39e359669a2b76a1936776b564ea464cdce40c05f63c9b610c5068b006b5d?blSPL=02&teeSPL=00&snpSPL=05&ucodeSPL=68');
+  });
+});
+
+describe('an SEV-SNP report from a made-up chip', () => {
+  const check = (p: Partial<SnpParts> = {}, o: { vcek?: string; key?: crypto.KeyObject } = {}): Promise<HardwareReportVerification> => verifyHardwareReport(
+    { format: FORMAT, snp: { report: snpReport({ nonce: NONCE, chipId: world.chipId, tcb: world.tcb, ...p }, o.key ?? world.vcek.key).toString('base64'), vcek: o.vcek ?? world.vcek.pem } },
+    { nonce: NONCE, trust: { amdRoots: [world.anchor] } },
+  );
+
+  it('is verified when everything holds', async () => {
+    const r = await check();
+    expect(r.reason).toBe('verified');
+    expect(r.parts[0].snp).toMatchObject({ policy: { debug_allowed: false }, tcb: { reported: { boot_loader: 4, tee: 0, snp: 24, microcode: 219 } } });
+  });
+
+  it('is refused by the real AMD roots', async () => {
+    const report = snpReport({ nonce: NONCE, chipId: world.chipId, tcb: world.tcb }, world.vcek.key).toString('base64');
+    expect(failures(await verifyHardwareReport({ format: FORMAT, snp: { report, vcek: world.vcek.pem } }, { nonce: NONCE }))).toEqual(['certificate_chain']);
+  });
+
+  it.each<[string, Partial<SnpParts>, string[]]>([
+    ['debugging allowed', { policy: 0x30000n | (1n << 19n) }, ['debug_disabled']],
+    ['another chip\'s id', { chipId: Buffer.alloc(64, 7) }, ['chip_id']],
+    ['the chip\'s id hidden', { chipId: Buffer.alloc(64), signer: 2 }, ['chip_id']],
+    ['firmware its certificate does not name', { tcb: Buffer.from([3, 0, 0, 0, 0, 0, 24, 219]) }, ['certified_firmware']],
+    ['a cloud\'s loaded key', { signer: 1 << 2 }, ['signing_key']],
+    ['an unknown version', { version: 9 }, ['report_format']],
+    ['another algorithm', { algo: 2 }, ['report_format']],
+    ['a nonce followed by something else', { nonce: Buffer.concat([NONCE, Buffer.from([1])]) }, ['nonce']],
+  ])('is refused with %s', async (_name, parts, want) => { expect(failures(await check(parts))).toEqual(want); });
+
+  it('is refused when its certificate comes from the root and not the intermediate, or the key is another', async () => {
+    const direct = makeCert(tmp.dir, 'direct', 'secp384r1', world.ark, vcekExtensions(world.chipId, { bl: 4, tee: 0, snp: 24, ucode: 219 }));
+    expect(failures(await check({}, { vcek: direct.pem, key: direct.key }))).toEqual(['certificate_chain']);
+    expect(failures(await check({}, { key: direct.key }))).toEqual(['signature']);
+  });
+
+  it('reads Turin\'s versions and 8-byte chip id', async () => {
+    const id = Buffer.from('0102030405060708', 'hex'), chipId = Buffer.concat([id, Buffer.alloc(56)]), tcb = Buffer.from([1, 2, 3, 4, 0, 0, 0, 5]);
+    const vcek = makeCert(tmp.dir, 'turin', 'secp384r1', world.ask, vcekExtensions(id, { fmc: 1, bl: 2, tee: 3, snp: 4, ucode: 5 }));
+    const run = (c: Buffer): Promise<HardwareReportVerification> => verifyHardwareReport(
+      { format: FORMAT, snp: { report: snpReport({ nonce: NONCE, chipId: c, tcb, cpuid: [0x1a, 2] }, vcek.key).toString('base64'), vcek: vcek.pem } },
+      { nonce: NONCE, trust: { amdRoots: [{ ...world.anchor, product: 'Turin' }] } },
+    );
+    const r = await run(chipId);
+    expect(r.reason).toBe('verified');
+    expect(r.parts[0].snp?.tcb.reported).toEqual({ fmc: 1, boot_loader: 2, tee: 3, snp: 4, microcode: 5 });
+    expect(failures(await run(Buffer.concat([id, Buffer.alloc(56, 1)])))).toEqual(['chip_id']);
+    expect(vcekUrl(parseSnpReport(snpReport({ nonce: NONCE, chipId, tcb }, vcek.key))!, 'Turin')).toBe('https://kdsintf.amd.com/vcek/v1/Turin/0102030405060708?fmcSPL=01&blSPL=02&teeSPL=03&snpSPL=04&ucodeSPL=05');
+    expect(snpTcbOf(tcb, 'Milan')).toEqual({ boot_loader: 1, tee: 2, snp: 0, microcode: 5 });
+  });
+});
+
+describe('the pinned AMD certificates', () => {
+  it('have the fingerprints written beside them, and each ASK chains to its ARK', () => {
+    const anchors = parseAmdAnchors(AMD_TRUST_ANCHORS);
+    expect(anchors.map((a) => a.product)).toEqual(['Milan', 'Genoa', 'Turin']);
+    for (const a of anchors) {
+      expect({ ark: certFingerprintSha256(a.ark), ask: certFingerprintSha256(a.ask) }).toEqual(AMD_ROOT_FINGERPRINTS[a.product]);
+      expect(a.ark.subject).toContain(`CN=ARK-${a.product}`);
+      expect(a.ark.verify(a.ark.publicKey)).toBe(true);
+      expect(a.ask.verify(a.ark.publicKey)).toBe(true);
+      expect(a.ask.verify(a.ask.publicKey)).toBe(false);
+    }
+  });
+  it('are told apart by processor family and model', () => {
+    expect([[0x19, 1], [0x19, 0x11], [0x19, 0xa0], [0x1a, 2], [0x17, 1], [0x19, 0x50]].map(([f, m]) => amdProductOf(f, m))).toEqual(['Milan', 'Genoa', 'Genoa', 'Turin', null, null]);
+  });
+});
+
+describe('a Google attestation token', () => {
+  const google = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }), stranger = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const now = Date.UTC(2026, 11, 31, 12), s = Math.floor(now / 1000);
+  const claims = {
+    iss: GCP_CONFIDENTIAL_ISSUER, aud: DEFAULT_ATTEST_AUDIENCE, iat: s, nbf: s, exp: s + 3600, eat_nonce: NONCE.toString('hex'), dbgstat: 'disabled-since-boot', hwmodel: 'GCP_AMD_SEV', swname: 'CONFIDENTIAL_SPACE',
+    swversion: ['240900'], secboot: true, submods: { container: { image_digest: `sha256:${'a'.repeat(64)}` }, gce: { project_id: 'proj', project_number: '1', zone: 'us-central1-a', instance_id: '2', instance_name: 'vm' } },
+  };
+  let asked: string[] = [];
+  const fetchFn = (async (url: string | URL | Request) => {
+    asked.push(String(url));
+    const body = String(url).includes('openid-configuration')
+      ? { issuer: GCP_CONFIDENTIAL_ISSUER, jwks_uri: 'https://www.googleapis.com/service_accounts/v1/metadata/jwk/signer' }
+      : { keys: [{ ...google.publicKey.export({ format: 'jwk' }), kid: 'k1' }] };
+    return new Response(JSON.stringify(body), { status: 200 });
+  }) as typeof fetch;
+  const check = (over: Record<string, unknown> = {}, o: Partial<VerifyHardwareReportOptions> & { key?: crypto.KeyObject } = {}): Promise<HardwareReportVerification> => {
+    const { key, ...rest } = o;
+    return verifyHardwareReport({ format: FORMAT, token: googleToken(key ?? google.privateKey, { ...claims, ...over }) }, { nonce: NONCE, now, fetch: fetchFn, resolveHost: async () => ['93.184.216.34'], ...rest });
+  };
+  beforeEach(() => { asked = []; resetGcpDiscoveryForTests(); resetJwksCacheForTests(); });
+
+  it('is verified when everything holds', async () => {
+    const r = await check();
+    expect(r.reason).toBe('verified');
+    expect(r.parts[0]).toMatchObject({ platform: 'Google Confidential Space', machine: { project_id: 'proj', zone: 'us-central1-a', instance_name: 'vm' }, token: { software_version: '240900', hardware_model: 'GCP_AMD_SEV', audience: DEFAULT_ATTEST_AUDIENCE } });
+    expect(asked).toHaveLength(2);
+    expect((await check({ aud: 'https://console.example' }, { audience: 'https://console.example' })).verified).toBe(true);
+  });
+
+  it.each<[string, Record<string, unknown>, string[]]>([
+    ['another audience', { aud: 'https://api.provian.ai' }, ['audience']],
+    ['no audience', { aud: undefined }, ['audience']],
+    ['two audiences', { aud: [DEFAULT_ATTEST_AUDIENCE, 'https://elsewhere.example'] }, ['audience']],
+    ['a debug image', { dbgstat: 'enabled' }, ['debug_disabled']],
+    ['nothing said about debugging', { dbgstat: undefined }, ['debug_disabled']],
+    ['a machine without confidential hardware', { hwmodel: 'GCP_SHIELDED_VM' }, ['hardware']],
+    ['another nonce', { eat_nonce: 'ab'.repeat(32) }, ['nonce']],
+    ['an expiry just past', { exp: s - 1 }, ['validity']],
+    ['another issuer', { iss: 'https://accounts.google.com' }, ['issuer', 'signature', 'nonce']],
+  ])('is refused with %s', async (_name, over, want) => { expect(failures(await check(over))).toEqual(want); });
+
+  it('is refused when another key signed it, when Google\'s keys cannot be read, and when it is not a token', async () => {
+    expect(failures(await check({}, { key: stranger.privateKey }))).toEqual(['signature', 'nonce']);
+    resetGcpDiscoveryForTests(); resetJwksCacheForTests();
+    expect(failures(await check({}, { fetch: (async () => { throw new Error('offline'); }) as typeof fetch }))).toEqual(['signature', 'nonce']);
+    expect(failures(await verifyHardwareReport({ format: FORMAT, token: 'x.y' }, { nonce: NONCE }))).toEqual(['report_format']);
+  });
+
+  it('never asks a private address for the keys', async () => {
+    const r = await check({}, { resolveHost: async () => ['169.254.169.254'] });
+    expect(failures(r)).toEqual(['signature', 'nonce']);
+    expect(asked).toEqual([]);
+  });
+});
+
+describe('the report as a whole', () => {
+  const real = { quote: gce.GCE_CVM_QUOTE_B64, signature: gce.GCE_CVM_SIGNATURE_B64, ak_public: gce.GCE_CVM_AK_PUBLIC_TPMT_B64, ak_cert_chain: [gce.GCE_CVM_AK_LEAF_PEM] };
+  const opts = { nonce: gce.GCE_CVM_BINDING_NONCE_HEX, now: gce.GCE_CVM_SAMPLE_NOW_MS };
+
+  it('needs every part to pass, and says that parts are not tied to one machine', async () => {
+    const r = await verifyHardwareReport({ format: FORMAT, tpm: real, snp: { report: snp.SNP_REPORT_B64, vcek: snp.SNP_VCEK_B64 } }, opts);
+    expect(r.parts.map((p) => p.verified)).toEqual([true, false]);
+    expect(r.verified).toBe(false);
+    expect(r.not_checked.map((n) => n.item)).toEqual(['work', 'same_machine']);
+  });
+
+  it('names what it does not know and never passes it over in silence', async () => {
+    const r = await verifyHardwareReport({ format: FORMAT, tpm: real, tdx: { quote: 'AAAA' } }, opts);
+    expect(r.verified).toBe(true);
+    expect(r.not_checked.map((n) => n.item)).toEqual(['work', 'tdx']);
+  });
+
+  it.each<[string, unknown]>([
+    ['nothing signed', { format: FORMAT, nonce: '00' }], ['another format', { format: 'x', tpm: real }], ['null', null], ['a list', []], ['text', 'hello'],
+    ['a kind not verified here', { scheme: 'aws_nitro', document: 'AAAA' }], ['empty parts', { format: FORMAT, tpm: null, snp: 5, token: 7 }],
+  ])('is not verified when it is %s', async (_name, report) => {
+    const r = await verifyHardwareReport(report, opts);
+    expect(r.verified).toBe(false);
+    expect(r.reason).not.toBe('verified');
+  });
+
+  it('refuses a nonce too short to be fresh, or unreadable', async () => {
+    for (const nonce of ['', 'zz'.repeat(16), 'ab'.repeat(15), 'ab'.repeat(33), 'abc']) await expect(verifyHardwareReport({ format: FORMAT, tpm: real }, { nonce })).rejects.toThrow('the nonce must be 16 to 32 bytes');
+  });
+});

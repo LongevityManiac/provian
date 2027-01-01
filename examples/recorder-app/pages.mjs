@@ -71,13 +71,30 @@ function projectBlock(p) {
 <dl>${figures.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>${p.unknown.size ? `<p class="soft">For some work with ${esc([...p.unknown].join(', '))}, it isn't known who wrote the messages, so it is left out of the last two figures.</p>` : ''}</section>`
 }
 
-export function dashboardPage({ name, account, host, connections, days, actions, connectCode }) {
+/** A status comes every five minutes. Two missed in a row, with a minute to spare, is a gap. */
+const STATUS_LATE_MS = 11 * 60_000
+
+/** What a computer last said of itself, or that it has gone quiet. It claims no reason for the silence. */
+export function statusLine(s, now) {
+  if (!s) return ''
+  if (now - s.at > STATUS_LATE_MS) return `Nothing heard since ${when(s.at)}: the computer is off or offline, or the recorder stopped`
+  const missed = s.recording.sources.filter((x) => !x.covered).map((x) => x.tool)
+  return [
+    s.recording.on ? `Recording since ${when(s.recording.since_ms)}` : 'The recorder is running but not recording',
+    ...(missed.length ? [`Not recorded: ${missed.join(', ')}`] : []),
+    ...(s.dropped ? [`${count(s.dropped)} actions were dropped`] : []), ...(s.unread ? [`${count(s.unread)} records could not be read`] : []),
+  ].join('. ')
+}
+
+const computerName = (s) => [s?.name, s?.agent].filter(Boolean).join(', ')
+
+export function dashboardPage({ now = Date.now(), name, account, host, connections, days, actions, connectCode }) {
   const live = connections.filter((c) => !c.ended_at)
   const projects = projectTotals(connections, days)
   return page(name, `<header><h1>${esc(name)}</h1><form method="post" action="/sign-out"><span class="soft">${esc(account)}</span> <button class="plain">Sign out</button></form></header>
 <h2>Projects, this month and last</h2>${projects.length ? projects.map(projectBlock).join('') : `<p>${live.length ? 'Your computer is connected. Say which folder is which project to see its work here:</p><pre>provian recorder project add ~/code/shop --name "Shop"</pre>' : 'Connect a computer to see your work here.</p>'}`}
 <p class="soft">These figures were recorded on your computer. They are not proof.</p>
-<h2>Computers</h2>${live.map((c) => `<div class="row"><div>Connected ${esc(when(c.connected_at))}<br><span class="soft">${c.last_seen ? `Last report ${esc(when(c.last_seen))}` : 'No report yet'}</span></div><form method="post" action="/disconnect"><input type="hidden" name="connection" value="${esc(c.id)}"><button class="plain">Disconnect</button></form></div>`).join('')}
+<h2>Computers</h2>${live.map((c) => `<div class="row"><div>${computerName(c.status) ? `${esc(computerName(c.status))}<br>` : ''}Connected ${esc(when(c.connected_at))}<br><span class="soft">${c.last_seen ? `Last report ${esc(when(c.last_seen))}` : 'No report yet'}${c.status ? `<br>${esc(statusLine(c.status, now))}` : ''}</span></div><form method="post" action="/disconnect"><input type="hidden" name="connection" value="${esc(c.id)}"><button class="plain">Disconnect</button></form></div>`).join('')}
 ${connectCode ? installLines(host, connectCode) : `<form method="post" action="/connect-code"><button>Connect a computer</button></form>`}
 ${actions.length ? `<h2>Actions today</h2><div class="table"><table><thead><tr><th>Time</th><th>Agent</th><th>Type</th><th>Tool</th><th>Result</th></tr></thead><tbody>${actions.map((a) => `<tr><td>${esc(when(a.at_ms))}</td><td>${esc(a.agent)}</td><td>${esc(a.type)}</td><td>${esc(a.tool)}</td><td>${esc(a.result)}</td></tr>`).join('')}</tbody></table></div>` : ''}`)
 }

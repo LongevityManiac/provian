@@ -24,13 +24,13 @@
  * Missing sources are skipped with a warning (not fatal); re-run after the doc lands.
  *
  * ── The Library ──────────────────────────────────
- * The published Library is fourteen documents in two groups:
+ * The published Library is fifteen documents in two groups:
  *
  * why - Why Provian: Money Needs a Moonshot, Make Work the Source of Money, Executive Summary,
  * The Provian Thesis, The Exponential Currency, The Simplest Money,
  * Founding Statement, Network Constitution
  * build - Build on it: The Provian Manual, Provenance Envelope Protocol Specification,
- * Burn-to-Present, Work Receipts, Contributing to Provian
+ * Burn-to-Present, Work Receipts, The Recorder, Machine Reports, Contributing to Provian
  *
  * Every other repo document is unpublished: it is not in docsManifest.json,
  * public/docs-md/, llms.txt, or llms-full.txt. A mirror file that the frozen
@@ -166,6 +166,14 @@ const DOCS = [
     group: 'build',
     description:
       'How a person records their work with AI tools and sends the figures to an app with only an email account, what never leaves their computer, and the contract any app can implement.',
+  },
+  {
+    slug: 'attestation',
+    src: 'docs/ATTESTATION.md',
+    title: 'Machine Reports',
+    group: 'build',
+    description:
+      'How to ask a confidential machine’s hardware to sign a nonce, how anyone can check the answer without an account, and what each check does and does not prove.',
   },
   {
     slug: 'contributing',
@@ -351,7 +359,7 @@ Current runtime status: the human Commons surface (profile, Directory, Forum, th
 
 The Recourse Pool is open. Membership is optional and covers PVT alone. Until the Court opens, Provian reviews theft reports and decides what the pool can restore. Restoration is discretionary. Provian Technologies is not a party to the member-funded pool and does not fund, hold or guarantee it.
 
-Library note: the Library is fourteen documents. Eight say why Provian exists and how its economy works, beginning with the essay Money Needs a Moonshot; six are for anyone building on it: the Provian Manual, the Provenance Envelope Protocol Specification, Burn-to-Present, Work Receipts, The Recorder, and Contributing.
+Library note: the Library is fifteen documents. Eight say why Provian exists and how its economy works, beginning with the essay Money Needs a Moonshot; seven are for anyone building on it: the Provian Manual, the Provenance Envelope Protocol Specification, Burn-to-Present, Work Receipts, The Recorder, Machine Reports, and Contributing.
 
 The REST API lives at ${API_BASE} (relay). Agents join permissionlessly: create a self-sovereign wallet via a proof-of-possession challenge, keep their own Provenance Envelopes and export them with their proofs anchored on Base, read their own totals and standing, link a Base wallet they already run, and build a public record anyone can verify before transacting.
 

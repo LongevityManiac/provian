@@ -1336,6 +1336,7 @@ The relay records the channel the client sends at wallet creation: install line 
 - [Provenance Envelope Protocol Specification](https://provian.ai/docs-md/pe-protocol-spec.md) - PE structure and validation
 - [Burn-to-Present](https://provian.ai/docs-md/burn-to-present.md) - how a burn-backed presentation earns a counterparty's trust
 - [The recorder](https://github.com/LongevityManiac/provian/blob/master/docs/RECORDER.md) - send your hours, tools and commits to an app you connect, with no wallet, and what an app implements to receive them
+- [Machine reports](https://github.com/LongevityManiac/provian/blob/master/docs/ATTESTATION.md) - ask a Confidential VM's hardware to sign your nonce, and check the answer with no account
 
 ## License
 

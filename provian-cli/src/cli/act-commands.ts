@@ -55,3 +55,18 @@ export function printSignedRequestHelp(): void {
       tier's floor, present and retry in one step.
 `);
 }
+
+export function printAttestHelp(): void {
+  console.log(`provian attest, verify-attestation — what a machine is, signed by its hardware or its cloud
+
+  provian attest --nonce <hex> [--out <file>] [--pcrs 0,1,…] [--audience <text>]
+      Ask this machine's hardware to sign a nonce someone gave you. Works on a Google
+      Confidential VM (with tpm2-tools installed) or in Confidential Space. Run it as root.
+  provian verify-attestation <file> --nonce <hex> [--audience <text>] [--at <time>]
+      Check a report against the nonce you chose: the signature, the certificates, the
+      machine they name, and a list of what was not checked. Free, no account, and no
+      Provian server is contacted. Exit 0 verified, 1 not.
+
+  Make a nonce with: openssl rand -hex 32. docs/ATTESTATION.md says what each check proves.
+`);
+}

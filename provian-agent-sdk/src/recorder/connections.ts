@@ -21,6 +21,7 @@ import { signRequest } from '../http-signature';
 import { withFileLockSync, tryAcquireFileLock } from '../meter/file-lock';
 import { generateRequestKey, requestKeyFromPrivate, type RequestKey } from '../request-key';
 import { SDK_VERSION } from '../version';
+import { heartbeatOf } from './heartbeat';
 import { ACTIVE_GAP_MS, ActivityLedger, dailyActivity, type DayActivity } from './activity-ledger';
 import { appendLines, recorderDir, utcDay } from './home';
 import { proofSince } from './proof';
@@ -57,6 +58,7 @@ interface ConnectionFile {
   readonly connection_id: string;
   readonly reports_url: string;
   readonly actions_url?: string;
+  readonly status_url?: string;
   readonly account?: string;
   readonly connected_at_ms: number;
   readonly private_key_pem: string;
@@ -76,6 +78,10 @@ interface StateFile {
   last_error: string | null;
   /** Set while the person lets this app see actions. */
   actions: { since_ms: number; seq: number; file: string; offset: number; pending: { seq: number; body: string; file: string; offset: number } | null } | null;
+  /** Set while the person lets this app see the recorder's status. */
+  status?: { since_ms: number; name?: string; last_ok_ms: number | null; last_error: string | null };
+  /** The last status number used. Kept while status is off, so none is used twice. */
+  status_seq?: number;
 }
 
 export interface ConnectionView {
@@ -84,8 +90,12 @@ export interface ConnectionView {
   readonly account: string | null;
   readonly connected_at_ms: number;
   readonly shares_actions: boolean;
+  readonly shares_status: boolean;
   readonly last_report_at_ms: number | null;
   readonly last_error: string | null;
+  /** Only while it shares its status. */
+  readonly last_status_at_ms?: number | null;
+  readonly last_status_error?: string | null;
 }
 
 export interface RecorderNet { readonly fetchFn?: typeof fetch; readonly resolveHost?: HostResolver }
@@ -141,7 +151,7 @@ async function post(url: string, body: string, key: RequestKey, net: RecorderNet
 }
 
 /** Read what the app publishes about itself. */
-async function discover(app: string, net: RecorderNet): Promise<{ name: string; connect_url: string; reports_url: string; actions_url?: string }> {
+async function discover(app: string, net: RecorderNet): Promise<{ name: string; connect_url: string; reports_url: string; actions_url?: string; status_url?: string }> {
   let res: Response;
   try {
     res = await guardedFetcher(net.fetchFn, net.resolveHost)(`https://${app}${RECORDER_WELL_KNOWN}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
@@ -157,6 +167,7 @@ async function discover(app: string, net: RecorderNet): Promise<{ name: string; 
     connect_url: urlOnHost(doc.connect_url, app, 'connect_url'),
     reports_url: urlOnHost(doc.reports_url, app, 'reports_url'),
     ...(doc.actions_url !== undefined ? { actions_url: urlOnHost(doc.actions_url, app, 'actions_url') } : {}),
+    ...(doc.status_url !== undefined ? { status_url: urlOnHost(doc.status_url, app, 'status_url') } : {}),
   };
 }
 
@@ -203,7 +214,7 @@ export class RecorderConnections {
   list(): ConnectionView[] {
     return this.apps().map((app) => {
       const c = this.load(app)!, s = this.state(app);
-      return { app, name: c.name, account: c.account ?? null, connected_at_ms: c.connected_at_ms, shares_actions: s.actions !== null, last_report_at_ms: s.last_ok_ms, last_error: s.last_error };
+      return { app, name: c.name, account: c.account ?? null, connected_at_ms: c.connected_at_ms, shares_actions: s.actions !== null, shares_status: s.status !== undefined, last_report_at_ms: s.last_ok_ms, last_error: s.last_error, ...(s.status ? { last_status_at_ms: s.status.last_ok_ms, last_status_error: s.status.last_error } : {}) };
     });
   }
 
@@ -239,7 +250,7 @@ export class RecorderConnections {
     atomicReplacePrivateFile(path.join(this.dirOf(app), 'state.json'), JSON.stringify(state));
     const file: ConnectionFile = {
       v: 1, app, name: about.name, connection_id: id, reports_url: about.reports_url,
-      ...(about.actions_url ? { actions_url: about.actions_url } : {}), ...(account ? { account } : {}),
+      ...(about.actions_url ? { actions_url: about.actions_url } : {}), ...(about.status_url ? { status_url: about.status_url } : {}), ...(account ? { account } : {}),
       connected_at_ms: at, private_key_pem: key.privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(),
     };
     atomicReplacePrivateFile(path.join(this.dirOf(app), 'connection.json'), JSON.stringify(file));
@@ -316,12 +327,87 @@ export class RecorderConnections {
       const file = path.join(dir, `${utcDay(this.now())}.jsonl`);
       let since: number;
       try { const s = this.state(app); if (!s.actions) continue; since = s.actions.since_ms; } catch { continue; }
-      try { if (fs.statSync(file).size > ACTIONS_DAY_MAX_BYTES) continue; } catch { /* the day's first */ }
       const mine = rows.filter((r) => r.at_ms >= since);
       if (!mine.length) continue;
+      let full = false;
+      try { full = fs.statSync(file).size > ACTIONS_DAY_MAX_BYTES; } catch { /* the day's first */ }
+      if (full) { this.noteDropped(app, mine.length); continue; }
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       appendLines(file, mine.map((r) => JSON.stringify(r)));
     }
+  }
+
+  private droppedFile(app: string): string { return path.join(this.dirOf(app), 'actions', 'dropped.json'); }
+  /** How many actions this app was to get and never will. Turning actions off forgets it with the rest. */
+  private dropped(app: string): number {
+    try { const n: unknown = JSON.parse(fs.readFileSync(this.droppedFile(app), 'utf8')); return typeof n === 'number' && Number.isSafeInteger(n) && n > 0 ? n : 0; } catch { return 0; }
+  }
+  private noteDropped(app: string, n: number): void {
+    if (n > 0) withFileLockSync(`${this.droppedFile(app)}.lock`, { timeoutMs: 5_000, staleMs: 0, syncOnly: true }, () => atomicReplacePrivateFile(this.droppedFile(app), JSON.stringify(this.dropped(app) + n)));
+  }
+
+  // ─── status ──────────────────────────────────────────────────────────────────
+
+  /** Let an app see whether this computer is recording, every few minutes, or stop. `name` is what the person calls this computer. */
+  async shareStatus(appInput: string, on: boolean, name?: string): Promise<{ connection: ConnectionView; app_told?: boolean }> {
+    const app = appHostOf(appInput);
+    const c = this.load(app);
+    if (!c) throw new RecorderInputError(`This computer is not connected to ${app}`, 'NOT_CONNECTED');
+    const view = (): ConnectionView => {
+      const v = this.list().find((x) => x.app === app);
+      if (!v) throw new RecorderInputError(`This computer is not connected to ${app}`, 'NOT_CONNECTED');
+      return v;
+    };
+    if (on) {
+      // An app may have begun to take it after this computer was connected.
+      const status_url = c.status_url ?? (await discover(app, this.net)).status_url;
+      if (!status_url) throw new RecorderInputError(`${app} does not take the recorder's status`, 'APP_INVALID');
+      const called = name === undefined ? undefined : label(name, 80);
+      if (called === null) throw new RecorderInputError('That name has nothing in it that can be shown');
+      this.change(c, (s) => {
+        if (this.load(app)?.connection_id !== c.connection_id) return;
+        if (!c.status_url) atomicReplacePrivateFile(path.join(this.dirOf(app), 'connection.json'), JSON.stringify({ ...c, status_url }));
+        s.status ??= { since_ms: this.now(), last_ok_ms: null, last_error: null };
+        if (called) s.status.name = called;
+      });
+      return { connection: view() };
+    }
+    let seq = 0;
+    this.change(c, (s) => { if (s.status) { seq = (s.status_seq ?? 0) + 1; s.status_seq = seq; } delete s.status; });
+    if (!seq || !c.status_url) return { connection: view() };
+    const connection = view();
+    // Said once, so the app does not take the silence for a computer that is off.
+    const told = await this.deliver(c, c.status_url, { seq, body: JSON.stringify({ v: 1, connection_id: c.connection_id, seq, sent_at_ms: this.now(), ended: true }) });
+    if (told === 'ended') this.remove(app);
+    return { connection, app_told: told === 'ok' || told === 'ended' };
+  }
+
+  /**
+   * Send one app how the recorder is doing now. Unlike a report it is never sent again: a late one would
+   * say something that is no longer so. The next one has the next number.
+   */
+  async sendStatus(app: string, recording: { on: boolean; since_ms: number | null }): Promise<{ app: string; status: 'sent' | 'off' | 'ended' | 'busy' | 'failed'; detail?: string }> {
+    try { if (!this.load(app)?.status_url || !this.state(app).status) return { app, status: 'off' }; } catch { return { app, status: 'off' }; }
+    const release = tryAcquireFileLock(path.join(this.root, `${app}.lock`), { timeoutMs: 0, staleMs: 10 * 60_000, syncOnly: false });
+    if (!release) return { app, status: 'busy' };
+    try {
+      const c = this.load(app);
+      if (!c) return { app, status: 'ended' };
+      const s = this.state(app);
+      if (!s.status || !c.status_url) return { app, status: 'off' };
+      const seq = (s.status_seq ?? 0) + 1;
+      s.status_seq = seq;
+      this.save(c, s);
+      const body = JSON.stringify(heartbeatOf({
+        app, connectionId: c.connection_id, connectionKey: requestKeyFromPrivate(c.private_key_pem).thumbprint, seq, at: this.now(), version: SDK_VERSION,
+        ...(s.status.name ? { name: s.status.name } : {}), recording, droppedActions: this.dropped(app), dir: path.dirname(this.root),
+      }));
+      const outcome = await this.deliver(c, c.status_url, { seq, body });
+      if (outcome === 'ended') { this.remove(app); return { app, status: 'ended', detail: `${app} ended the connection` }; }
+      if (outcome === 'ok') { s.status.last_ok_ms = this.now(); s.status.last_error = null; } else s.status.last_error = outcome.detail;
+      this.save(c, s);
+      return outcome === 'ok' ? { app, status: 'sent' } : { app, status: 'failed', detail: outcome.detail };
+    } finally { release(); }
   }
 
   // ─── sending ─────────────────────────────────────────────────────────────────
@@ -376,7 +462,7 @@ export class RecorderConnections {
     try {
       const last = (await answerOf(res)).last_seq;
       if (typeof last === 'number' && last >= pending.seq) return 'ok';
-      return { detail: `${c.app} did not acknowledge report ${pending.seq}`, refused: false };
+      return { detail: `${c.app} did not acknowledge number ${pending.seq}`, refused: false };
     } catch (err) { return { detail: `${c.app}: ${(err as Error).message}`, refused: false }; }
   }
 
@@ -440,7 +526,14 @@ export class RecorderConnections {
     const today = utcDay(this.now()), yesterday = utcDay(this.now() - 86_400_000), oldest = utcDay(this.now() - ACTIONS_KEPT_MS);
     for (const day of days) {
       const file = path.join(dir, `${day}.jsonl`);
-      if (day < oldest || day < a.file) { fs.rmSync(file, { force: true }); continue; }
+      if (day < oldest || day < a.file) {
+        // What was not sent of a day this old is lost to the app. A day before the place reached was sent.
+        let lost = 0;
+        if (day >= a.file) { try { lost = fs.readFileSync(file).subarray(day === a.file ? a.offset : 0).toString('utf8').split('\n').length - 1; } catch { /* gone */ } }
+        fs.rmSync(file, { force: true });
+        this.noteDropped(c.app, lost);
+        continue;
+      }
       const from = day === a.file ? a.offset : 0;
       const text = fs.readFileSync(file).subarray(from);
       const rows: unknown[] = [];

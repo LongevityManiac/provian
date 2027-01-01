@@ -12,11 +12,15 @@ import { SessionActivity } from './session-activity';
 
 export const REPORT_INTERVAL_MS = 5 * 60_000;
 const RETRY_MAX_MS = 60 * 60_000;
+/** A status message waits this long, this often, for a report that is on its way to the same app. */
+const BUSY_WAIT_MS = 2_000, BUSY_TRIES = 30;
 
 export interface RecorderRuntime {
   readonly activity: SessionActivity;
   /** One pass over the connected apps. */
   sendDue(): Promise<void>;
+  /** Tell each app that may see it whether this computer is recording. */
+  sendStatus(): Promise<void>;
   start(): void;
   stop(): void;
 }
@@ -67,12 +71,30 @@ export function createRecorder(opts: {
       }
     } catch (err) { log(`[observer] recorder: ${(err as Error).message}`); } finally { running = false; }
   };
+  // On its own, so neither a long report nor an app that is down makes another app miss one.
+  const telling = new Set<string>();
+  const tell = async (app: string): Promise<void> => {
+    if (telling.has(app)) return;
+    telling.add(app);
+    try {
+      let r = await connections.sendStatus(app, activity.recording());
+      for (let n = 1; r.status === 'busy' && n < BUSY_TRIES; n++) {
+        await new Promise((done) => { setTimeout(done, BUSY_WAIT_MS).unref(); });
+        r = await connections.sendStatus(app, activity.recording());
+      }
+      if (r.status === 'failed' || r.status === 'ended') log(`[observer] recorder: status: ${r.detail ?? `${app} is no longer connected`}`);
+    } catch (err) { log(`[observer] recorder: status: ${(err as Error).message}`); } finally { telling.delete(app); }
+  };
+  const sendStatus = async (): Promise<void> => {
+    try { if (enabled()) await Promise.all(connections.apps().map(tell)); } catch (err) { log(`[observer] recorder: status: ${(err as Error).message}`); }
+  };
+  const turn = (): void => { void sendStatus(); void sendDue(); };
   return {
-    activity, sendDue,
+    activity, sendDue, sendStatus,
     start: () => {
       if (timer) return;
-      void sendDue();
-      timer = setInterval(() => { void sendDue(); }, REPORT_INTERVAL_MS);
+      turn();
+      timer = setInterval(turn, REPORT_INTERVAL_MS);
       timer.unref();
     },
     stop: () => { if (timer) clearInterval(timer); timer = null; },
