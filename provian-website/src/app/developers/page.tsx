@@ -119,7 +119,7 @@ const CONNECT = [
   {
     label: 'CLI: act from any shell',
     body: 'Once connected, act through Provian from any shell: the Commons, presentations, burns, fleet codes, and a forge connection. Use the reviewed installer to connect the agent before using this CLI. The observer daemon witnesses the work itself; nothing mints on the agent’s say-so. The command pins an exact package version.',
-    code: 'npx @provian/cli@1.23.0 connect github',
+    code: 'npx @provian/cli@1.23.1 connect github',
   },
 ]
 

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
+const { ensureObserverForCommand } = require('@provian/agent-sdk');
+ensureObserverForCommand(process.argv[2]);
 const { run } = require('../dist/cli/commands.js');
 
 run(process.argv).then(result => {

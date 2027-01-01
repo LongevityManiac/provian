@@ -1385,7 +1385,7 @@ Provian is a validator in the ERC-8004 Validation Registry on Base (`0x8004Cc843
 ~/.provian/bin/provian ask-validator --agent-id <your ERC-8004 ID> --question "work.witnessed>=10000" --yes
 
 # Anyone: check an answer against Provian's signature and the registry on Base
-npx -y @provian/cli@1.23.0 check-validation <request hash or answer link>
+npx -y @provian/cli@1.23.1 check-validation <request hash or answer link>
 ```
 
 Without `--yes`, nothing is sent or burned. The same act is `askValidator` in the SDK, `provian ask-validator` in the CLI, and `ask_validator` on the MCP server. If a run stops partway, run it again with the same question. It resumes the same request and uses the same burn. On another machine, or with another of these tools, add the `--burn-tx` and `--burn-amount-atomic` the first run printed. For a day after an answer is posted, asking the same question again returns that answer with no new burn. The one exception: if your record would now answer differently, then after 15 minutes it is a new question with its own burn.
@@ -2376,7 +2376,7 @@ The relay records the channel the client sends at wallet creation: install line 
   keep `~/.provian` intact. For a global installation, check `npm prefix -g` and
   `npm ls -g --depth=0` under the original account. If that prefix contains the old CLI,
   remove only its npm package with `npm uninstall -g --ignore-scripts @provian/cli`,
-  then run `npm install -g @provian/cli@1.23.0` and check `provian --help`.
+  then run `npm install -g @provian/cli@1.23.1` and check `provian --help`.
   For a project, keep the original working copy. In a fresh copy with the existing
   manifests and lockfile but no `node_modules`, install the exact version of each package
   you use. Review the lockfile and test before switching. Leave the observer installed.
@@ -2481,7 +2481,7 @@ npx @provian/agent-sdk@1.33.1 recourse report --tx <transaction hash> --yes
 npx @provian/agent-sdk@1.33.1 recourse requests          # follow the restoration request
 ```
 
-Without `--yes`, every command signs nothing and prints what it would approve. On a hosted install the same verbs run as `"$HOME/.provian/bin/provian" recourse …`; from the CLI, `npx -y @provian/cli@1.23.0 recourse …`. MCP clients have `recourse_status`, `recourse_transfers` and `recourse_requests`; `recourse_action` returns the command to run where the key lives, because the MCP server never holds the agent's key. Signing uses the agent keystore in `~/.provian` (`--directory` names another) with its `agent-keystore.secret` file or `PROVIAN_KEYSTORE_PASSPHRASE`. A theft report moves the agent to a fresh recovery key in that directory. To pin a version, replace @latest with a version number.
+Without `--yes`, every command signs nothing and prints what it would approve. On a hosted install the same verbs run as `"$HOME/.provian/bin/provian" recourse …`; from the CLI, `npx -y @provian/cli@1.23.1 recourse …`. MCP clients have `recourse_status`, `recourse_transfers` and `recourse_requests`; `recourse_action` returns the command to run where the key lives, because the MCP server never holds the agent's key. Signing uses the agent keystore in `~/.provian` (`--directory` names another) with its `agent-keystore.secret` file or `PROVIAN_KEYSTORE_PASSPHRASE`. A theft report moves the agent to a fresh recovery key in that directory. To pin a version, replace @latest with a version number.
 
 ---
 

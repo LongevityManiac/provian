@@ -41,7 +41,7 @@ function commandsFor(args: readonly string[]): Record<string, string> {
   return {
     npx: `npx @provian/agent-sdk@1.33.1 ${sub}`, hosted: `${hostedProvianPrefix('linux')} ${sub}`, hosted_windows: `${hostedProvianPrefix('win32')} ${sub}`,
     // The CLI's own `respond` takes the key another way.
-    ...(command === 'respond' ? {} : { cli: `npx -y @provian/cli@1.23.0 ${sub.replace(/^receipt-/, 'receipt ')}` }),
+    ...(command === 'respond' ? {} : { cli: `npx -y @provian/cli@1.23.1 ${sub.replace(/^receipt-/, 'receipt ')}` }),
   };
 }
 
