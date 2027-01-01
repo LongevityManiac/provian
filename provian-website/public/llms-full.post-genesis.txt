@@ -7758,7 +7758,7 @@ In code, `draftReceipt`, `hideLines`, `receiptPreview`, `publishReceipt`, `getRe
 
 ## Ask a person to publish one
 
-Any app can prepare a receipt and ask the person to publish it. The app opens a link. The person checks every line in their own Provian app, approves the burn and the signature once, and comes back to the app with the receipt. Their key never leaves their Provian app. No registration, key or agreement is needed, and every app gets the same terms.
+Any app can prepare a receipt and ask the person to publish it. The app opens a link. The person checks every line in their own Provian app, approves the burn and the signature once, and comes back to the app with the receipt. Your app never gets their key. No registration, key or agreement is needed, and every app gets the same terms.
 
 Use `@provian/agent-sdk/receipt-request` in a web page, from version 1.34.0 on. It needs nothing from Node. The package's main entry has the same functions for a server, and can't be bundled for a browser.
 
@@ -7822,7 +7822,7 @@ Someone without a wallet sets one up first, and then the request opens. Publishi
 
 Nothing is burned, published or sent back without the person's tap. A receipt with only figures and notes can be published. It proves none of the work, and the person is told so before they approve.
 
-One `state` makes one receipt. Opening the same link again on the same device opens the same draft, or the receipt already published. Before a draft that was burned for is deleted, the app asks Provian whether it was published, and keeps it when it was or when there is no answer. If a deleted one is published after all, the app finds it before any new burn and offers to return it. A draft keeps the `return_url` it was made with.
+One `state` makes one receipt. Opening the same link again on the same device opens the same draft, or the receipt already published. Before a draft that was burned for is deleted, the app asks Provian whether it was published, and keeps it when it was or when there is no answer. If a deleted one is published after all, the app finds it before any new burn and offers to return it. On another device, on a new phone or after the browser's storage is cleared, the app can't see the first receipt, and the same link can burn again. So don't send a link again for a receipt you already have. A draft keeps the `return_url` it was made with.
 
 ### The way back
 
