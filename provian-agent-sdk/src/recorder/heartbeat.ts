@@ -53,7 +53,7 @@ export interface RecorderHeartbeat {
 interface ReaderState {
   files?: Record<string, { label?: string }>;
   tables?: Record<string, { label?: string }>;
-  toolWitness?: Record<string, { lastReadAt?: number; unread?: number; unreadSince?: number; unreadLastAt?: number }>;
+  toolWitness?: Record<string, { lastReadAt?: number; unread?: number; unreadSince?: number; unreadLastAt?: number; skipped?: number; skippedAt?: number }>;
   unreadable?: string[];
   unlistedAt?: number;
 }
@@ -74,6 +74,10 @@ export function recorderSources(dir: string, now: number): { sources: RecorderSo
       if (tool && !covered.has(toolNameOf(tool))) covered.set(toolNameOf(tool), true);
     }
     for (const [tool, w] of Object.entries(s.toolWitness ?? {})) {
+      if (w.skipped && w.skippedAt !== undefined && now - w.skippedAt <= TOOL_WITNESS_IDLE_MS) {
+        covered.set(toolNameOf(tool), false);
+        unread += w.skipped;
+      }
       const records = w.unread ?? 0;
       if (records < UNREAD_RECORDS_MIN || w.lastReadAt === undefined || now - w.lastReadAt > TOOL_WITNESS_IDLE_MS) continue;
       if ((w.unreadLastAt ?? 0) - (w.unreadSince ?? Infinity) < UNREAD_MIN_MS) continue;
@@ -129,7 +133,7 @@ export function heartbeatOf(p: {
     v: 1, connection_id: p.connectionId, seq: p.seq, sent_at_ms: p.at, recorder_version: p.version,
     ...(p.name ? { name: p.name } : {}),
     ...(agent && text ? { agent_host: agent.host, agent_proof: { keyid: agent.key.thumbprint, signature: sign(null, Buffer.from(text, 'utf8'), agent.key.privateKey).toString('base64url') } } : {}),
-    recording: { on: p.recording.on, since_ms: p.recording.on ? p.recording.since_ms : null, sources },
+    recording: { on: p.recording.on, since_ms: p.recording.since_ms, sources },
     dropped: { actions: p.droppedActions }, unread: { records: unread },
   };
 }

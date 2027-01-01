@@ -106,7 +106,7 @@
       "group": "build",
       "description": "How a person records their work with AI tools and sends the figures to an app with only an email account, what never leaves their computer, and the contract any app can implement.",
       "sourcePath": "docs/RECORDER.md",
-      "sizeKB": 22
+      "sizeKB": 23
     },
     {
       "slug": "attestation",
@@ -114,7 +114,7 @@
       "group": "build",
       "description": "How to ask a confidential machine’s hardware to sign a nonce, how anyone can check the answer without an account, and what each check does and does not prove.",
       "sourcePath": "docs/ATTESTATION.md",
-      "sizeKB": 11
+      "sizeKB": 12
     },
     {
       "slug": "contributing",

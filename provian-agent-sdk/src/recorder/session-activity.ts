@@ -381,6 +381,8 @@ export class SessionActivity {
     let on = false;
     try { on = this.deps.enabled(); } catch { return; /* the recorder's folder can't be written: nothing is kept */ }
     if (!on) { this.readers.clear(); this.stretch = null; return; }
+    // The reader of other lanes' programs leaves every other session alone: by itself it says nothing of them.
+    if (!this.readers.has('own') && !this.readers.has('all')) return;
     const all = [...this.readers.values()];
     const read = all.reduce((n, r) => n + r.read, 0), unreadable = all.reduce((n, r) => n + r.unreadable, 0);
     if (!all.length || !all.every((r) => r.kept) || (unreadable > 0 && read === 0)) return;

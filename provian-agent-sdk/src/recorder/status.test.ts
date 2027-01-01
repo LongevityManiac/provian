@@ -69,6 +69,21 @@ describe('who gets it', () => {
     expect(recorderStatus(opts(app)).apps[0]).toMatchObject({ shares_status: true, last_status_at_ms: clock, last_status_error: null });
   });
 
+  it('turned off while a message was about to go, none goes', async () => {
+    const app = fakeApp();
+    await sharing(app);
+    const c = new RecorderConnections(opts(app)), file = path.join(dir, 'connections', `${APP}`, 'state.json');
+    // The person's command finishes between the first look and the lock.
+    const inner = c as unknown as { state(app: string): unknown }, look = inner.state.bind(c);
+    vi.spyOn(inner, 'state').mockImplementationOnce((a) => {
+      const seen = look(a), s = JSON.parse(fs.readFileSync(file, 'utf8')) as { status?: unknown };
+      delete s.status; fs.writeFileSync(file, JSON.stringify(s));
+      return seen;
+    });
+    expect(await c.sendStatus(APP, { on: true, since_ms: clock })).toEqual({ app: APP, status: 'off' });
+    expect(app.status()).toEqual([]);
+  });
+
   it('an app without status_url is refused, and hears nothing new', async () => {
     const app = fakeApp({ status: null });
     await connectRecorder({ app: APP, code: 'AAAA-BBBB' }, opts(app));
