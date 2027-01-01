@@ -3,8 +3,7 @@
  *
  * Harness: a compact in-memory Firestore fake (supporting exactly the query shapes
  * `wants.ts` issues), with a `runTransaction` that delegates to the same store so the
- * fulfil/cancel ownership guards run for real. The want board records plain documents
- * (no PE — see wants.ts header), so no generatePE mock is needed.
+ * fulfil/cancel guards and PE intake run against the same store.
  *
  * negative controls are marked `[ control]`. Each was proven RED by mutation
  * (verified in the session log): the zero-overlap gate, the self-fulfil guard, the
@@ -16,6 +15,7 @@
 import type { AgentBankDeps } from '../agent-bank/types';
 
 import { TEST_WINDOW } from './__test-helpers__/speech';
+import { COMMONS_COLLECTIONS } from './types';
 import {
   postWant as postWantRaw,
   browseWants,
@@ -540,20 +540,71 @@ describe('fulfillWant guards', () => {
     return id;
   }
 
-  it('links a poster-owned job and marks the want fulfilled', async () => {
-    const store: Store = new Map();
-    const id = seedWant(store);
-    coll(store, 'jobs').set('job_1', { poster_wallet_id: POSTER.walletId });
-    const deps = makeDeps(store);
-    const view = await fulfillWant(deps, id, POSTER, { fulfillerWalletId: 'f_1', linkedJobId: 'job_1' });
-    expect(view.status).toBe('fulfilled');
-    expect(view.linked_job_id).toBe('job_1');
+  describe.each([
+    { jobId: 'hjob_1', collection: COMMONS_COLLECTIONS.HUMAN_JOBS, status: 'in_progress',
+      worker: 'accepted_applicant_wallet_id', other: 'assigned_wallet_id' },
+    { jobId: 'job_1', collection: 'jobs', status: 'assigned',
+      worker: 'assigned_wallet_id', other: 'accepted_applicant_wallet_id' },
+  ])('$collection', ({ jobId, collection, status, worker, other }) => {
+    it.each([status, 'delivered', 'completed', 'disputed', 'refunded'])('credits the accepted worker when %s', async (jobStatus) => {
+      const store: Store = new Map();
+      const id = seedWant(store);
+      coll(store, collection).set(jobId, { poster_wallet_id: POSTER.walletId, status: jobStatus, [worker]: 'f_1' });
+      const view = await fulfillWant(makeDeps(store), id, POSTER, { fulfillerWalletId: ' f_1 ', linkedJobId: jobId });
+      expect(view).toMatchObject({ status: 'fulfilled', matched_fulfiller_wallet_id: 'f_1', linked_job_id: jobId });
+      expect([...coll(store, METER_RELAY_ACTS_COLLECTION).values()]).toMatchObject([{ act: { action_type: 'want_fulfilled' } }]);
+    });
+
+    async function expectRefused(store: Store, job: Row, error: string) {
+      const id = seedWant(store);
+      const wants = coll(store, COMMONS_WANTS_COLLECTION);
+      const before = { ...wants.get(id) };
+      coll(store, collection).set(jobId, { poster_wallet_id: POSTER.walletId, status, ...job });
+      await expect(fulfillWant(makeDeps(store), id, POSTER, { fulfillerWalletId: 'f_1', linkedJobId: jobId }))
+        .rejects.toThrow(error);
+      expect(wants.get(id)).toEqual(before);
+      expect(coll(store, METER_RELAY_ACTS_COLLECTION).size).toBe(0);
+    }
+
+    it.each([
+      ['missing worker', {}],
+      ['null worker', { [worker]: null }],
+      ['empty worker', { [worker]: '' }],
+      ['blank worker', { [worker]: '  ' }],
+      ['non-string worker', { [worker]: 1 }],
+      ['only the other board’s worker field', { [other]: 'f_1' }],
+      ['open job with a worker', { status: 'open', [worker]: 'f_1' }],
+      ['cancelled job with a worker', { status: 'cancelled', [worker]: 'f_1' }],
+    ] as const)('refuses fulfillment with %s', async (_case, job) => {
+      await expectRefused(new Map(), job, 'linked_job_no_accepted_worker');
+    });
+
+    it('refuses an unrelated wallet', async () => {
+      await expectRefused(new Map(), { [worker]: 'f_2' }, 'fulfiller_not_accepted_worker');
+    });
+
+    it('requires an exact match even when the other board’s field matches', async () => {
+      await expectRefused(new Map(), { [worker]: 'F_1', [other]: 'f_1' }, 'fulfiller_not_accepted_worker');
+    });
+
+    it('refuses an applicant when another worker was accepted', async () => {
+      const store: Store = new Map();
+      const job: Row = { [worker]: 'f_2' };
+      if (collection === COMMONS_COLLECTIONS.HUMAN_JOBS) {
+        coll(store, COMMONS_COLLECTIONS.HUMAN_JOB_APPLICATIONS).set('app_1', {
+          job_id: jobId, applicant_wallet_id: 'f_1', status: 'pending',
+        });
+      } else {
+        job.applications = [{ wallet_id: 'f_1' }, { wallet_id: 'f_2' }];
+      }
+      await expectRefused(store, job, 'fulfiller_not_accepted_worker');
+    });
   });
 
   it('[ control] rejects linking a job NOT owned by the poster', async () => {
     const store: Store = new Map();
     const id = seedWant(store);
-    coll(store, 'jobs').set('job_other', { poster_wallet_id: 'someone_else' });
+    coll(store, 'jobs').set('job_other', { poster_wallet_id: 'someone_else', status: 'assigned', assigned_wallet_id: 'f_2' });
     const deps = makeDeps(store);
     await expect(
       fulfillWant(deps, id, POSTER, { fulfillerWalletId: 'f_1', linkedJobId: 'job_other' }),
@@ -565,7 +616,7 @@ describe('fulfillWant guards', () => {
   it('rejects fulfilling a want owned by someone else (precondition guard)', async () => {
     const store: Store = new Map();
     const id = seedWant(store, { poster_wallet_id: 'other_owner' });
-    coll(store, 'jobs').set('job_1', { poster_wallet_id: POSTER.walletId });
+    coll(store, 'jobs').set('job_1', { poster_wallet_id: POSTER.walletId, status: 'assigned', assigned_wallet_id: 'f_1' });
     const deps = makeDeps(store);
     await expect(
       fulfillWant(deps, id, POSTER, { fulfillerWalletId: 'f_1', linkedJobId: 'job_1' }),
@@ -575,7 +626,7 @@ describe('fulfillWant guards', () => {
   it('rejects self as fulfiller', async () => {
     const store: Store = new Map();
     const id = seedWant(store);
-    coll(store, 'jobs').set('job_1', { poster_wallet_id: POSTER.walletId });
+    coll(store, 'jobs').set('job_1', { poster_wallet_id: POSTER.walletId, status: 'assigned', assigned_wallet_id: 'f_1' });
     const deps = makeDeps(store);
     await expect(
       fulfillWant(deps, id, POSTER, { fulfillerWalletId: POSTER.walletId, linkedJobId: 'job_1' }),

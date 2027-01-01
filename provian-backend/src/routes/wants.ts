@@ -10,7 +10,7 @@
  * GET /v1/wants/:want_id - single want
  * GET /v1/wants/:want_id/matches - THE want→fulfiller match (public discovery)
  * POST /v1/wants/:want_id/feature - bid a burn for featured placement (poster only)
- * POST /v1/wants/:want_id/fulfill - record a verified want→job link (poster only)
+ * POST /v1/wants/:want_id/fulfill - credit the accepted worker on the poster's job (poster only)
  * POST /v1/wants/:want_id/cancel - cancel (poster only)
  *
  * a presentation opens a voice (one presentation window per 7 days, folded, never stacked), every
@@ -73,6 +73,7 @@ function handleError(res: Response, error: unknown): void {
   if (
     message === 'want_not_owned'
     || message === 'linked_job_not_owned'
+    || message === 'fulfiller_not_accepted_worker'
     || message === 'cannot_fulfill_own_want'
   ) {
     res.status(403).json({ error: message });
@@ -80,6 +81,7 @@ function handleError(res: Response, error: unknown): void {
   }
   if (
     message === 'want_not_open'
+    || message === 'linked_job_no_accepted_worker'
     || message === 'want_already_fulfilled'
     || message === 'want_already_cancelled'
   ) {
@@ -288,7 +290,7 @@ export function createWantsRouter(deps: AgentBankDeps): Router {
     }
   });
 
-  // POST /wants/:want_id/fulfill — record a verified want→job link
+  // POST /wants/:want_id/fulfill — only the linked job's accepted worker can receive credit.
   router.post('/:want_id/fulfill', async (req: Request, res: Response): Promise<void> => {
     try {
       const auth = await requireAuth(req, res, deps);

@@ -19,8 +19,8 @@
  *
  * THE LOOP: a want is matched to a fulfiller; the poster funds the work through the EXISTING
  * jobs/escrow path (`postJob`/`acceptApplicant`) referencing the want; that job settles through the
- * on-chain completion path. `fulfillWant` records the verified want→job link — it never creates
- * escrow itself (no parallel escrow path; pitfall #25). A want holds no custody.
+ * on-chain completion path. `fulfillWant` credits only the worker accepted on the poster's
+ * linked job. A want holds no custody.
  */
 
 import { FieldPath, FieldValue, type Transaction } from 'firebase-admin/firestore';
@@ -852,11 +852,9 @@ async function rankWantMatches(deps: AgentBankDeps, want: WantDocument, limit: n
 }
 
 /**
- * Record a verified want→job link. The poster (only) declares that a directory fulfiller
- * has been engaged through an existing funded job. Validates the job exists and belongs
- * to the poster; sets the want to `fulfilled` and stores the link. Does NOT create escrow
- * — the funded job settles through the on-chain completion path (O2). Seals a record-only
- * `want_fulfilled` PE (the value lands on the linked job).
+ * Only the poster can fulfill a want, and only with the worker accepted on their linked job.
+ * Open and cancelled jobs have no accepted worker, even if a worker ID remains on the job.
+ * The `want_fulfilled` PE is record-only. The linked job handles escrow and settlement.
  */
 export async function fulfillWant(
   deps: AgentBankDeps,
@@ -872,16 +870,12 @@ export async function fulfillWant(
   if (fulfillerWalletId === poster.walletId) throw new Error('cannot_fulfill_own_want');
 
   const ref = deps.db.collection(COMMONS_WANTS_COLLECTION).doc(wantId);
-  // hiring runs on the Commons jobs board (`hjob_…`); a legacy agent-board job id
-  // (`job_…`) still resolves against the folded `jobs` collection.
-  const jobRef = linkedJobId.startsWith('hjob_')
+  const isCommonsJob = linkedJobId.startsWith('hjob_');
+  const jobRef = isCommonsJob
     ? deps.db.collection(COMMONS_COLLECTIONS.HUMAN_JOBS).doc(linkedJobId)
     : deps.db.collection('jobs').doc(linkedJobId);
 
-  // One transaction: read the want AND the referenced job (all reads before the write),
-  // validate ownership on both, then mark the want fulfilled. The job must exist and be
-  // owned by the poster — a want can only be closed against the poster's own funded work,
-  // never an arbitrary job id (the guard the control re-reddens).
+  // Verify ownership and the accepted worker in the same transaction that closes the want.
   await deps.db.runTransaction(async (txn) => {
     const wantSnap = await txn.get(ref);
     if (!wantSnap.exists) throw new Error('want_not_found');
@@ -891,8 +885,14 @@ export async function fulfillWant(
 
     const jobSnap = await txn.get(jobRef);
     if (!jobSnap.exists) throw new Error('linked_job_not_found');
-    const job = jobSnap.data() as { poster_wallet_id?: string };
+    const job = jobSnap.data() as Record<string, unknown>;
     if (job.poster_wallet_id !== poster.walletId) throw new Error('linked_job_not_owned');
+
+    const worker = isCommonsJob ? job.accepted_applicant_wallet_id : job.assigned_wallet_id;
+    if (job.status === 'open' || job.status === 'cancelled' || typeof worker !== 'string' || !worker.trim()) {
+      throw new Error('linked_job_no_accepted_worker');
+    }
+    if (worker !== fulfillerWalletId) throw new Error('fulfiller_not_accepted_worker');
 
     txn.set(ref, {
       status: 'fulfilled' as WantStatus,

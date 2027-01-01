@@ -24,11 +24,13 @@ jest.mock('../core/commons/featured', () => ({
 jest.mock('../core/commons/wants', () => ({
   __esModule: true,
   ...jest.requireActual('../core/commons/wants'),
+  fulfillWant: jest.fn(),
   listMyWants: (...args: unknown[]) => mockListMyWants(...args),
   getWant: (...args: unknown[]) => mockGetWant(...args),
   featuredWantViews: async (_deps: unknown, slots: { item_id: string }[]) => slots.map((s) => ({ want_id: s.item_id, status: 'open' })),
 }));
 
+import { fulfillWant } from '../core/commons/wants';
 import { createWantsRouter } from './wants';
 
 function app(allowed = true) {
@@ -87,6 +89,20 @@ describe('GET /v1/wants/mine', () => {
     expect(res.status).toBe(200);
     expect(mockGetWant).toHaveBeenCalledTimes(1);
     expect(mockListMyWants).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /v1/wants/:want_id/fulfill', () => {
+  it.each([
+    ['linked_job_no_accepted_worker', 409],
+    ['fulfiller_not_accepted_worker', 403],
+  ])('maps %s to HTTP %i', async (error, status) => {
+    mockAuth.current = { walletId: 'poster', agentId: 'poster', actorAddress: null, isAgent: false };
+    jest.mocked(fulfillWant).mockRejectedValueOnce(new Error(error));
+    const res = await request(app()).post('/v1/wants/want_1/fulfill')
+      .send({ fulfiller_wallet_id: 'f_1', linked_job_id: 'hjob_1' });
+    expect(res.status).toBe(status);
+    expect(res.body).toEqual({ error });
   });
 });
 
