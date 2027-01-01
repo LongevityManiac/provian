@@ -20,7 +20,7 @@ A plain Shielded VM has a TPM, but Google certifies no key for it. It gives no r
 
 You want to know about a machine someone else runs.
 
-**1. Make a nonce.** It is a random value, used once. A report that carries it was made after you chose it.
+**1. Make a nonce.** It is a random value, used once. A report that carries it was made after you chose it. It doesn't show which machine made it: whoever you ask can pass your nonce on to another genuine machine and send you that one's report.
 
 ```bash
 openssl rand -hex 32
@@ -38,7 +38,9 @@ provian attest --nonce <your nonce> --out report.json
 provian verify-attestation report.json --nonce <your nonce>
 ```
 
-The exit code is 0 when every check passed, 1 when one did not and 2 when something in the command was wrong. Keep the nonce to yourself until you ask, and never take the nonce from the report.
+**4. Compare the machine with the one you expect.** The answer names it under `machine`: the project, zone and instance of a Google machine, or the processor's id. Nothing here knows which machine it should be, so `expected_machine` is always in `not_checked`. A report that passes proves that some genuine machine answered.
+
+The exit code is 0 when every check passed, 1 when one did not and 2 when something in the command was wrong, such as an option it does not know, one given twice or a second file. Keep the nonce to yourself until you ask, and never take the nonce from the report.
 
 A token lives for about an hour and a certificate has an end date. To check a file you kept, say when you received it: `--at 2026-12-31T12:00:00Z`. A token can be checked only while Google still publishes the key that signed it.
 
@@ -73,6 +75,8 @@ sudo apt-get update && sudo apt-get install -y tpm2-tools
 sudo npm install -g @provian/cli@1.24.0
 sudo env TPM2TOOLS_TCTI=device:/dev/tpmrm0 provian attest --nonce <nonce> --out report.json
 ```
+
+`attest` was run on such a machine, with an AMD Milan processor. It collected both reports, and `verify-attestation` passed them.
 
 `attest` prints which reports it collected and a note for each one it could not. With `--confidential-compute-type=SEV` there is a TPM quote and no SEV-SNP report.
 
@@ -125,7 +129,10 @@ The checker also takes the `hardware_witness` of a Provenance Envelope, which ha
       "platform": "Google Compute Engine virtual machine (vTPM)",
       "signed_by": "Google: a virtual TPM key certified by Google's EK/AK CA, not by the chip maker",
       "checks": [{ "check": "nonce", "ok": true, "detail": "the quote carries your nonce" }],
-      "not_checked": [{ "item": "certificate_revocation", "why": "Google's revocation list was not fetched" }],
+      "not_checked": [
+        { "item": "expected_machine", "why": "The project and instance (machine) were not compared with the one you expect. Your nonce can be passed on to another genuine machine, so compare them yourself" },
+        { "item": "certificate_revocation", "why": "Google's revocation list was not fetched" }
+      ],
       "machine": { "project_id": "my-project", "zone": "us-central1-a", "instance_id": "…", "instance_name": "my-vm" },
       "pcrs": { "selection": "sha256:0,1,2,3,4,5,6,7", "digest": "sha256:…" }
     }
@@ -134,7 +141,7 @@ The checker also takes the `hardware_witness` of a Provenance Envelope, which ha
 }
 ```
 
-`verified` is true only when every check of every part passed. One bad part fails the whole report. Anything missing or unreadable is a failure. `not_checked` is part of the answer: read it.
+`verified` is true only when every check of every part passed. One bad part fails the whole report. Anything missing or unreadable is a failure. `not_checked` is part of the answer: read it. A field this version does not know is named there too, such as `tdx` or `tpm.event_log`.
 
 What a report claims is given only when its part passed: `machine`, `pcrs`, `snp`, `token`, `root_fingerprint` and `signer_key_sha256` are missing from a part that failed.
 
@@ -150,7 +157,7 @@ What a report claims is given only when its part passed: `machine`, `pcrs`, `snp
 | `nonce` | The quote was made after you chose the nonce. |
 | `pcr_selection` | At least one of registers 0 to 7 is covered. Any program can reset registers 16 and 23, so they are not enough. |
 | `pcr_values` | The raw register values hash to the quoted digest. Compare them with the values you expect. |
-| `machine_identity` | Google's certificate names this project, zone and instance, and says that it is a production machine. |
+| `machine_identity` | Google's certificate names this project, zone and instance, and says that it is a production machine. Compare them with the ones you expect. |
 
 It does not prove that memory is encrypted, or what started on the machine unless you compare the registers. Registers 0 to 7 cover the firmware and the boot settings.
 
@@ -179,11 +186,11 @@ AMD's roots were fetched from `kdsintf.amd.com` and are pinned by fingerprint.
 | `issuer`, `signature` | Google's attestation service signed it, with a key Google publishes. Keys are fetched again after an hour. If Google can't be reached, those from up to six hours ago still count. |
 | `validity` | It has not run out. |
 | `nonce` | It was made after you chose the nonce. |
-| `audience` | It was made for you, not for someone else who passed it on. The default is `provian-attest`. Use `--audience` on both sides to set your own. |
+| `audience` | It was asked for under the audience you named. The default, `provian-attest`, is shared by everyone who sets none, so it does not show that the token was made for you. For that, use an audience of your own with `--audience` on both sides. |
 | `debug_disabled` | It is not a debug image, whose operator can change what runs. |
 | `hardware` | Google names confidential hardware. |
 
-`token.image_digest` says which container ran. It is not compared with anything. If Google says that secure boot was off, or does not say, `secure_boot` is in `not_checked`.
+`token.image_digest` says which container ran. It is not compared with anything. Neither is the machine: compare `machine.project_id` and `machine.instance_id` with the ones you expect. A token that names no machine has `machine_identity` in `not_checked`. If Google says that secure boot was off, or does not say, `secure_boot` is in `not_checked`.
 
 ## Your own roots
 
@@ -191,6 +198,7 @@ From code, `trust: { tpmRoots }` or `trust: { amdRoots }` replaces the pinned ro
 
 ## What is never checked
 
+- Whether the machine is the one you meant. Compare the project and instance, or the processor's id.
 - Whether a certificate was withdrawn. The makers' revocation lists are not fetched.
 - Whether the firmware is the newest.
 - Whether two parts come from one machine. Each answers your nonce by itself.

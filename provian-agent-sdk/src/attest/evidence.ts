@@ -130,6 +130,11 @@ export class Checks {
   get ok(): boolean { return this.list.length > 0 && this.list.every((c) => c.ok); }
 }
 
+/** Of every part: a genuine machine answered, and only the reader knows which one it should have been. */
+export const expectedMachine = (named: string): HardwareNotChecked => ({
+  item: 'expected_machine', why: `${named} not compared with the one you expect. Your nonce can be passed on to another genuine machine, so compare them yourself`,
+});
+
 /** What a report claims about its machine and its signer. */
 export type PartFacts = Pick<HardwarePartResult, 'machine' | 'root_fingerprint' | 'signer_key_sha256' | 'pcrs' | 'snp' | 'token'>;
 

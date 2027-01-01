@@ -20,7 +20,7 @@
 import crypto from 'crypto';
 import { guardedFetcher } from '../guarded-fetch';
 import type { HostResolver } from '../egress-guard';
-import { Checks, isRecord, partResult, strictBase64, type HardwareMachine, type HardwareNotChecked, type HardwarePartKind, type HardwarePartResult, type HardwareReportVerification, type HardwareTrust, type PartFacts, type TokenFields } from './evidence';
+import { Checks, expectedMachine, isRecord, partResult, strictBase64, type HardwareMachine, type HardwareNotChecked, type HardwarePartKind, type HardwarePartResult, type HardwareReportVerification, type HardwareTrust, type PartFacts, type TokenFields } from './evidence';
 import { verifyGcpConfidential } from './gcp-confidential';
 import { gceIdentityOf } from './gce-identity';
 import { decodeJwt, str } from './jwt';
@@ -145,6 +145,7 @@ function maySign(der: Buffer): boolean {
 function verifyTpm(input: Record<string, unknown>, nonce: Buffer, nowMs: number, trust: HardwareTrust): HardwarePartResult {
   const checks = new Checks();
   const notChecked: HardwareNotChecked[] = [
+    expectedMachine('The project and instance (machine) were'),
     { item: 'certificate_revocation', why: 'Google\'s revocation list was not fetched' },
     { item: 'firmware_freshness', why: 'the quote carries a TPM firmware version; whether it is the newest was not judged' },
     { item: 'pcr_policy', why: 'the PCRs were not compared with expected values: that is your policy to apply' },
@@ -225,6 +226,7 @@ const seconds = (v: unknown): number | null => (typeof v === 'number' && Math.ab
 async function verifyToken(raw: unknown, nonce: Buffer, nowMs: number, audience: string, fetchImpl: HardwareVerifyContext['fetch']): Promise<HardwarePartResult> {
   const checks = new Checks();
   const notChecked: HardwareNotChecked[] = [
+    expectedMachine('The project and instance (machine) were'),
     { item: 'hardware_evidence', why: 'Google checked the machine\'s own evidence and says so in the token; the evidence itself is not in it' },
     { item: 'image_policy', why: 'the container image digest (token.image_digest) was not compared with an expected value' },
     { item: 'support_status', why: 'whether Google still supports this image version was not judged' },
@@ -269,6 +271,7 @@ async function verifyToken(raw: unknown, nonce: Buffer, nowMs: number, audience:
     software_version: str(p.swversion) ?? (Array.isArray(p.swversion) ? str(p.swversion[0]) : null),
     secure_boot: typeof p.secboot === 'boolean' ? p.secboot : null, image_digest: str(sub(p.submods, 'container').image_digest),
   };
+  if (!named.some(([, v]) => v !== null)) notChecked.push({ item: 'machine_identity', why: 'the token does not name a machine' });
   return done(software === 'CONFIDENTIAL_SPACE' ? 'Google Confidential Space' : 'Google Confidential VM', {
     machine: Object.fromEntries(named.filter(([, v]) => v !== null)) as HardwareMachine, token: fields,
     ...(verdict.fields ? { signer_key_sha256: verdict.fields.signer_key_sha256 } : {}),
@@ -284,6 +287,9 @@ const WITNESS_FIELDS: ReadonlyMap<string, readonly string[]> = new Map([
 const SIGNED_PARTS = ['format', 'tpm', 'snp', 'token', 'quote'];
 const keysOutside = (report: Record<string, unknown>, known: readonly string[]): string[] => Object.keys(report).filter((k) => !known.includes(k)).map((k) => k.slice(0, 40));
 
+/** What a report of the checker's own format holds in each part. */
+const PART_FIELDS = { tpm: ['quote', 'signature', 'ak_public', 'ak_cert_chain', 'pcrs'], snp: ['report', 'vcek'] } as const;
+
 /** A file's parts, or why it holds none. */
 function partsOf(report: unknown): { tpm?: Record<string, unknown>; snp?: Record<string, unknown>; token?: unknown; unread: string[] } | { error: string } {
   if (!isRecord(report)) return { error: 'the report is not a JSON object' };
@@ -298,6 +304,7 @@ function partsOf(report: unknown): { tpm?: Record<string, unknown>; snp?: Record
   }
   if (report.format !== HARDWARE_REPORT_FORMAT) return { error: `the format is not ${HARDWARE_REPORT_FORMAT}` };
   const unread = keysOutside(report, ['format', 'nonce', 'collected_at_ms', 'tpm', 'snp', 'token']);
+  for (const part of ['tpm', 'snp'] as const) if (isRecord(report[part])) unread.push(...keysOutside(report[part], PART_FIELDS[part]).map((k) => `${part}.${k}`));
   if (report.tpm === undefined && report.snp === undefined && report.token === undefined) return { error: 'the report holds nothing signed' };
   return {
     ...(report.tpm === undefined ? {} : { tpm: isRecord(report.tpm) ? report.tpm : {} }),

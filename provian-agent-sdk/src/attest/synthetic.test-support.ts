@@ -11,14 +11,15 @@ export interface TestCert { readonly key: crypto.KeyObject; readonly pem: string
 /**
  * A certificate made with openssl: self-signed, or issued by `issuer`. `extensions` are DER by OID.
  * `basic` and `usage` are its basicConstraints and keyUsage (default: a CA unless it has extensions, and no usage named).
+ * `subject` is the name in it where that is not `name`, and `days` how long it holds (30).
  */
-export function makeCert(dir: string, name: string, curve: 'prime256v1' | 'secp384r1', issuer: TestCert | null, extensions: Readonly<Record<string, Buffer>> = {}, as: { basic?: string; usage?: string } = {}): TestCert {
+export function makeCert(dir: string, name: string, curve: 'prime256v1' | 'secp384r1' | 'brainpoolP384r1', issuer: TestCert | null, extensions: Readonly<Record<string, Buffer>> = {}, as: { basic?: string; usage?: string; subject?: string; days?: number } = {}): TestCert {
   const f = (ext: string): string => path.join(dir, `${name}.${ext}`);
   const ssl = (...args: string[]): void => { execFileSync('openssl', args, { stdio: 'ignore' }); };
   ssl('ecparam', '-name', curve, '-genkey', '-noout', '-out', f('key'));
   fs.writeFileSync(f('cnf'), `[req]\ndistinguished_name=dn\n[dn]\n[ext]\nbasicConstraints=critical,${as.basic ?? `CA:${Object.keys(extensions).length ? 'FALSE' : 'TRUE'}`}\n${as.usage ? `keyUsage=critical,${as.usage}\n` : ''}${Object.entries(extensions).map(([oid, der]) => `${oid}=DER:${der.toString('hex')}\n`).join('')}`);
-  ssl('req', '-new', '-key', f('key'), '-subj', `/O=Test/CN=${name}`, '-config', f('cnf'), '-out', f('csr'));
-  ssl('x509', '-req', '-in', f('csr'), '-sha384', '-days', '30', '-extfile', f('cnf'), '-extensions', 'ext', '-out', f('crt'),
+  ssl('req', '-new', '-key', f('key'), '-subj', `/O=Test/CN=${as.subject ?? name}`, '-config', f('cnf'), '-out', f('csr'));
+  ssl('x509', '-req', '-in', f('csr'), '-sha384', '-days', String(as.days ?? 30), '-extfile', f('cnf'), '-extensions', 'ext', '-out', f('crt'),
     ...(issuer ? ['-CA', issuer.files.crt, '-CAkey', issuer.files.key, '-set_serial', String(1 + Math.floor(Math.random() * 1e9))] : ['-signkey', f('key')]));
   return { key: crypto.createPrivateKey(fs.readFileSync(f('key'))), pem: fs.readFileSync(f('crt'), 'utf8').trim(), files: { key: f('key'), crt: f('crt') } };
 }
@@ -77,13 +78,13 @@ const tpm2b = (b: Buffer): Buffer => Buffer.concat([u16(b.length), b]);
 const HASH_IDS: Readonly<Record<string, number>> = { sha1: 0x0004, sha256: 0x000b };
 
 /** A quote over `values` (by register) signed by an EC P-256 key, in the TPM's own structures. */
-export function tpmQuote(key: crypto.KeyObject, nonce: Buffer, values: Readonly<Record<string, string>>, opts: { hash?: 'sha1' | 'sha256' } = {}): { quote: string; signature: string; ak_public: string } {
+export function tpmQuote(key: crypto.KeyObject, nonce: Buffer, values: Readonly<Record<string, string>>, opts: { hash?: 'sha1' | 'sha256'; magic?: number; type?: number } = {}): { quote: string; signature: string; ak_public: string } {
   const hash = opts.hash ?? 'sha256', registers = Object.keys(values).map(Number).sort((a, b) => a - b);
   const bits = Buffer.alloc(3);
   for (const r of registers) bits[r >> 3] |= 1 << (r & 7);
   const digest = crypto.createHash(hash).update(Buffer.concat(registers.map((r) => Buffer.from(values[String(r)], 'hex')))).digest();
   const quote = Buffer.concat([
-    u32(0xff544347), u16(0x8018), tpm2b(Buffer.alloc(34, 1)), tpm2b(nonce), Buffer.alloc(8), u32(1), u32(0), Buffer.from([1]), Buffer.alloc(8, 2),
+    u32(opts.magic ?? 0xff544347), u16(opts.type ?? 0x8018), tpm2b(Buffer.alloc(34, 1)), tpm2b(nonce), Buffer.alloc(8), u32(1), u32(0), Buffer.from([1]), Buffer.alloc(8, 2),
     u32(1), u16(0x000b), Buffer.from([3]), bits, tpm2b(digest),
   ]);
   const sig = crypto.sign(hash, quote, { key, dsaEncoding: 'ieee-p1363' });

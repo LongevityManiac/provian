@@ -78,6 +78,17 @@ describe('the certificate of the quoting key\'s issuer', () => {
     expect(new X509Certificate(got!).fingerprint256).toBe(new X509Certificate(GCE_CVM_AK_ISSUER_PEM).fingerprint256);
     expect(n.asked).toEqual([expect.stringMatching(/^https:\/\/privateca-content-[^/]+\.storage\.googleapis\.com\/.+\/ca\.crt$/)]);
   });
+  it('is not asked for at a private address, nor followed to another one', async () => {
+    const n = net(issuer);
+    for (const address of ['169.254.169.254', '10.0.0.5', '127.0.0.1']) expect(await fetchAiaIssuer(GCE_CVM_AK_LEAF_PEM, { ...n, resolveHost: async () => [address] })).toBeNull();
+    expect(n.asked).toEqual([]);
+    // What fetch does with a redirect is up to the option it is given: one that is followed would skip the guard.
+    const moved = (async (_url: string, init?: RequestInit) => {
+      if (init?.redirect === 'error') throw new TypeError('unexpected redirect');
+      return new Response(new Uint8Array(issuer));
+    }) as unknown as typeof fetch;
+    expect(await fetchAiaIssuer(GCE_CVM_AK_LEAF_PEM, { ...n, fetchFn: moved })).toBeNull();
+  });
   it('is not taken from a file that is another certificate, and no other http address is rewritten', async () => {
     expect(await fetchAiaIssuer(GCE_CVM_AK_LEAF_PEM, net(Buffer.from(new X509Certificate(GCE_CVM_AK_LEAF_PEM).raw)))).toBeNull();
     const at = (uri: string) => issuerAddress({ infoAccess: `CA Issuers - URI:${uri}\n` } as X509Certificate);

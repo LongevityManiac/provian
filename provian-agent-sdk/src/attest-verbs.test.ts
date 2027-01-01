@@ -36,6 +36,18 @@ describe('verify-attestation', () => {
     const f = file('a.json', report);
     for (const args of [[f], [f, '--nonce'], [f, '--nonce', 'abcd'], ['--nonce', NONCE], [f, '--nonce', NONCE, '--at', 'soon'], [f, '--nonce', NONCE, '--audience']]) expect((await run('verify-attestation', args)).code).toBe(2);
   });
+  it('exits 2 for a second file, an option it does not know, or one given twice, and gives no verdict', async () => {
+    const f = file('a.json', report), good = [f, '--nonce', NONCE, '--at', AT];
+    for (const args of [
+      [...good, file('b.json', {})], [...good, '--file', f], [...good, '--audiance', 'me'], [...good, '--offline'], [...good, '--audience', 'a', '--audience=b'],
+      [...good, '--nonce', NONCE], ['--nonce', ...good],
+    ]) {
+      const r = await run('verify-attestation', args);
+      expect(r.code).toBe(2);
+      expect(r.out).not.toHaveProperty('verified');
+    }
+    expect((await run('verify-attestation', ['--file', ...good])).code).toBe(0);
+  });
 });
 
 describe('attest', () => {
@@ -53,6 +65,11 @@ describe('attest', () => {
     const out = path.join(dir, 'nothing.json');
     expect(await run('attest', ['--nonce', NONCE, '--out', out], { collect: async () => ({ report: null, collected: [], notes: ['why'] }) })).toMatchObject({ code: 1, out: { status: 'error', notes: ['why'] } });
     expect(fs.existsSync(out)).toBe(false);
+  });
+  it('exits 2 for anything it does not take, or gets twice, and asks the hardware nothing', async () => {
+    collect.mockClear();
+    for (const more of [['report.json'], ['--pcr', '0'], ['--at', AT], ['--out', 'a', '--out', 'b'], ['--nonce', NONCE]]) expect((await run('attest', ['--nonce', NONCE, ...more], { collect })).code).toBe(2);
+    expect(collect).not.toHaveBeenCalled();
   });
   it('exits 2 without a nonce or with bad registers', async () => {
     for (const args of [[], ['--nonce', 'x'], ['--nonce', NONCE, '--pcrs', '0,99'], ['--nonce', NONCE, '--pcrs', 'a']]) expect((await run('attest', args, { collect })).code).toBe(2);

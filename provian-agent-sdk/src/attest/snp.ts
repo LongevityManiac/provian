@@ -11,7 +11,7 @@
  */
 import crypto from 'crypto';
 import { AMD_TRUST_ANCHORS, parseAmdAnchors, type AmdProduct, type AmdTrustAnchor } from './amd-roots';
-import { Checks, partResult, type HardwareNotChecked, type HardwarePartResult, type PartFacts, type SnpFields, type SnpTcb } from './evidence';
+import { Checks, expectedMachine, partResult, type HardwareNotChecked, type HardwarePartResult, type PartFacts, type SnpFields, type SnpTcb } from './evidence';
 import { findExtensionValue, parseCertificate, readTlv, spkiSha256, verifyChainToPinnedRoot } from './x509';
 
 export const SNP_REPORT_BYTES = 0x4a0;
@@ -140,6 +140,7 @@ export function vcekUrl(report: SnpReport, product: AmdProduct): string {
 }
 
 const NOT_CHECKED: readonly HardwareNotChecked[] = [
+  expectedMachine('The processor\'s id (machine.chip_id) was'),
   { item: 'certificate_revocation', why: 'AMD\'s revocation list was not fetched' },
   { item: 'firmware_freshness', why: 'whether the firmware versions (snp.tcb) are the newest, or new enough, was not judged' },
   { item: 'measurement_policy', why: 'the launch measurement (snp.measurement) was not compared with an expected value' },

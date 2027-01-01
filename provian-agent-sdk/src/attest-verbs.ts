@@ -34,7 +34,24 @@ function text(p: ParsedActArgs, key: string): string | undefined {
   return v;
 }
 
+/** The flags each command takes. */
+const FLAGS = { attest: ['nonce', 'out', 'pcrs', 'audience'], 'verify-attestation': ['nonce', 'audience', 'at', 'file'] } as const;
+
+/**
+ * Anything the command does not take, or takes once and got twice, stops it: a mistyped `--audience` or
+ * a second `--nonce` must not end in a verdict on something else than was asked.
+ */
+function onlyKnown(verb: keyof typeof FLAGS, p: ParsedActArgs, usage: string): void {
+  const stop = (what: string): never => { throw new AttestUsageError(`${what}. Usage: provian ${usage}`); };
+  const unknown = Object.keys(p.flags).find((k) => !(FLAGS[verb] as readonly string[]).includes(k));
+  if (unknown !== undefined) stop(`--${unknown.slice(0, 40)} is not an option of ${verb}`);
+  if (p.repeated.length) stop(`--${p.repeated[0]} is given more than once`);
+  const files = p.positionals.length + (p.flags.file === undefined ? 0 : 1);
+  if (files > (verb === 'attest' ? 0 : 1)) stop(verb === 'attest' ? `${p.positionals[0].slice(0, 80)} is not an option of attest` : 'only one file is checked at a time');
+}
+
 export async function runAttestVerb(verb: 'attest' | 'verify-attestation', p: ParsedActArgs, deps: AttestVerbDeps, usage: string): Promise<Record<string, unknown>> {
+  onlyKnown(verb, p, usage);
   const nonce = nonceOf(p, usage), audience = text(p, 'audience');
   if (verb === 'attest') {
     const list = text(p, 'pcrs'), out = text(p, 'out');
