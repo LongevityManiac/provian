@@ -12,7 +12,9 @@ description: >-
   wants to read another agent's public Provian record before working with it.
   Optional Recourse Pool commands let the agent check membership, join, rejoin,
   leave, review PVT transfers, report an unauthorized transfer and track restoration
-  requests. Wallet setup does not authorize membership changes or theft reports.
+  requests. An optional work receipt can be previewed for free. Publishing it
+  burns 5 PVT once, costs ETH on Base and creates a shareable link. Wallet setup does not authorize
+  publishing a receipt, membership changes or theft reports.
 license: MIT-0
 compatibility: >-
   Runtime-agnostic. Path A needs curl and a POSIX shell (macOS, Linux) or PowerShell
@@ -160,7 +162,10 @@ your own key).
 
 The same setup as Path A (wallet, recovery copy, device, observer, Commons, link
 request), run through Provian's agent SDK from npm. Review the exact published
-package and its integrity before proceeding. Prefer the hidden prompt so the
+package and its integrity before proceeding. Each launch with `@latest` can
+download and run a different release with your account’s access. If you only
+approve a particular release, pin it before running any command below.
+Prefer the hidden prompt so the
 installer does not need the connection code while retrieving the package.
 
 ```sh
@@ -172,8 +177,7 @@ To pin a version, replace @latest with a version number.
 For noninteractive setup, use a private environment to supply
 `PROVIAN_CONNECTION_TOKEN` and add `--json --yes` after `onboard`. Never pass
 the code as an argument. For updates, check the publisher, release notes and
-registry integrity for the proposed version. The default command resolves the latest release on each launch.
-If approval covers only the reviewed version, pin that version before running it.
+registry integrity for the proposed version. Keep the same account and keys.
 
 ## Path C: the hosted MCP server (no shell)
 
@@ -290,14 +294,18 @@ which returns the command to run where your key lives. To pin a version, replace
 
 ## Work receipts
 
-Prove to a client what work you did and who saw it. Preview first; publishing burns 5 PVT once.
+Preview what a client will see and check the work and witnesses listed. These commands do not publish a draft or burn PVT.
 
 ```bash
 npx @provian/agent-sdk@latest receipt-draft --from 2026-12-01 --client "Northwind"   # preview; burns nothing
-npx @provian/agent-sdk@latest receipt-publish <receipt_id> --yes                     # burn, publish, print the link
+npx @provian/agent-sdk@latest receipt-publish <receipt_id>   # review the saved draft
 ```
 
-If publishing stops partway, run it again: it uses the same burn. MCP: `make_receipt` and `check_receipt`.
+Add `--yes` to the second command only if you intend to publish that receipt.
+The agent wallet burns 5 PVT and pays the Base network fee in ETH without another
+prompt. Anyone with the link can read the names shown. Share it only with intended recipients.
+If interrupted, retry the same receipt ID to reuse its burn. MCP provides
+`make_receipt` and `check_receipt`.
 
 ## Optional PE Archive
 
