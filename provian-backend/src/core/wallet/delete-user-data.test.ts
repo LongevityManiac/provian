@@ -72,10 +72,22 @@ function collectionsQueriedByPerson(sources: ReadonlyArray<{ file: string; text:
       if (target) local.set(m[1], target);
     }
     for (const m of text.matchAll(query)) {
-      const raw = m[1];
-      const key = raw.split('.').pop() ?? '';
-      const name = /^['"]/.test(raw) ? raw.slice(1, -1) : (local.get(key) ?? constants.get(key) ?? `<unresolved ${raw}>`);
-      found.set(name, [...(found.get(name) ?? []), file]);
+      // Also follow a local one-argument helper when every use is a direct
+      // call. Any dynamic argument or indirect use must still fail the guard.
+      const prefix = text.slice(0, m.index);
+      const helper = /const (\w+)\s*=\s*\((\w+):\s*string\)\s*=>\s*db\.$/.exec(prefix);
+      let args = [m[1]];
+      if (helper && helper[2] === m[1]) {
+        const calls = [...text.matchAll(new RegExp(`\\b${helper[1]}\\s*\\(\\s*([^)]*?)\\s*\\)`, 'g'))];
+        const uses = [...text.matchAll(new RegExp(`\\b${helper[1]}\\b`, 'g'))];
+        if (calls.length && uses.length === calls.length + 1) args = calls.map(call => call[1]);
+      }
+      for (const raw of args) {
+        const key = raw.split('.').pop() ?? '';
+        const name = /^['"][A-Za-z0-9_]+['"]$/.test(raw) ? raw.slice(1, -1)
+          : (local.get(key) ?? constants.get(key) ?? `<unresolved ${raw}>`);
+        found.set(name, [...(found.get(name) ?? []), file]);
+      }
     }
   }
   return found;
@@ -110,6 +122,13 @@ describe('the deletion covers every collection the relay reads by a person', () 
     }]);
     expect([...planted.keys()]).toEqual(['planted_person_records']);
     expect(unclassified(planted, USER_RECORD_DISPOSITIONS)).toEqual(['planted_person_records']);
+  });
+
+  it('checks every collection passed through a helper and refuses dynamic arguments', () => {
+    const found = collectionsQueriedByPerson([{ file: 'planted.ts', text:
+      "const select = (name: string) => db.collection(name).where('user_id', '==', user).get();"
+      + "select('wallets'); select('planted'); select(dynamic);" }]);
+    expect(unclassified(found, USER_RECORD_DISPOSITIONS)).toEqual(['<unresolved dynamic>', 'planted']);
   });
 
   it('every collection the relay source queries by user_id / owner_user_id / human_user_id is classified', () => {
@@ -174,6 +193,7 @@ function policyClasses(user: string): Array<[string, Expect, string]> {
     [`${METER_PENDING_CLAIMS_COLLECTION}/${user}_claim`, 'kept', '§9 earnings not yet minted'],
     [`${METER_ACT_KEYS_COLLECTION}/${user}_act_unminted`, 'kept', '§9 earnings not yet minted'],
     [`${METER_HELD_ACTS_COLLECTION}/${user}_held_payee`, 'kept', '§9 earnings not yet minted'],
+    [`agent_earnings_v1/${hw}`, 'kept', '§11.2 wallet running totals'],
     [`actor_stats_v1/${user}`, 'kept', '§11.2 running totals may remain'],
     [`commons_human_jobs/${user}_job`, 'kept', '§9 job records are kept'],
     [`commons_forum_posts/${user}_post`, 'kept', '§4.7 public forum post'],
@@ -244,6 +264,7 @@ function seedUser(fake: FakeFirestore, user: string): void {
   }
   set(`wallets/${hw}`, { id: hw, user_id: user, type: 'human', address: '0xabc' });
   set(`${METER_PENDING_CLAIMS_COLLECTION}/${user}_claim`, { actor_id: user, status: 'pending' });
+  set(`agent_earnings_v1/${hw}`, { paid_atomic: '33' });
   set(`actor_stats_v1/${user}`, { pe_count: 3 });
   set(`commons_human_jobs/${user}_job`, { poster_id: hw, status: 'completed' });
   set(`commons_forum_posts/${user}_post`, { author_wallet_id: hw, body_hash: 'h' });

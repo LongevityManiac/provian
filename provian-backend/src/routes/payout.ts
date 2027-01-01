@@ -236,9 +236,23 @@ export function createPayoutRouter(deps: PayoutRouterDeps): Router {
   return router;
 }
 
+export async function runPayoutSweep(deps: Pick<PayoutRouterDeps, 'db' | 'payoutDeps'>) {
+  try {
+    return await runSignerSweeps(deps);
+  } finally {
+    // All signer work has returned and released its leases. This independent
+    // display pass retries from its own cursor on the next scheduled sweep.
+    try {
+      const { reconcileAgentEarnings } = await import('../core/agent-wallet/agent-earnings-paid');
+      const { failures } = await reconcileAgentEarnings(deps.db, Date.now());
+      if (failures) console.error('[agent-earnings] incomplete batches', failures);
+    } catch { console.error('[agent-earnings] accounting will retry'); }
+  }
+}
+
 /** Scheduler-authenticated caller only. Keep the three users of the signer serial.
  * Each gets its turn even after a failure, which still reaches the scheduler. */
-export async function runPayoutSweep(deps: Pick<PayoutRouterDeps, 'db' | 'payoutDeps'>) {
+async function runSignerSweeps(deps: Pick<PayoutRouterDeps, 'db' | 'payoutDeps'>) {
   try {
     const payout = deps.payoutDeps();
     return payout === null ? { skipped: 'payout_not_configured' } : await sweepPayouts(payout);

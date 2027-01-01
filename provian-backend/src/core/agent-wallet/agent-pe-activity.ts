@@ -16,6 +16,8 @@
  */
 
 import { FieldPath, type DocumentSnapshot, type Firestore } from 'firebase-admin/firestore';
+import { humanReceived } from '../pvt/policy/received-share';
+import { pendingBatchTotals } from '../meter/batch-economics';
 import type { PEHistoryDocument } from '../../pe-history';
 import { ACTOR_METER_TOTALS_COLLECTION } from '../meter/actor-meter-totals';
 import { rawPrivateFirestore } from '../provenance/private-store';
@@ -162,7 +164,7 @@ export async function fetchAgentPEActivity(
         const batches = await db.collection('meter_batches_v1').where('actor_id', '==', agentId)
           .where('per_batch_pricing', '==', true).where('economic_settled', '==', false).get();
         for (const batch of batches.docs) {
-          for (const total of (batch.data().economic_totals ?? []) as import('../meter/batch-economics').BatchEconomicTotal[]) {
+          for (const total of pendingBatchTotals(batch.data())) {
             if (total.role === 'beneficiary' && total.identity === beneficiaryUserId) {
               legacy = addSettlementInput(legacy, { rated: BigInt(total.rated), fixed: BigInt(total.fixed) });
             }
@@ -173,7 +175,7 @@ export async function fetchAgentPEActivity(
         inputSum = ZERO_SETTLEMENT_INPUT;
       }
       if (inputSum !== null) {
-        projectedPendingPvtAtomic = applyGlobalMintRate(inputSum, projectionContext.globalMintRate).toString(10);
+        projectedPendingPvtAtomic = humanReceived(applyGlobalMintRate(inputSum, projectionContext.globalMintRate)).toString(10);
       }
     }
     beneficiary = {

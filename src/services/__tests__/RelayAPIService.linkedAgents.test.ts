@@ -151,3 +151,32 @@ it.each(['getLinkedAgents', 'getLinkedAgentIdentities'] as const)('isolates late
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(RelayAPIService.getCachedLinkedAgentIdentities()).toEqual([]);
 });
+
+it('reads earnings with wallet authentication and propagates failures', async () => {
+    const request = vi.spyOn(svc, 'makeAuthenticatedRequest').mockResolvedValueOnce(response(503, {}))
+        .mockResolvedValueOnce(response(200, { agents: [] }));
+    await expect(RelayAPIService.getAgentEarnings()).rejects.toThrow('agent_earnings_unavailable');
+    expect(request).toHaveBeenCalledWith('/v1/relay/agent/earnings');
+    await expect(RelayAPIService.getAgentEarnings()).rejects.toThrow('invalid_agent_earnings');
+    request.mockRestore();
+});
+
+it('treats only a missing registration as absent and scopes earlier earnings to the wallet', async () => {
+    await RelayAPIService.setAuthSecret('earnings-a', 'test-a');
+    const paid = { atomic: '1000000000000000000', formatted: '1' };
+    const amounts = { paid, pending: null, earned: null };
+    const request = vi.spyOn(svc, 'makeAuthenticatedRequest')
+        .mockResolvedValueOnce(response(200, { ...amounts, agents: [{ ...amounts, agent_id: null, display_name: null, linked: false }] }))
+        .mockResolvedValueOnce(response(503, {}))
+        .mockResolvedValueOnce(response(403, { error: 'registered_wallet_required' }))
+        .mockResolvedValueOnce(response(403, { error: 'wallet_selector_forbidden' }));
+    try {
+        await RelayAPIService.getAgentEarnings();
+        await expect(RelayAPIService.getAgentEarnings()).rejects.toThrow();
+        expect(RelayAPIService.hasKnownAgentEarnings()).toBe(true);
+        await RelayAPIService.setAuthSecret('earnings-b', 'test-b');
+        expect(RelayAPIService.hasKnownAgentEarnings()).toBe(false);
+        await expect(RelayAPIService.getAgentEarnings()).resolves.toBeNull();
+        await expect(RelayAPIService.getAgentEarnings()).rejects.toThrow('agent_earnings_unavailable');
+    } finally { request.mockRestore(); }
+});

@@ -372,7 +372,7 @@ export function projectCurrentSettlementInputAtomic(
 ): SettlementInputAtomic | null {
   // Minted PEs are already final on-chain and are not a pending current-factor
   // projection. Operationally deferred rows likewise remain record points only.
-  if (pe.mint_status !== 'eligible') return ZERO_SETTLEMENT_INPUT;
+  if (pe.mint_status !== 'eligible' || pe.paid_projection_roles?.includes(role)) return ZERO_SETTLEMENT_INPUT;
   const snapshot = verifiedSnapshot(pe);
   if (snapshot === null || pe.mint_disposition !== 'eligible') return null;
   try {

@@ -316,6 +316,12 @@ describe('window claims at the approval gate and the writeback', () => {
     expect(one.acts_partial).toBe(2);
     expect(one.acts_minted).toBe(0);
     expect([status('pe_m_w1'), status('pe_m_w2')]).toEqual(['eligible', 'eligible']);
+    expect((fake.store.get(`${METER_ACT_KEYS_COLLECTION}/pe_m_w1`) as unknown as MeterActKeyDoc).row.paid_projection_roles).toEqual(['contributor']);
+    const { recoverRetainedFields } = await import('../provenance/private-retention');
+    for (const id of ['pe_m_w1', 'pe_m_w2']) {
+      const slot = `${METER_ACT_KEYS_COLLECTION}/${id}`;
+      fake.store.set(slot, recoverRetainedFields(METER_ACT_KEYS_COLLECTION, fake.store.get(slot)!));
+    }
     // The human leg settles in a later batch: the agent legs (settled earlier) are read through the
     // parent's `moved` to their slice.
     const readsBefore = flipReads.count();

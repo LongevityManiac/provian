@@ -1,3 +1,4 @@
+import { AgentEarningsCard, useAgentEarnings, AgentRowAmount } from '../../components/AgentEarningsCard';
 import { sourceStatus, workCount } from '../../core/earn/progress';
 import { ActionTouchable } from '../../components/ScreenActions';
 /**
@@ -51,6 +52,7 @@ import AgentCaptureHealthHint from './AgentCaptureHealthHint';
 import RenameAgentSheet from '../../components/RenameAgentSheet';
 export default function AgentHubScreen({ navigation }: AgentHubScreenProps) {
     const { t } = useTranslation();
+    const earnings = useAgentEarnings();
     const [cachedLinkedAgents] = useState(() => RelayAPIService.getCachedLinkedAgents());
     const [cachedLinkedAgentIdentities] = useState(() => RelayAPIService.getCachedLinkedAgentIdentities());
     const initialLinkedAgents = cachedLinkedAgents ?? cachedLinkedAgentIdentities ?? [];
@@ -141,9 +143,9 @@ export default function AgentHubScreen({ navigation }: AgentHubScreenProps) {
 
     const onRefresh = useCallback(async () => {
         setRefreshing(true);
-        await loadData();
+        await Promise.all([loadData(), earnings.refresh()]);
         setRefreshing(false);
-    }, [loadData]);
+    }, [loadData, earnings.refresh]);
 
     // Handle agent tap
     const handleAgentPress = useCallback(
@@ -328,6 +330,8 @@ export default function AgentHubScreen({ navigation }: AgentHubScreenProps) {
                     </View>
                 )}
 
+                <AgentEarningsCard earnings={earnings} listedAgents={new Set(linkedAgents.map(a => a.agent_id))} />
+
                 {/* Connected Agents */}
                 <View style={styles.section}>
                     <View style={styles.sectionHeader}>
@@ -344,7 +348,8 @@ export default function AgentHubScreen({ navigation }: AgentHubScreenProps) {
 
                     {!loaded ? (
                         <View style={styles.emptyState}>
-                            <ActivityIndicator color={COLORS.primary} />
+                            {agentsSettled ? <Text style={styles.emptySubtitle}>{t('yourAgents.loadFailed')}</Text>
+                                : <ActivityIndicator color={COLORS.primary} />}
                         </View>
                     ) : !hasAnyConnection ? (
                         <View style={styles.emptyState}>
@@ -463,6 +468,7 @@ export default function AgentHubScreen({ navigation }: AgentHubScreenProps) {
                                                     </View>
                                                 )}
                                             </View>
+                                            <AgentRowAmount row={earnings.data?.agents.find(a => a.linked && a.agent_id === la.agent_id)} />
                                             {hasWallet && walletInfo && 'pe_count' in walletInfo ? (
                                                 <Text style={[styles.agentStatus, { color: COLORS.success }]}>
                                                     {t('agentHub.peScoreLabel', { peCount: walletInfo.pe_count })}

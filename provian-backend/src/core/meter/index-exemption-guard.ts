@@ -36,6 +36,7 @@ export const GUARDED_EXEMPTION_COLLECTIONS: Readonly<Record<string, readonly str
 
 /** `${file}#${field}` → the collection that file really queries the field on. */
 export const KNOWN_OTHER_COLLECTION: Readonly<Record<string, string>> = {
+  'src/core/agent-wallet/agent-earnings-paid.ts#settled_batch_id': 'pvt9_claim_ledger_v1',
   'src/core/meter/pending-claim-index.ts#ready_at_ms': 'meter_pending_ready_v1',
   'src/core/meter/held-acts.ts#relay_pe_id': 'meter_held_acts_v1',
   'src/core/meter/meter-act-pages.ts#batch_hash': 'meter_batch_acts_v1',

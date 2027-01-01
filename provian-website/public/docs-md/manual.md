@@ -191,11 +191,20 @@ a captured consent cannot be replayed.
 - **Beneficiary linking**: an agent may link a human beneficiary. Standard linked-agent routing
   defaults to **20% agent / 80% human**, prospectively configurable at integer basis-point
   precision from 5% to 50% agent share; an unlinked agent keeps its full contributor share.
-  A running total credits work associated with this economic link
+  A running estimate records work associated with this economic link
   (`human_delegation_totals_v1`, `core/pvt/delegation-pe.ts`). The value lands once on the
   agent's PE and is routed by the split (§5.8). There is no separate delegation PE.
   This total does not identify who ran the agent or authorized a particular request.
   The receiver can check those relationships independently (§7).
+- **Your Agents** shows how much PVT your agents have earned for you across your registered
+  wallets. Open it from Wallet or Earn to see each agent’s share, including agents you
+  unlinked. Other agents covers payments that cannot be matched to a name or agent identifier.
+  The total adds PVT paid to your wallets and an estimate of PVT awaiting settlement. Both
+  amounts reflect the 0.5% Provian and 0.5% Foundation deductions. Each payment uses the rate
+  at settlement. The estimate uses the current rate and drops your share as soon as your part
+  settles, even if the agent is still waiting. Paid amounts refresh on the payout sweep.
+  When the current rate is unavailable, you can still see what was paid. Agent Detail shows
+  only the amount awaiting settlement. The work estimate above is separate from these balances.
 - **External wallets**: a person or an agent can prove control of an EVM address it already
   holds (EIP-191/EIP-1271 signature, no gas; one address ↔ one owner; an address proven by its own
   key earns on Base, Arbitrum One and OP Mainnet, a smart-contract wallet on Base). A person does it

@@ -707,6 +707,7 @@ async function flipActRows(
    * The writeback runs under the settlement signer lease, the only writer of a settled claim.
    */
   settledLegs: ReadonlySet<string> = new Set(),
+  repair?: 'preview' | 'apply',
 ): Promise<{ minted: number; partial: number; withoutKey: number }> {
   let minted = 0;
   let partial = 0;
@@ -774,22 +775,35 @@ async function flipActRows(
         }
         return got;
       };
-      const settledOf = direction === 'mint'
-        ? await Promise.all(homes.map(async (home): Promise<boolean> => {
-          if (home === null) return false;
-          const key = home.key;
-          const paying = (key.legs ?? []).filter((leg) => actBaseClaimKeyOf(key, leg) !== null);
-          if (paying.length === 0) return false;
-          const unknown = paying.filter((leg) => !settledLegs.has(actLegId(key.relay_pe_id, leg.leg)));
-          if (unknown.length === 0) return true;
-          const resolved = await resolveActBaseClaims(db, read, { ...key, legs: unknown });
-          return resolved.length === unknown.length
-            && resolved.every((l) => l.claim !== null && l.carried && l.claim.state === 'settled');
-        }))
-        : homes.map(() => false);
+      const settledOf = homes.map(() => false);
+      const paidRoles = await Promise.all(homes.map(async (home, index) => {
+        if (!home) return [];
+        const key = home.key;
+        const paying = (key.legs ?? []).filter(leg => actBaseClaimKeyOf(key, leg) !== null);
+        const paid = new Set<string>();
+        const known = (leg: string) => settledLegs.has(actLegId(key.relay_pe_id, leg));
+        const roleOf = (leg: string) => leg === 'beneficiary' ? 'beneficiary' as const : 'contributor' as const;
+        const row = key.row as unknown as PEHistoryDocument;
+        if (direction === 'revert') {
+          // A minted row had every base leg paid. Its sibling may already have expired.
+          return paying.filter(l => !known(l.leg) && (row.mint_status === 'minted'
+            || row.paid_projection_roles?.includes(roleOf(l.leg)))).map(l => roleOf(l.leg));
+        }
+        for (const leg of paying) if (known(leg.leg)) paid.add(leg.leg);
+        const unknown = paying.filter(leg => !known(leg.leg));
+        const resolved = unknown.length ? await resolveActBaseClaims(db, read, { ...key, legs: unknown }) : [];
+        // Only actual claim evidence controls the status flip and retention.
+        settledOf[index] = paying.length > 0 && resolved.length === unknown.length
+          && resolved.every(l => l.carried && l.claim?.state === 'settled');
+        for (const l of resolved) {
+          if ((l.carried && l.claim?.state === 'settled')
+            || (!l.claim && row.paid_projection_roles?.includes(roleOf(l.leg.leg)))) paid.add(l.leg.leg);
+        }
+        return paying.filter(l => paid.has(l.leg)).map(l => roleOf(l.leg));
+      }));
       const retention = new Map<string, FirebaseFirestore.Timestamp | null>();
       await Promise.all(homes.map(async (home, i) => {
-        if (!home || home.onPage || home.key.pending_retention_v1 !== true) return;
+        if (repair || !home || home.onPage || home.key.pending_retention_v1 !== true) return;
         const key = home.key;
         const knownTopups = batchTopups.get(key.batch_hash);
         const topupKey = knownTopups ? { ...key, legs: (key.legs ?? []).filter(leg => knownTopups.has(meterTopupClaimKey(key.relay_pe_id, leg.leg))) } : key;
@@ -800,13 +814,22 @@ async function flipActRows(
         const expiry = complete ? expireAt(Math.max(key.timestamp + METER_KEY_LIFETIME_MS, nowMs + METER_SETTLED_CLAIM_LIFETIME_MS)) : null;
         if (expiry !== null || key.expire_at !== null) retention.set(group[i], expiry);
       }));
-      const plan = homes.map((home, i): { kind: 'without_key' | 'partial' | 'unchanged' | 'batch_only' } | { kind: 'flip'; before: PEHistoryDocument; after: PEHistoryDocument } => {
+      const plan = homes.map((home, i): { kind: 'without_key' | 'partial' | 'unchanged' | 'batch_only' } | { kind: 'flip' | 'projection'; before: PEHistoryDocument; after: PEHistoryDocument } => {
         if (rowless.has(group[i])) return { kind: 'batch_only' };
         if (home === null) return { kind: 'without_key' };
         const key = home.key;
         const allSettled = settledOf[i];
         const before = key.row as unknown as PEHistoryDocument;
         const status = before.mint_status;
+        // A retained row stays eligible until every base leg settles, but
+        // a wallet already paid must leave its projection immediately.
+        if (status === 'eligible' && !allSettled && byId.get(group[i])?.base !== false) {
+          if ((before.paid_projection_roles ?? []).join() !== paidRoles[i].join()) {
+            return { kind: 'projection', before, after: { ...before, paid_projection_roles: paidRoles[i] } };
+          }
+          return { kind: repair ? 'unchanged' : 'partial' };
+        }
+        if (repair) return { kind: 'unchanged' };
         if (direction === 'mint') {
           if (!allSettled) return { kind: 'partial' };
           if (status !== 'eligible') return { kind: 'unchanged' };
@@ -815,6 +838,8 @@ async function flipActRows(
         }
         const after = {
           ...before,
+          ...(before.paid_projection_roles || paidRoles[i].length && direction === 'revert'
+            ? { paid_projection_roles: direction === 'mint' ? [] : paidRoles[i] } : {}),
           mint_status: direction === 'mint' ? 'minted' : 'eligible',
           ...(direction === 'mint'
             ? { settled_batch_id: settledBy.batchId, settled_tx_hash: settledBy.txHash, settled_at: nowMs, minted_via: 'pvt9_settlement' }
@@ -822,7 +847,8 @@ async function flipActRows(
         } as unknown as PEHistoryDocument;
         return { kind: 'flip', before, after };
       });
-      const flips = plan.flatMap((p, i) => (p.kind === 'flip' ? [{ ...p, id: group[i], home: homes[i] as NonNullable<typeof homes[number]> }] : []));
+      if (repair === 'preview') return plan.map(p => p.kind);
+      const flips = plan.flatMap((p, i) => (p.kind === 'flip' || p.kind === 'projection' ? [{ ...p, id: group[i], home: homes[i] as NonNullable<typeof homes[number]> }] : []));
       if (flips.length > 0) {
         const writer = new EconomicAggregateWriter(db, txn, nowMs);
         await writer.load(flips.flatMap((f) => EconomicAggregateWriter.identitiesOf(f.before, f.after)));
@@ -843,15 +869,22 @@ async function flipActRows(
         for (const { ref, patch } of pagePatches.values()) txn.update(ref, protectRetainedFields('meter_batch_acts_v1', patch));
       }
       for (const [id, expire_at] of retention) txn.update(keyRefs.get(id) as DocumentReference, { expire_at });
-      return plan.map((p) => (p.kind === 'flip' ? 'flipped' as const : p.kind));
+      return plan.map(p => p.kind);
     });
     for (const outcome of outcomes) {
-      if (outcome === 'flipped' && direction === 'mint') minted += 1;
-      else if (outcome === 'partial') partial += 1;
+      if (outcome === 'flip' && direction === 'mint') minted += 1;
+      else if (outcome === 'partial' || outcome === 'projection') partial += 1;
       else if (outcome === 'without_key') withoutKey += 1;
     }
   }
   return { minted, partial, withoutKey };
+}
+
+/** Re-read the claims inside the same transaction as the projection delta.
+ * Never flip an act or change its retention in an offline repair. */
+export async function repairRetainedPending(db: Firestore, refs: readonly ActRef[], apply = false): Promise<number> {
+  const result = await flipActRows(db, refs, Date.now(), 'mint', { batchId: '', txHash: null }, new Set(), apply ? 'apply' : 'preview');
+  return result.partial;
 }
 
 /** Acts flipped per transaction (each act reads its key; the group shares legs and aggregates). */
@@ -944,6 +977,10 @@ export async function revertMeterClaimsSettled(
 ): Promise<{ reverted: number }> {
   let reverted = 0;
   const relayPeIds: ActRef[] = [];
+  const revertedLegs = new Set<string>();
+  function noteReverted(c: MeterPendingClaim): void {
+    if (BASE_UNITS.has(c.unit)) for (const a of c.acts) revertedLegs.add(actLegId(a.relay_pe_id, c.leg));
+  }
   for (const claimKey of new Set(params.claimKeys)) {
     const ref = db.collection(METER_PENDING_CLAIMS_COLLECTION).doc(claimKey);
     const snap = await ref.get();
@@ -964,6 +1001,7 @@ export async function revertMeterClaimsSettled(
           if (member.payout_key !== claim.claim_key || member.state !== 'settled') return;
           writer.update(chunk[j], { state: 'aggregated', ...unsettled,
             ...(member.first_record_waiting === false ? { first_record_waiting: true } : {}) });
+          noteReverted(member);
           relayPeIds.push(...member.acts.map((a) => ({ id: a.relay_pe_id, batch: member.batch_hash, base: BASE_UNITS.has(member.unit) })));
         });
         await writer.commit();
@@ -974,6 +1012,7 @@ export async function revertMeterClaimsSettled(
         }
       }
     } else {
+      noteReverted(claim);
       relayPeIds.push(...claim.acts.map((a) => ({ id: a.relay_pe_id, batch: claim.batch_hash, base: BASE_UNITS.has(claim.unit) })));
       await noteBatchClaimSettlement(db, claim, false, params.nowMs, tx => {
         const patch = { state: 'registered', ...unsettled };
@@ -984,6 +1023,6 @@ export async function revertMeterClaimsSettled(
     if (claim.unit === 'payout') await ref.update({ state: 'registered', ...unsettled });
     reverted += 1;
   }
-  await flipActRows(db, relayPeIds, params.nowMs, 'revert', { batchId: '', txHash: null });
+  await flipActRows(db, relayPeIds, params.nowMs, 'revert', { batchId: '', txHash: null }, revertedLegs);
   return { reverted };
 }

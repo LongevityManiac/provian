@@ -17,7 +17,7 @@
 import type { Firestore } from 'firebase-admin/firestore';
 import type { PEHistoryDocument } from '../../../pe-history';
 import { streamLiveActKeys } from '../../meter/owner-reads';
-import type { BatchEconomicTotal } from '../../meter/batch-economics';
+import { pendingBatchTotals } from '../../meter/batch-economics';
 import {
   ECONOMIC_AGGREGATE_COLLECTION,
   ECONOMIC_AGGREGATE_SCHEMA_VERSION,
@@ -82,7 +82,7 @@ export async function foldLiveTail(db: Firestore, identity: string, role: Aggreg
     const batches = await db.collection('meter_batches_v1').where('per_batch_pricing', '==', true).where('economic_settled', '==', false).get();
     for (const batch of batches.docs) {
       const data = batch.data();
-      for (const total of (data.economic_totals ?? []) as BatchEconomicTotal[]) {
+      for (const total of pendingBatchTotals(data)) {
         if (total.role !== 'beneficiary' || total.identity !== identity) continue;
         add(fold.actorRated, String(data.actor_id), BigInt(total.rated));
         add(fold.actorFixed, String(data.actor_id), BigInt(total.fixed));

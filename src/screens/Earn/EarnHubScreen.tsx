@@ -1,3 +1,5 @@
+import { formatAgentPvt } from '../../core/agents/agentEarnings';
+import { AgentEarningsCard, useAgentEarnings } from '../../components/AgentEarningsCard';
 import { sourceStatus, afterBatch } from '../../core/earn/progress';
 /**
  * EarnHubScreen - the Earn tab root.
@@ -68,7 +70,8 @@ interface HubActivity {
 const EMPTY_ACTIVITY: HubActivity = { recentActionTypes: null, pendingLinkCount: 0, pendingApprovalCount: 0, payoutReady: false };
 
 export default function EarnHubScreen({ navigation }: EarnHubScreenProps): React.JSX.Element {
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
+    const earnings = useAgentEarnings();
     const address = useWalletStore(state => state.address);
     const stack = useNavigation<NativeStackNavigationProp<AppParamList>>();
     const [participation, setParticipation] = useState<WalletTopShown<PVTAccrual>>(initialWalletTop);
@@ -143,9 +146,9 @@ export default function EarnHubScreen({ navigation }: EarnHubScreenProps): React
 
     const onRefresh = useCallback(async () => {
         setRefreshing(true);
-        await Promise.allSettled([loadData(), loadParticipation()]);
+        await Promise.allSettled([loadData(), loadParticipation(), earnings.refresh()]);
         setRefreshing(false);
-    }, [loadData, loadParticipation]);
+    }, [loadData, loadParticipation, earnings.refresh]);
 
     const connected = CONNECTION_OPTIONS.filter(({ id }) => connectionState(connections, id) === 'connected');
     const available = CONNECTION_OPTIONS.filter(({ id }) => connectionState(connections, id) !== 'connected');
@@ -205,7 +208,9 @@ export default function EarnHubScreen({ navigation }: EarnHubScreenProps): React
             : state === 'stopped' ? t('overhaul.needsAttention') : null;
         const recentCount = data.recentActionTypes?.filter(actionType => matchesSurface(surface, actionType)).length;
         const description = t(`earn.surfaces.${surface.id}.tagline`);
+        const earned = agent ? earnings.data?.agents.find(row => row.linked && row.agent_id === agent.agent_id)?.earned : null;
         const note = agent ? [agent.display_name || agent.agent_id,
+            earned ? t('yourAgents.earned', { amount: formatAgentPvt(earned.atomic, i18n.language) }) : null,
             afterBatch(agent, agent.last_work_at_ms) ? t('progress.newer')
                 : agent.last_work_at_ms ? t('overhaul.lastRecordedWork', { time: timeAgo(agent.last_work_at_ms, t) }) : null,
         ].filter(Boolean).join(' · ')
@@ -272,6 +277,8 @@ export default function EarnHubScreen({ navigation }: EarnHubScreenProps): React
                     onPress={() => navigation.navigate('MyProvenance')}
                     onSettleNow={data.payoutReady ? () => stack.navigate('SettleNow') : undefined}
                 />
+
+                <AgentEarningsCard earnings={earnings} onManage={() => navigation.navigate('AgentHub')} />
 
                 {/* Agents that connected with your code and are waiting to be linked.
                     Pinned above the stats so the beneficiary link is one glance away. */}

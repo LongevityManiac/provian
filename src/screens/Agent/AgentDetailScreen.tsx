@@ -711,11 +711,7 @@ export default function AgentDetailScreen({ navigation, route }: AgentDetailScre
                     </View>
                 )}
 
-                {/* Your Beneficiary Earnings — the human's projected cut under
-                    the current settlement state. Every figure is the relay's eligible-only
-                    settlement projection; never record points. When
-                    no live rate is available the headline falls back to the PE
-                    count, never a record-points sum. */}
+                {/* The lifetime work count stays separate from the outstanding PVT estimate. */}
                 {beneficiary && (
                     <View style={styles.card}>
                         <View style={styles.cardHeader}>
@@ -736,14 +732,9 @@ export default function AgentDetailScreen({ navigation, route }: AgentDetailScre
                                     </Text>
                                 </>
                             ) : (
-                                <>
-                                    <Text style={styles.beneficiaryHeadline}>
-                                        {t('agentDetail.peCount', { count: beneficiary.pe_count })}
-                                    </Text>
-                                    <Text style={styles.beneficiaryCaption}>
-                                        {t('agentDetail.routedProjectionUnavailable')}
-                                    </Text>
-                                </>
+                                <Text style={styles.beneficiaryCaption}>
+                                    {t('agentDetail.routedProjectionUnavailable')}
+                                </Text>
                             )}
                         </View>
                         <View>
@@ -838,7 +829,7 @@ export default function AgentDetailScreen({ navigation, route }: AgentDetailScre
                 visible={projectionInfoVisible}
                 onClose={() => setProjectionInfoVisible(false)}
                 title={t('pvtProjectionInfo.title')}
-                body={t('pvtProjectionInfo.body')}
+                body={t('agentDetail.pendingExplanation')}
             />
             <RenameAgentSheet
                 visible={renameOpen}

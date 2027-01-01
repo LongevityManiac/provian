@@ -60,6 +60,10 @@ export async function viewerReceivedShareBps(
   return (await isHumanWallet()) ? human : contributorShareBps('unknown', agentFoundationBps);
 }
 
+export function humanReceived(gross: bigint): bigint {
+  return BigInt(receivedAtomic(String(gross), contributorShareBps('human_resolving', HUMAN_FOUNDATION_BPS)));
+}
+
 /** The projection figures the dashboard shows: what arrives, or nothing. */
 export interface ReceivedProjection {
   /** The projected total the payee receives, or null: no projection is shown. */

@@ -1,3 +1,4 @@
+import { AgentEarningsCard, useAgentEarnings } from '../../components/AgentEarningsCard';
 import { WalletDestination } from '../../components/WalletActions';
 import { AppMenu } from '../../components/AppMenu';
 import { ActionTouchable, actionStyles, DestinationRow, PrimaryAction } from '../../components/ScreenActions';
@@ -45,6 +46,7 @@ const DashboardScreen = ({ navigation }: NativeStackScreenProps<AppParamList, 'D
         solanaAddress
     } = useWalletStore();
     const { t } = useTranslation();
+    const earnings = useAgentEarnings();
     const { colors: themeColors } = useTheme();
 
     // / item 4: the attention bell — how many items need the human's action right now. The
@@ -244,7 +246,7 @@ const DashboardScreen = ({ navigation }: NativeStackScreenProps<AppParamList, 'D
                 </View>
             </View>
             <ScrollView contentContainerStyle={styles.scrollContent}
-                refreshControl={<RefreshControl refreshing={isLoadingBalances} onRefresh={() => { void refreshBalances(); }} tintColor={COLORS.primary} />}>
+                refreshControl={<RefreshControl refreshing={isLoadingBalances} onRefresh={() => { void refreshBalances(); void earnings.refresh(); }} tintColor={COLORS.primary} />}>
 
                 {/* Offline Banner */}
                 {isOffline && (
@@ -328,6 +330,8 @@ const DashboardScreen = ({ navigation }: NativeStackScreenProps<AppParamList, 'D
                     })}
 
                 </View>
+
+                <AgentEarningsCard earnings={earnings} onManage={() => navigation.navigate('AgentHub')} />
 
                 {/* 8. Recent Activity - crypto transactions only */}
                 {/* PEs (including PEs created by these crypto sends) live in

@@ -16,7 +16,7 @@ const run = jest.mocked(runSettlement);
 const sweep = '/v1/internal/scheduler/payout-sweep';
 const collection = 'pvt_settlement_month_wait_v1';
 const wakeups = (fake: ReturnType<typeof createFakeFirestore>) =>
-  [...fake.store.keys()].filter(key => key !== 'meter_pending_index_coverage_v1/first_records').length;
+  [...fake.store.keys()].filter(key => !['meter_pending_index_coverage_v1/first_records', 'agent_earnings_v1/cursor'].includes(key)).length;
 function server(db: Firestore, authorized = true) {
   const app = express();
   app.use(express.json());

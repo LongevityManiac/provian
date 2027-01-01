@@ -54,7 +54,7 @@ export const PRIVATE_STORE_COLLECTIONS=new Set([
  'meter_act_keys_v1','meter_key_pages_v1','meter_held_acts_v1','identity_pes_legacy_v1','origin_reference_graph_v1',
  'meter_relay_acts_v1','meter_batch_acts_v1','identity_acts_v1','occurrence_mint_claims',
  'device_occurrence_mint_claims','artifact_novelty_claims','meter_pair_counts_v1',
- 'meter_device_tips_v1','meter_batches_v1','meter_pending_claims_v1','pe_mailbox_v1',
+ 'agent_earnings_v1','meter_device_tips_v1','meter_batches_v1','meter_pending_claims_v1','pe_mailbox_v1',
  'pe_agent_mailbox_v1','pe_mailbox_acks_v1','wallet_jurisdiction_sessions_v1','lifi_requests_v1','mint_compliance_events_v1',
  'meter_occurrence_sets_v1','meter_day_counters_v1','pvt9_payee_settlement_clocks_v1','meter_occurrence_states_v1',
  'pvt9_claim_ledger_v1','pvt9_settlement_batches_v1','pvt9_settlement_cycles_v1',

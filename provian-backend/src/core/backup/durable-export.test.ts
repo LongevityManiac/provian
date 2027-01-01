@@ -21,7 +21,7 @@ describe('durable export ', () => {
   });
 
   it('backs up live fingerprint leaves, residency pointers, packed keys and routing state', () => {
-    const collections = ['meter_occurrence_sets_v1', 'meter_occurrence_states_v1', 'meter_occurrence_due_v1', 'meter_key_pages_v1', 'meter_day_counters_v1', 'meter_pending_payees_v1', 'meter_pending_ready_v1', 'pe_mailbox_heads_v1'];
+    const collections = ['agent_earnings_v1', 'meter_occurrence_sets_v1', 'meter_occurrence_states_v1', 'meter_occurrence_due_v1', 'meter_key_pages_v1', 'meter_day_counters_v1', 'meter_pending_payees_v1', 'meter_pending_ready_v1', 'pe_mailbox_heads_v1'];
     expect(durableCollectionIds(collections)).toEqual(expect.arrayContaining(collections));
     // Dormant fingerprint bytes are durable objects; the live database exports only their pointer/fence.
   });

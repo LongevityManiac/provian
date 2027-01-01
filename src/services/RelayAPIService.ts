@@ -1,3 +1,4 @@
+import { parseAgentEarnings, type AgentEarnings } from '../core/agents/agentEarnings';
 import type { SignedOwnerHalt } from '../core/agents/ownerHalt';
 import type { MarkerHealthBody } from '../core/capture/markerHealth';
 import { readRelayDelivery, type DeliveryOutcome } from '../core/presentation/challengeLink';
@@ -930,8 +931,10 @@ class RelayAPIService {
     } | null = null;
     /** Last confirmed full linked-agent response for transient-refresh resilience. */
     private walletGeneration = 0;
+    private hadAgentEarnings = false;
     private invalidateWalletReads(): void {
         this.walletGeneration++;
+        this.hadAgentEarnings = false;
         this.linkedAgentsInFlight = null;
         this.linkedAgentIdentitiesInFlight = null;
         this.linkedAgentsCache = null;
@@ -2992,6 +2995,26 @@ class RelayAPIService {
 
     getCachedLinkedAgentIdentities(): LinkedAgentIdentity[] | null {
         return this.linkedAgentIdentitiesCache?.map((agent) => ({ ...agent })) ?? null;
+    }
+
+    hasKnownAgentEarnings(): boolean {
+        return this.hadAgentEarnings || !!this.linkedAgentIdentitiesCache?.length || !!this.linkedAgentsCache?.length;
+    }
+
+    async getAgentEarnings(): Promise<AgentEarnings | null> {
+        const generation = this.walletGeneration;
+        const response = await this.makeAuthenticatedRequest('/v1/relay/agent/earnings');
+        if (!response.ok && response.status !== 403) throw Error('agent_earnings_unavailable');
+        const body = await response.json();
+        if (generation !== this.walletGeneration) throw Error('wallet_changed');
+        if (response.status === 403) {
+            if (body?.error !== 'registered_wallet_required') throw Error('agent_earnings_unavailable');
+            this.hadAgentEarnings = false;
+            return null;
+        }
+        const data = parseAgentEarnings(body);
+        this.hadAgentEarnings = data.agents.length > 0;
+        return data;
     }
 
     /**

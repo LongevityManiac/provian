@@ -2699,6 +2699,16 @@
   ],
   "fieldOverrides": [
     {
+      "collectionGroup": "agent_earnings_v1",
+      "fieldPath": "*",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "meter_batches_v1",
+      "fieldPath": "economic_paid_roles",
+      "indexes": []
+    },
+    {
       "collectionGroup": "commons_featured_snapshots_v1",
       "fieldPath": "*",
       "indexes": []

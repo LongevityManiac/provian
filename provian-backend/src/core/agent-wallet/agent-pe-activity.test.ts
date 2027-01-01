@@ -179,8 +179,8 @@ describe('fetchAgentPEActivity — beneficiary view', () => {
       projectionContext: projectionContext(1n, 1n),
     });
     expect(res.beneficiary!.peCount).toBe(3); // this agent's entry, not the unrelated agent's 9
-    expect(res.beneficiary!.projectedPendingPvtAtomic).toBe((16n * UNIT).toString(10)); // 8 + 8
-    expect(res.beneficiary!.projectedPendingPvt).toBe('16.0');
+    expect(res.beneficiary!.projectedPendingPvtAtomic).toBe((1584n * UNIT / 100n).toString(10)); // 8 + 8 gross, then the human share
+    expect(res.beneficiary!.projectedPendingPvt).toBe('15.8');
     expect(res.entries).toEqual([]);
     // Wrong-human non-vacuity is pinned by the same fixture's nonzero OTHER_HUMAN control below.
   });
@@ -194,7 +194,7 @@ describe('fetchAgentPEActivity — beneficiary view', () => {
       projectionContext: projectionContext(1n, 1n),
     });
     expect(res.beneficiary!.peCount).toBe(1);
-    expect(res.beneficiary!.projectedPendingPvtAtomic).toBe((8n * UNIT).toString(10));
+    expect(res.beneficiary!.projectedPendingPvtAtomic).toBe((792n * UNIT / 100n).toString(10));
     expect(res.entries).toEqual([]);
   });
 
@@ -260,7 +260,7 @@ describe('fetchAgentPEActivity — beneficiary view', () => {
       verifyLegacyTail: true,
       projectionContext: projectionContext(1n, 1n),
     });
-    expect(res.beneficiary!.projectedPendingPvtAtomic).toBe((16n * UNIT).toString(10)); // b1 (page) + b2 (key)
+    expect(res.beneficiary!.projectedPendingPvtAtomic).toBe((1584n * UNIT / 100n).toString(10)); // b1 (page) + b2 (key)
   });
 
   it('RED: with that act page gone the human\'s share drops by the page act', async () => {
@@ -271,7 +271,7 @@ describe('fetchAgentPEActivity — beneficiary view', () => {
       verifyLegacyTail: true,
       projectionContext: projectionContext(1n, 1n),
     });
-    expect(res.beneficiary!.projectedPendingPvtAtomic).toBe((8n * UNIT).toString(10)); // b2 only
+    expect(res.beneficiary!.projectedPendingPvtAtomic).toBe((792n * UNIT / 100n).toString(10)); // b2 only
   });
 
   it('omitting opts leaves the payload unchanged (no beneficiary block/field)', async () => {

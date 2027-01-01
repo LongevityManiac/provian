@@ -82,6 +82,8 @@ import { buildPeBugSignal, PE_BUG_SIGNAL_COLLECTION } from './core/meter/diagnos
 // =============================================================================
 
 export interface PEHistoryDocument {
+  /** Mutable settlement bookkeeping only, outside the sealed snapshot. */
+  paid_projection_roles?: ('contributor' | 'beneficiary')[];
   peId: string;
   userId: string;
   timestamp: number;

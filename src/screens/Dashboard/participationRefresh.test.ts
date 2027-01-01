@@ -30,12 +30,13 @@ describe('Earn participation card', () => {
             if (tag === 'ParticipationCard') expect(attr?.initializer?.getText(screen)).toBe('{loadParticipation}');
             else {
                 expect(attr?.initializer?.getText(screen)).toBe('{onRefresh}');
-                const participation = vi.fn(), connections = vi.fn(), refreshing = vi.fn();
-                const handler = new Function('useCallback', 'loadParticipation', 'loadData', 'setRefreshing',
-                    `return ${initializer(screen, 'onRefresh')}`)((callback: unknown) => callback, participation, connections, refreshing);
+                const participation = vi.fn(), connections = vi.fn(), refresh = vi.fn(), refreshing = vi.fn();
+                const handler = new Function('useCallback', 'loadParticipation', 'loadData', 'setRefreshing', 'earnings',
+                    `return ${initializer(screen, 'onRefresh')}`)((callback: unknown) => callback, participation, connections, refreshing, { refresh });
                 await handler();
                 expect(participation).toHaveBeenCalledOnce();
                 expect(connections).toHaveBeenCalledOnce();
+                expect(refresh).toHaveBeenCalledOnce();
                 expect(refreshing.mock.calls).toEqual([[true], [false]]);
             }
         }

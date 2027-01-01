@@ -49,6 +49,7 @@ import { lookupRecoveryUser, type RecoveryLookupDb } from './routes/recovery-use
 import { bumpOpsCounter } from './core/observability/ops-counters';
 import { fetchBounded, DeadlineExceededError, ResponseTooLargeError } from './core/net/bounded-fetch';
 import type { AgentWalletDocument } from './core/agent-wallet/types';
+import { agentEarningsHandler } from './core/agent-wallet/agent-earnings';
 import { fetchAgentPEActivity, countVisibleAgentPEs } from './core/agent-wallet/agent-pe-activity';
 import { projectLinkedAgentIdentity, readLinkedAgentWalletPage } from './core/agent-wallet/linked-agent-identity';
 import { hasProvenExternalAddress } from './core/external-address/link';
@@ -2260,6 +2261,8 @@ app.get('/v1/relay/agent/sessions', authenticate, async (req: Request, res: Resp
     handleEndpointError(res, error, 'Sessions list');
   }
 });
+
+app.get('/v1/relay/agent/earnings', authenticate, agentEarningsHandler(db, readDashboardSettlementProjectionContext));
 
 // GET /v1/relay/agent/:agentId/pe-activity - a human reads the PE activity of an
 // agent they own (linked as beneficiary). Powers the Recent Activity list on the

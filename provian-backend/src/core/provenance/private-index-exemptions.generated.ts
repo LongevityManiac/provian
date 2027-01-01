@@ -29,6 +29,9 @@ export const PRIVATE_LOOKUP_EXEMPTIONS: Readonly<Record<string, readonly string[
   "agent_bank_event_outbox_v1": [
     "body"
   ],
+  "agent_earnings_v1": [
+    "*"
+  ],
   "agent_inbox_heads_v1": [
     "body"
   ],
@@ -210,6 +213,7 @@ export const PRIVATE_LOOKUP_EXEMPTIONS: Readonly<Record<string, readonly string[
     "claim_keys",
     "economic_claim_keys",
     "economic_paid_claim_keys",
+    "economic_paid_roles",
     "economic_totals",
     "expire_at",
     "model_usage_acts",

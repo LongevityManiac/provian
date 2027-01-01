@@ -1813,6 +1813,19 @@ export function buildOpenAPISpec(): Record<string, unknown> {
       delete paths[path];
     }
   }
+  paths['/v1/relay/agent/earnings'] = {
+    get: {
+      tags: ['Provenance Records'],
+      security: [{ WalletAuth: [] }],
+      summary: 'Read PVT earned for the signed-in person by their agents',
+      description: 'Covers active registered wallets only. Paid uses the settlement rate. Pending uses the current rate. Both reflect the two 0.5% deductions. Earned is their sum.',
+      responses: {
+        '200': { description: 'earned, paid and pending each contain an exact atomic string and a formatted label with up to two decimal places. Positive amounts below 0.01 display as < 0.01. The agents array repeats these amounts with agent_id, display_name and linked. Former links remain. A null ID and name mean Other agents. Without a rate, pending and earned are null.' },
+        '403': { description: 'No active registered wallet or a selector was supplied' },
+        '503': { description: 'Earnings unavailable' },
+      },
+    },
+  };
   paths['/v1/pvt/accrual'] = {
     get: {
       tags: ['Provenance Records'],

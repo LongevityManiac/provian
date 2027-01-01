@@ -1,4 +1,4 @@
-import type { Firestore, Transaction } from 'firebase-admin/firestore';
+import type { DocumentData, Firestore, QuerySnapshot, Transaction } from 'firebase-admin/firestore';
 import type { PEHistoryDocument } from '../../pe-history';
 import { EconomicAggregateWriter, rowContribution, rowIdentityKeys, type AggregateRole } from '../pvt/policy/economic-aggregate';
 import { METER_BATCHES_COLLECTION, type MeterPendingClaim } from './meter-store';
@@ -40,6 +40,72 @@ export function applyBatchEconomicTotals(writer: EconomicAggregateWriter, totals
     BigInt(t.rated), BigInt(t.fixed), t.count, sign, moveStatus, actorId);
 }
 
+/** Missing roles mean the whole-batch rule was used for this aggregate. */
+export function pendingBatchTotals(batch: DocumentData): BatchEconomicTotal[] {
+  const totals = (batch.economic_totals ?? []) as BatchEconomicTotal[];
+  return batch.economic_settled ? [] : totals.filter(t => !batch.economic_paid_roles?.includes(t.role));
+}
+
+async function reconcileBatch(db: Firestore, txn: Transaction, batch: DocumentData, claims: QuerySnapshot,
+  nowMs: number, apply: boolean, event?: { key: string; settled: boolean }) {
+  const totals = batch.economic_totals as BatchEconomicTotal[];
+  const keys = batch.economic_claim_keys as string[];
+  if (!Array.isArray(totals) || !Array.isArray(keys)) throw new Error('batch_economic_state_invalid');
+  const paid = new Set<string>(batch.economic_paid_claim_keys ?? []);
+  const live = new Map(claims.docs.map(doc => [doc.id, doc.data()]));
+  if (event) {
+    if (keys.includes(event.key)) {
+      if (event.settled) paid.add(event.key);
+      else paid.delete(event.key);
+    }
+  } else {
+    // Expired paid siblings survive only in the durable key set.
+    for (const key of keys) {
+      const row = live.get(key);
+      if (row?.state === 'settled') paid.add(key);
+      else if (row) paid.delete(key);
+      else if (!paid.has(key)) throw new Error('missing_unpaid_batch_claim');
+    }
+  }
+  const unpaid = keys.filter(k => !paid.has(k));
+  const complete = unpaid.length === 0;
+  const wasComplete = batch.economic_settled === true;
+  // Only the outstanding claims need to be classified. A paid sibling can
+  // expire while the other payee waits. Sole and agent both credit the actor.
+  const outstanding = unpaid.map(k => live.get(k)?.leg);
+  const roles = [...new Set(totals.map(t => t.role))].filter(role => outstanding.every(leg =>
+    leg === 'beneficiary' ? role !== 'beneficiary' : (leg === 'agent' || leg === 'sole') && role !== 'contributor'));
+  const before = new Set(pendingBatchTotals(batch));
+  const changes = totals.filter(t => before.has(t) === roles.includes(t.role));
+  const changed = changes.length > 0 || complete !== wasComplete
+    || JSON.stringify([...paid].sort()) !== JSON.stringify(batch.economic_paid_claim_keys ?? []);
+  if (apply && changed) {
+    const writer = new EconomicAggregateWriter(db, txn, nowMs);
+    await writer.load((complete !== wasComplete ? totals : changes).map(t => t.identity));
+    for (const t of changes) applyBatchEconomicTotals(writer, [t], before.has(t) ? -1 : 1, false, String(batch.actor_id));
+    // Mint status and the writeback tally count whole acts, independent of
+    // which wallet still has a pending amount.
+    if (complete !== wasComplete) {
+      for (const t of totals) writer.applyBatchPending(t.identity, t.role, t.category,
+        0n, 0n, t.count, complete ? -1 : 1, true, String(batch.actor_id));
+    }
+    writer.commit();
+  }
+  return { changed, patch: { economic_paid_claim_keys: [...paid].sort(), economic_paid_roles: roles, economic_settled: complete },
+    minted: complete && !wasComplete ? totals.filter(t => t.role === 'contributor').reduce((sum, t) => sum + t.count, 0) : 0 };
+}
+
+export async function repairBatchPending(db: Firestore, hash: string, apply = false): Promise<boolean> {
+  const ref = db.collection(METER_BATCHES_COLLECTION).doc(hash);
+  return db.runTransaction(async tx => {
+    const batch = (await tx.get(ref)).data();
+    if (!batch?.per_batch_pricing || batch.economic_settled) return false;
+    const result = await reconcileBatch(db, tx, batch, await batchClaims(db, tx, hash), Date.now(), apply);
+    if (apply && result.changed) tx.update(ref, result.patch);
+    return result.changed;
+  });
+}
+
 /** Each batch's completion is tracked once, independently of expiring member claims. */
 export async function noteBatchClaimSettlement(db: Firestore, claim: Pick<MeterPendingClaim, 'unit' | 'batch_hash' | 'claim_key'>, settled: boolean, nowMs: number,
   // Direct claims must transition in the same transaction as their batch.
@@ -51,24 +117,12 @@ export async function noteBatchClaimSettlement(db: Firestore, claim: Pick<MeterP
     const snap = await txn.get(ref);
     const batch = snap.data();
     if (!batch || batch.per_batch_pricing !== true) { writeDirect?.(txn); return 0; }
-    const totals = batch.economic_totals as BatchEconomicTotal[];
-    const keys = batch.economic_claim_keys as string[];
-    if (!Array.isArray(totals) || !Array.isArray(keys)) throw new Error('batch_economic_state_invalid');
-    const paid = new Set<string>((batch.economic_paid_claim_keys ?? []) as string[]);
-    if (keys.includes(claim.claim_key)) { if (settled) paid.add(claim.claim_key); else paid.delete(claim.claim_key); }
-    const complete = keys.every(k => paid.has(k));
-    const wasComplete = batch.economic_settled === true;
     const allClaims = await batchClaims(db, txn, claim.batch_hash);
     const allComplete = settled && allClaims.docs.every(doc => doc.id === claim.claim_key || ['settled', 'void'].includes(String(doc.data().state)));
     const retention = await batchRetention(db, txn, claim.batch_hash, batch, allComplete, nowMs);
-    const writer = new EconomicAggregateWriter(db, txn, nowMs);
-    if (complete !== wasComplete) await writer.load(totals.map(t => t.identity));
-    if (complete !== wasComplete) {
-      applyBatchEconomicTotals(writer, totals, complete ? -1 : 1, true, String(batch.actor_id));
-      writer.commit();
-    }
+    const result = await reconcileBatch(db, txn, batch, allClaims, nowMs, true, { key: claim.claim_key, settled });
     writeDirect?.(txn);
-    txn.update(ref, { economic_paid_claim_keys: [...paid].sort(), economic_settled: complete, ...retention });
-    return complete && !wasComplete ? totals.filter(t => t.role === 'contributor').reduce((sum, t) => sum + t.count, 0) : 0;
+    txn.update(ref, { ...result.patch, ...retention });
+    return result.minted;
   });
 }

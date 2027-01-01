@@ -74,6 +74,7 @@ export const USER_RECORD_DISPOSITIONS: Readonly<Record<string, 'deleted' | 'revo
     devices: 'revoked',
     [SERVICE_INSTALLS_COLLECTION]: 'revoked',
     wallets: 'released',
+    agent_earnings_v1: 'kept', // Wallet settlement totals and replay markers survive release. No account or names.
     agent_wallets: 'kept', // Beneficiary links end; the agent's identity and record stay its own.
     [COMMONS_COLLECTIONS.PROFILES]: 'deactivated',
     // A store transaction credits once, ever: its record is that purchase's replay guard and the
