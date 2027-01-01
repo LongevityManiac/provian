@@ -19,7 +19,7 @@
  */
 
 /** The @provian/mcp version that is published, mirrors provian-mcp/package.json. */
-export const MCP_LATEST = '2.2.3';
+export const MCP_LATEST = '2.2.4';
 
 /** The launch line that always runs the newest published server. */
 export const MCP_LAUNCH_COMMAND = 'npx -y @provian/mcp@latest';

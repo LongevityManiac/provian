@@ -1,3 +1,7 @@
+## 2.2.4
+
+Updates `ws` to 8.23.4, which fixes four security advisories. Tools are unchanged.
+
 ## 2.2.3
 
 `money.repeat_payers` now counts an independent payer only when they paid on at least two different days (UTC). Two payments on one day no longer count. For a 30, 90 or 365-day period, both days must fall inside it.
