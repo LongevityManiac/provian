@@ -1,5 +1,11 @@
 # @provian/cli release notes
 
+## 1.24.1
+
+Uses @provian/agent-sdk 1.34.3. A new agent wallet's first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. It pays within the hour. Using it takes a little ETH on Base for gas.
+
+The observer recognizes a command whose launcher starts a setup shell first, and an app that gets both a recorder's status and its figures now gets both.
+
 ## 1.24.0
 
 `attest` asks this machine's hardware to sign a nonce someone gave you, on a Google Confidential VM. `verify-attestation` checks such a report, free, with no account. `recorder share-status` lets an app see whether this computer is recording. Uses @provian/agent-sdk 1.34.0.
