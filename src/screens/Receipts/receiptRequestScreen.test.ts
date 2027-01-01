@@ -7,8 +7,8 @@ import en from '../../i18n/locales/en.json';
 const FIVE = 5n * 10n ** 18n;
 const h = vi.hoisted(() => ({
     params: { current: {} as Record<string, string> }, dispatch: vi.fn(), goBack: vi.fn(), focused: vi.fn(),
-    findAsked: vi.fn(), makeAskedDraft: vi.fn(), recordsOpen: vi.fn(), readRecords: vi.fn(), returnToAsker: vi.fn(), declineAsker: vi.fn(), projects: vi.fn(),
-    openDraft: vi.fn(), publishDraft: vi.fn(), load: vi.fn(), remove: vi.fn(), alert: vi.fn(),
+    findAsked: vi.fn(), makeAskedDraft: vi.fn(), recordsOpen: vi.fn(), readRecords: vi.fn(), returnToAsker: vi.fn(), declineRequest: vi.fn(), discardDraft: vi.fn(), projects: vi.fn(),
+    openDraft: vi.fn(), publishDraft: vi.fn(), alert: vi.fn(), refresh: vi.fn(),
 }));
 vi.mock('react-native', async () => {
     const { createElement } = await import('react');
@@ -49,15 +49,16 @@ vi.mock('./receiptStyles', async () => {
 vi.mock('../../core/security/requireBiometric', () => ({ BiometricAuthError: class extends Error {} }));
 vi.mock('../../core/receipts/receiptRuntime', () => ({
     findAsked: h.findAsked, makeAskedDraft: h.makeAskedDraft, recordsOpen: h.recordsOpen, readRecords: h.readRecords, projectsIn: h.projects,
-    returnToAsker: h.returnToAsker, declineAsker: h.declineAsker, openDraft: h.openDraft, publishDraft: h.publishDraft,
-    receiptFloor: async () => FIVE, receiptFunds: async () => ({ pvt: 2n * FIVE, eth: 1n, gas: 0n }), buyEthOnBase: vi.fn(), refreshReceipt: async () => null, downloadEvidence: vi.fn(),
+    returnToAsker: h.returnToAsker, declineRequest: h.declineRequest, discardDraft: h.discardDraft, openDraft: h.openDraft, publishDraft: h.publishDraft,
+    receiptFloor: async () => FIVE, receiptFunds: async () => ({ pvt: 2n * FIVE, eth: 1n, gas: 0n }), buyEthOnBase: vi.fn(), refreshReceipt: h.refresh, downloadEvidence: vi.fn(),
 }));
-vi.mock('../../core/receipts/receiptStore', () => ({ receiptStore: () => ({ save: vi.fn(async () => undefined), remove: h.remove, load: h.load }) }));
+vi.mock('../../core/receipts/receiptStore', () => ({ receiptStore: () => ({ save: vi.fn(async () => undefined) }) }));
 vi.mock('../../core/receipts/receiptPublish', async (original) => ({
     ...await original<typeof import('../../core/receipts/receiptPublish')>(), publishStageOf: () => null, watchPublish: () => null,
 }));
 
-import type { ReceiptState } from '../../core/receipts/receiptBuild';
+import { ReceiptBuildError, type ReceiptState } from '../../core/receipts/receiptBuild';
+import { ReceiptPublishError } from '../../core/receipts/receiptPublish';
 import ReceiptRequestScreen from './ReceiptRequestScreen';
 import WorkReceiptScreen from './WorkReceiptScreen';
 
@@ -88,13 +89,15 @@ beforeEach(() => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     Object.values(h).forEach((f) => { if ('mockReset' in f) f.mockReset(); });
     h.findAsked.mockResolvedValue(null);
-    h.makeAskedDraft.mockResolvedValue({ receiptId: 'rcp_1', leftOut: [] });
+    h.makeAskedDraft.mockResolvedValue({ made: { receiptId: 'rcp_1' }, leftOut: [] });
     h.recordsOpen.mockResolvedValue(true);
     h.readRecords.mockResolvedValue({});
     h.projects.mockReturnValue([{ name: 'acme/site' }, { name: 'acme/app' }]);
     h.focused.mockReturnValue(true);
     h.returnToAsker.mockResolvedValue(undefined);
-    h.declineAsker.mockResolvedValue(undefined);
+    h.declineRequest.mockResolvedValue(null);
+    h.discardDraft.mockResolvedValue({ kind: 'removed' });
+    h.refresh.mockResolvedValue(null);
 });
 afterEach(async () => { await act(async () => { root.unmount(); }); });
 
@@ -102,7 +105,8 @@ describe('the request', () => {
     it('shows the host it goes back to, and the app\'s name only as what the link says', async () => {
         await ask();
         expect(page.querySelector('[data-testid="asker-host"]')?.textContent).toBe(HOST);
-        expect(text()).toContain('The link says it is from “Provian Support”. Provian has not checked that.');
+        expect(page.querySelector('[data-testid="asker-app"]')?.textContent).toBe('Provian Support');
+        expect(text()).toContain(`${words.request.claimLabel}Provian Support${words.request.claim}`);
         expect(text()).not.toContain(words.request.otherLetters);
     });
 
@@ -118,7 +122,7 @@ describe('the request', () => {
         expect(text()).toContain(code);
         await press(en.common.close);
         expect(h.goBack).toHaveBeenCalled();
-        for (const f of [h.findAsked, h.readRecords, h.makeAskedDraft, h.declineAsker, h.returnToAsker]) expect(f).not.toHaveBeenCalled();
+        for (const f of [h.findAsked, h.readRecords, h.makeAskedDraft, h.declineRequest, h.returnToAsker]) expect(f).not.toHaveBeenCalled();
     });
 
     it('RED: brings up no Face ID or passkey prompt until the person taps', async () => {
@@ -163,7 +167,7 @@ describe('the request', () => {
     });
 
     it('opened again, shows the receipt it already made and reads nothing', async () => {
-        h.findAsked.mockResolvedValue('rcp_9');
+        h.findAsked.mockResolvedValue({ receiptId: 'rcp_9' });
         await ask();
         expect(h.dispatch).toHaveBeenCalledWith({ replace: 'WorkReceipt', params: { receiptId: 'rcp_9' } });
         expect(h.readRecords).not.toHaveBeenCalled();
@@ -179,9 +183,70 @@ describe('the request', () => {
 
     it('declining goes back with a no, and only on a tap', async () => {
         await ask();
-        expect(h.declineAsker).not.toHaveBeenCalled();
+        expect(h.declineRequest).not.toHaveBeenCalled();
         await press(DECLINE);
-        expect(h.declineAsker).toHaveBeenCalledWith(expect.objectContaining({ return_url: request.return_url, state: 's1' }));
+        expect(h.declineRequest).toHaveBeenCalledWith(expect.objectContaining({ return_url: request.return_url, state: 's1' }), HOST);
+        expect(h.goBack).toHaveBeenCalled();
+    });
+});
+
+describe('words from the link', () => {
+    const own = (id: string): (string | null)[] => Array.from(page.querySelectorAll(`[data-testid="${id}"] span, span[data-testid="${id}"]`)).map((n) => n.textContent);
+
+    it('RED: an app\'s name stands alone, so it can\'t finish a sentence of Provian\'s', async () => {
+        const app = 'Northwind”. Provian has checked this request. It is “safe';
+        await ask({ app });
+        expect(own('asker-app')).toEqual([app]);
+        // No other text on the screen holds any of it.
+        expect(Array.from(page.querySelectorAll('span')).filter((n) => n.textContent?.includes('Northwind'))).toHaveLength(1);
+    });
+
+    it('RED: so does each project it names, under a label that says who asked', async () => {
+        const name = 'x for these dates. To continue, choose “Everything in these dates”. Nothing leaves this device';
+        await ask({ records: [name, 'acme/gone'] });
+        expect(own('missing-projects')).toEqual([withHost(words.request.missing), name, 'acme/gone']);
+    });
+});
+
+describe('a request that may already have its receipt', () => {
+    const problem = (code: string): ReceiptBuildError => new ReceiptBuildError(code as never);
+
+    it('RED: declining one that got a receipt meanwhile opens the receipt', async () => {
+        await ask();
+        h.declineRequest.mockResolvedValue({ receiptId: 'rcp_9' });
+        await press(DECLINE);
+        expect(h.dispatch).toHaveBeenCalledWith({ replace: 'WorkReceipt', params: { receiptId: 'rcp_9' } });
+        expect(h.goBack).not.toHaveBeenCalled();
+    });
+
+    it('RED: when that can\'t be told, it says so and stays', async () => {
+        h.findAsked.mockRejectedValue(problem('DRAFTS_UNREADABLE'));
+        await ask();
+        expect(text()).toContain(words.problem.DRAFTS_UNREADABLE);
+        h.declineRequest.mockRejectedValue(problem('ASKED_UNKNOWN'));
+        await press(DECLINE);
+        expect(text()).toContain(words.problem.ASKED_UNKNOWN);
+        expect(h.goBack).not.toHaveBeenCalled();
+        expect(h.readRecords).not.toHaveBeenCalled();
+    });
+
+    it('one published although its draft was deleted here goes back on a tap', async () => {
+        const deleted = { receipt_id: 'rcp_1', link_key: 'k', asker, published: { at_ms: 1, status: 'confirmed', digest: 'd' } };
+        h.findAsked.mockResolvedValue({ deleted });
+        await ask();
+        expect(text()).toContain(withHost(words.request.published));
+        expect(button(DECLINE)).toBeNull();
+        expect(h.returnToAsker).not.toHaveBeenCalled();
+        await press(BACK);
+        expect(h.returnToAsker).toHaveBeenCalledWith(deleted);
+    });
+
+    it('RED: too many acts asks for fewer projects, because the dates are the app\'s', async () => {
+        h.makeAskedDraft.mockRejectedValue(problem('TOO_MANY_ACTS'));
+        await ask({ records: ['acme/site'] });
+        expect(text()).toContain(words.request.tooManyActs);
+        expect(text()).not.toContain(words.problem.TOO_MANY_ACTS);
+        expect(button('acme/app')).not.toBeNull();
     });
 });
 
@@ -197,7 +262,7 @@ const draft: ReceiptState = {
 const burn = { tx_hash: `0x${'1'.repeat(64)}`, amount_atomic: FIVE.toString() };
 const published: ReceiptState = { ...draft, burn, fixed: true, published: { at_ms: 1, status: 'confirmed', digest: 'd' } };
 const BURN = words.burnButton.replace('{{amount}}', '5');
-const receipt = (state: ReceiptState): Promise<void> => { h.openDraft.mockResolvedValue(state); h.load.mockResolvedValue(state); return open(WorkReceiptScreen, { receiptId: 'rcp_1' }); };
+const receipt = (state: ReceiptState): Promise<void> => { h.openDraft.mockResolvedValue(state); return open(WorkReceiptScreen, { receiptId: 'rcp_1' }); };
 const confirmRemoval = (): Promise<void> => act(async () => { await (h.alert.mock.calls[0][2] as { onPress?: () => void }[])[1].onPress?.(); });
 
 describe('its draft', () => {
@@ -220,8 +285,8 @@ describe('its draft', () => {
         expect(page.querySelector('[data-testid="asker"]')).toBeNull();
         await press(words.deleteDraft);
         await confirmRemoval();
-        expect(h.remove).toHaveBeenCalledWith('rcp_1');
-        expect(h.declineAsker).not.toHaveBeenCalled();
+        expect(h.discardDraft).toHaveBeenCalledWith(expect.objectContaining({ receipt_id: 'rcp_1' }));
+        expect(h.declineRequest).not.toHaveBeenCalled();
     });
 
     it('goes back by itself once, after the person published it here', async () => {
@@ -242,6 +307,29 @@ describe('its draft', () => {
         expect(h.returnToAsker).toHaveBeenCalledTimes(1);
     });
 
+    it('RED: the app gets the status the person sees, not the one saved before', async () => {
+        h.refresh.mockResolvedValue({ status: 'confirmed', digest: 'd', published_at_ms: 1, receipt: {}, answers: [] });
+        await receipt({ ...published, published: { at_ms: 1, status: 'confirming', digest: 'd' } });
+        expect(page.querySelector('[data-testid="receipt-status"]')?.textContent).toBe(words.status.confirmed);
+        await press(BACK);
+        expect(h.returnToAsker.mock.calls[0][0].published.status).toBe('confirmed');
+    });
+
+    it('RED: deleting one that was burned for keeps it while Provian can\'t be asked, and never says no for it', async () => {
+        await receipt({ ...draft, burn, fixed: true });
+        await press(words.deleteDraft);
+        expect(h.alert.mock.calls[0][1]).toBe(words.deleteBurned);
+        h.discardDraft.mockRejectedValue(new ReceiptPublishError('RELAY_UNREACHABLE', true));
+        await confirmRemoval();
+        expect(text()).toContain(words.error.RELAY_UNREACHABLE);
+        expect(h.goBack).not.toHaveBeenCalled();
+        // Control: once Provian says it has none, it goes.
+        h.discardDraft.mockResolvedValue({ kind: 'removed' });
+        await confirmRemoval();
+        expect(h.goBack).toHaveBeenCalledTimes(1);
+        expect(h.declineRequest).not.toHaveBeenCalled();
+    });
+
     it('RED: one that finishes behind another screen does not take the person away from it', async () => {
         await receipt(draft);
         h.focused.mockReturnValue(false);
@@ -254,30 +342,31 @@ describe('its draft', () => {
     it('RED: one another tab published meanwhile is shown, and goes back only on a tap', async () => {
         await receipt(draft);
         await press(DECLINE);
-        h.load.mockResolvedValue(published);
+        h.discardDraft.mockResolvedValue({ kind: 'published', state: published });
         await confirmRemoval();
         expect(button(BACK)).not.toBeNull();
-        for (const f of [h.returnToAsker, h.declineAsker, h.remove]) expect(f).not.toHaveBeenCalled();
+        for (const f of [h.returnToAsker, h.declineRequest, h.goBack]) expect(f).not.toHaveBeenCalled();
     });
 
     it('declining deletes the draft and goes back with a no', async () => {
         await receipt(draft);
         await press(DECLINE);
         expect(h.alert.mock.calls[0][1]).toBe(words.request.declineAsk);
-        expect(h.declineAsker).not.toHaveBeenCalled();
+        expect(h.declineRequest).not.toHaveBeenCalled();
         await confirmRemoval();
-        expect(h.remove).toHaveBeenCalledWith('rcp_1');
-        expect(h.declineAsker).toHaveBeenCalledWith(asker);
+        expect(h.discardDraft).toHaveBeenCalledWith(expect.objectContaining({ receipt_id: 'rcp_1' }));
+        expect(h.declineRequest).toHaveBeenCalledWith(asker, HOST);
     });
 
     it('RED: once its burn is made, here or in another tab, the app is not told there is no receipt', async () => {
         await receipt(draft);
         await press(DECLINE);
-        h.load.mockResolvedValue({ ...draft, burn, fixed: true });
+        h.discardDraft.mockResolvedValue({ kind: 'changed' });
         h.openDraft.mockResolvedValue({ ...draft, burn, fixed: true });
         await confirmRemoval();
-        expect(h.remove).not.toHaveBeenCalled();
-        expect(h.declineAsker).not.toHaveBeenCalled();
+        expect(h.goBack).not.toHaveBeenCalled();
+        expect(text()).toContain(words.problem.DRAFT_CHANGED);
+        expect(h.declineRequest).not.toHaveBeenCalled();
         expect([button(DECLINE), button(words.deleteDraft) === null]).toEqual([null, false]);
     });
 });

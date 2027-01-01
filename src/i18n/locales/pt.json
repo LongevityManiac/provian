@@ -6152,7 +6152,7 @@
     "keepOpen": "Mantenha isto aberto.",
     "deleteDraft": "Excluir rascunho",
     "deleteAsk": "Excluir este rascunho deste dispositivo?",
-    "deleteBurned": "Excluir este rascunho deste dispositivo? A queima dele fica salva para o seu próximo recibo.",
+    "deleteBurned": "Excluir este rascunho deste dispositivo? Antes, a Provian é consultada para saber se ele já foi publicado. Se não foi, a queima dele fica salva para o seu próximo recibo.",
     "problem": {
       "NOTHING_VISIBLE": "Mostre pelo menos uma linha.",
       "TOO_MANY_ACTS": "Isto cobre mais de 5.000 atos. Escolha um período menor.",
@@ -6161,7 +6161,9 @@
       "RECEIPT_INVALID": "Este rascunho não pode virar um recibo. Faça um novo.",
       "LINE_NOT_FOUND": "Essa linha não está neste recibo.",
       "ACCOUNT_UNKNOWN": "Primeiro conecte esta carteira à Provian e tente novamente.",
-      "DRAFT_CHANGED": "Este rascunho mudou desde que você o abriu. Confira e publique."
+      "DRAFT_CHANGED": "Este rascunho mudou desde que você o abriu. Confira e publique.",
+      "DRAFTS_UNREADABLE": "Não foi possível ler um recibo salvo neste dispositivo. Ele talvez já responda a este pedido, então nada foi criado nem enviado. Tente novamente.",
+      "ASKED_UNKNOWN": "O app não conseguiu verificar se este pedido já tem um recibo, então nada foi criado nem enviado. Tente novamente."
     },
     "error": {
       "DRAFT_NOT_FOUND": "Este rascunho não está neste dispositivo.",
@@ -6209,9 +6211,10 @@
     "request": {
       "title": "Pedido de recibo",
       "to": "Seu recibo vai para",
-      "claim": "O link diz que é de “{{app}}”. A Provian não verificou isso.",
+      "claimLabel": "O link diz que é de",
+      "claim": "A Provian não verificou esse nome.",
       "gets": "Se você publicar, {{host}} recebe o recibo e a chave que abre os nomes e as notas.",
-      "getsProjects": "Também fica sabendo quais projetos você escolheu: {{names}}.",
+      "getsProjects": "Também fica sabendo quais projetos você escolheu:",
       "broughtNote": "Algumas linhas vieram de {{host}}. Ele diz que o seu próprio computador registrou os números. Eles não estão provados, e quem assina é você.",
       "brought": "De {{host}}",
       "broughtFigures": "De {{host}}. Registrado, não provado.",
@@ -6221,7 +6224,8 @@
       "noProjects": "Seus registros não citam nenhum projeto nestas datas.",
       "everything": "Tudo nestas datas",
       "onlyBrought": "Só o que veio com o pedido",
-      "missing": "Seus registros não citam nenhum projeto chamado {{names}} nestas datas.",
+      "missing": "{{host}} pediu estes projetos, que seus registros não citam nestas datas:",
+      "tooManyActs": "Isto cobre mais de 5.000 atos. Escolha menos projetos.",
       "return": "Voltar para {{host}}",
       "decline": "Recusar e voltar para {{host}}",
       "declineShort": "Recusar",

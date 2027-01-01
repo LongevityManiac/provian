@@ -4,8 +4,8 @@
  * A deep link can arrive while the wallet is locked. Navigating straight to its screen would put
  * that screen (and every action on it) over the lock with no unlock. So: when the wallet is
  * unlocked the screen opens at once; when it is locked the destination is held
- * (pendingProtectedNav) and the lock screen is shown. The unlock then opens the held screen, or
- * drops it when a required gate comes first (afterUnlock).
+ * (pendingProtectedNav) and the lock screen is shown. The unlock then opens the held screen, after
+ * any gate that must come first (afterUnlock).
  */
 import { stashProtectedNav, type ProtectedNavTarget } from './pendingProtectedNav';
 

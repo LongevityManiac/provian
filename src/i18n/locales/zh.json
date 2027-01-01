@@ -6153,7 +6153,7 @@
     "keepOpen": "请保持此页面打开。",
     "deleteDraft": "删除草稿",
     "deleteAsk": "要从此设备删除这份草稿吗？",
-    "deleteBurned": "要从此设备删除这份草稿吗？它的销毁会保存下来，用于你的下一份凭据。",
+    "deleteBurned": "要从此设备删除这份草稿吗？会先向 Provian 确认它是否已经发布。如果没有，它的销毁会保存下来，用于你的下一份凭据。",
     "problem": {
       "NOTHING_VISIBLE": "请至少显示一行。",
       "TOO_MANY_ACTS": "这涵盖了超过 5,000 项行为。请选择更短的时间。",
@@ -6162,7 +6162,9 @@
       "RECEIPT_INVALID": "这份草稿无法制成凭据。请重新制作。",
       "LINE_NOT_FOUND": "这份凭据中没有那一行。",
       "ACCOUNT_UNKNOWN": "请先将这个钱包连接到 Provian，然后重试。",
-      "DRAFT_CHANGED": "你打开后，这份草稿有了变化。请核对后发布。"
+      "DRAFT_CHANGED": "你打开后，这份草稿有了变化。请核对后发布。",
+      "DRAFTS_UNREADABLE": "此设备上保存的一份凭据无法读取。它可能已经是对这个请求的答复，因此没有创建或发送任何内容。请重试。",
+      "ASKED_UNKNOWN": "应用无法确认这个请求是否已有凭据，因此没有创建或发送任何内容。请重试。"
     },
     "error": {
       "DRAFT_NOT_FOUND": "此设备上没有这份草稿。",
@@ -6210,9 +6212,10 @@
     "request": {
       "title": "凭据请求",
       "to": "你的凭据将发往",
-      "claim": "该链接自称来自“{{app}}”。Provian 尚未核实。",
+      "claimLabel": "该链接自称来自",
+      "claim": "Provian 尚未核实这个名称。",
       "gets": "如果你发布，{{host}} 会得到这份凭据，以及打开其中名称和备注的密钥。",
-      "getsProjects": "它还会知道你选择了哪些项目：{{names}}。",
+      "getsProjects": "它还会知道你选择了哪些项目：",
       "broughtNote": "部分行来自 {{host}}。它称这些数据由你自己的电脑记录。它们未经证明，而签名的人是你。",
       "brought": "来自 {{host}}",
       "broughtFigures": "来自 {{host}}。仅为记录，未经证明。",
@@ -6222,7 +6225,8 @@
       "noProjects": "你的记录在这段日期中没有提到项目。",
       "everything": "这段日期的全部内容",
       "onlyBrought": "仅随请求附带的内容",
-      "missing": "你的记录在这段日期中没有名为 {{names}} 的项目。",
+      "missing": "{{host}} 请求了以下项目，但你的记录在这段日期中没有它们：",
+      "tooManyActs": "这涵盖了超过 5,000 项行为。请选择更少的项目。",
       "return": "返回 {{host}}",
       "decline": "拒绝并返回 {{host}}",
       "declineShort": "拒绝",

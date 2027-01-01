@@ -6152,7 +6152,7 @@
     "keepOpen": "Gardez cette page ouverte.",
     "deleteDraft": "Supprimer le brouillon",
     "deleteAsk": "Supprimer ce brouillon de cet appareil ?",
-    "deleteBurned": "Supprimer ce brouillon de cet appareil ? Sa destruction reste enregistrée pour votre prochain reçu.",
+    "deleteBurned": "Supprimer ce brouillon de cet appareil ? L’app demande d’abord à Provian s’il a déjà été publié. Sinon, sa destruction reste enregistrée pour votre prochain reçu.",
     "problem": {
       "NOTHING_VISIBLE": "Affichez au moins une ligne.",
       "TOO_MANY_ACTS": "Cela couvre plus de 5 000 actes. Choisissez une période plus courte.",
@@ -6161,7 +6161,9 @@
       "RECEIPT_INVALID": "Ce brouillon ne peut pas devenir un reçu. Créez-en un nouveau.",
       "LINE_NOT_FOUND": "Cette ligne n’est pas sur ce reçu.",
       "ACCOUNT_UNKNOWN": "Connectez d’abord ce portefeuille à Provian, puis réessayez.",
-      "DRAFT_CHANGED": "Ce brouillon a changé depuis que vous l’avez ouvert. Vérifiez-le, puis publiez."
+      "DRAFT_CHANGED": "Ce brouillon a changé depuis que vous l’avez ouvert. Vérifiez-le, puis publiez.",
+      "DRAFTS_UNREADABLE": "Un reçu enregistré sur cet appareil n’a pas pu être lu. Il répond peut-être déjà à cette demande : rien n’a été créé ni envoyé. Réessayez.",
+      "ASKED_UNKNOWN": "L’app n’a pas pu vérifier si cette demande a déjà un reçu : rien n’a été créé ni envoyé. Réessayez."
     },
     "error": {
       "DRAFT_NOT_FOUND": "Ce brouillon n’est pas sur cet appareil.",
@@ -6209,9 +6211,10 @@
     "request": {
       "title": "Demande de reçu",
       "to": "Votre reçu va à",
-      "claim": "Le lien dit venir de « {{app}} ». Provian ne l’a pas vérifié.",
+      "claimLabel": "Le lien dit venir de",
+      "claim": "Provian n’a pas vérifié ce nom.",
       "gets": "Si vous publiez, {{host}} reçoit le reçu et la clé qui ouvre ses noms et ses notes.",
-      "getsProjects": "Il saura aussi quels projets vous avez choisis : {{names}}.",
+      "getsProjects": "Il saura aussi quels projets vous avez choisis :",
       "broughtNote": "Certaines lignes viennent de {{host}}. Il indique que votre propre ordinateur a enregistré les chiffres. Ils ne sont pas prouvés, et vous les signez.",
       "brought": "De {{host}}",
       "broughtFigures": "De {{host}}. Enregistré, non prouvé.",
@@ -6221,7 +6224,8 @@
       "noProjects": "Vos enregistrements ne nomment aucun projet pour ces dates.",
       "everything": "Tout ce qui est dans ces dates",
       "onlyBrought": "Seulement ce qui vient avec la demande",
-      "missing": "Vos enregistrements ne nomment aucun projet appelé {{names}} pour ces dates.",
+      "missing": "{{host}} a demandé ces projets, que vos enregistrements ne nomment pas pour ces dates :",
+      "tooManyActs": "Cela couvre plus de 5 000 actes. Choisissez moins de projets.",
       "return": "Retourner à {{host}}",
       "decline": "Refuser et retourner à {{host}}",
       "declineShort": "Refuser",

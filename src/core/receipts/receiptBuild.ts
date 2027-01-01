@@ -27,7 +27,7 @@ export const RECEIPT_NOTE_MAX = 2_000;
 
 export type ReceiptProblem =
     | 'NOTHING_VISIBLE' | 'TOO_MANY_ACTS' | 'TOO_MANY_LINES' | 'TEXT_TOO_LONG' | 'RECEIPT_INVALID' | 'LINE_NOT_FOUND'
-    | 'ACCOUNT_UNKNOWN' | 'DRAFT_CHANGED';
+    | 'ACCOUNT_UNKNOWN' | 'DRAFT_CHANGED' | 'DRAFTS_UNREADABLE' | 'ASKED_UNKNOWN';
 
 export class ReceiptBuildError extends Error {
     constructor(readonly code: ReceiptProblem, detail: string = code) {

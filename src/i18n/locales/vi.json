@@ -6152,7 +6152,7 @@
     "keepOpen": "Hãy để trang này mở.",
     "deleteDraft": "Xóa bản nháp",
     "deleteAsk": "Xóa bản nháp này khỏi thiết bị?",
-    "deleteBurned": "Xóa bản nháp này khỏi thiết bị? Lần đốt của nó vẫn được lưu cho biên nhận tiếp theo của bạn.",
+    "deleteBurned": "Xóa bản nháp này khỏi thiết bị? Trước tiên ứng dụng sẽ hỏi Provian xem nó đã được công bố chưa. Nếu chưa, lần đốt của nó vẫn được lưu cho biên nhận tiếp theo của bạn.",
     "problem": {
       "NOTHING_VISIBLE": "Hãy hiện ít nhất một dòng.",
       "TOO_MANY_ACTS": "Phạm vi này có hơn 5.000 hành động. Hãy chọn thời gian ngắn hơn.",
@@ -6161,7 +6161,9 @@
       "RECEIPT_INVALID": "Không thể tạo biên nhận từ bản nháp này. Hãy tạo bản mới.",
       "LINE_NOT_FOUND": "Dòng đó không có trong biên nhận này.",
       "ACCOUNT_UNKNOWN": "Hãy kết nối ví này với Provian trước, rồi thử lại.",
-      "DRAFT_CHANGED": "Bản nháp này đã thay đổi kể từ khi bạn mở. Hãy kiểm tra rồi xuất bản."
+      "DRAFT_CHANGED": "Bản nháp này đã thay đổi kể từ khi bạn mở. Hãy kiểm tra rồi xuất bản.",
+      "DRAFTS_UNREADABLE": "Không đọc được một biên nhận đã lưu trên thiết bị này. Có thể nó đã đáp ứng yêu cầu này, nên chưa có gì được tạo hay gửi đi. Hãy thử lại.",
+      "ASKED_UNKNOWN": "Ứng dụng không kiểm tra được yêu cầu này đã có biên nhận hay chưa, nên chưa có gì được tạo hay gửi đi. Hãy thử lại."
     },
     "error": {
       "DRAFT_NOT_FOUND": "Bản nháp này không có trên thiết bị.",
@@ -6209,9 +6211,10 @@
     "request": {
       "title": "Yêu cầu biên nhận",
       "to": "Biên nhận của bạn sẽ đến",
-      "claim": "Liên kết nói rằng nó đến từ “{{app}}”. Provian chưa kiểm tra điều đó.",
+      "claimLabel": "Liên kết nói rằng nó đến từ",
+      "claim": "Provian chưa kiểm tra tên đó.",
       "gets": "Nếu bạn xuất bản, {{host}} nhận được biên nhận và khóa mở tên và ghi chú trong đó.",
-      "getsProjects": "Trang này cũng biết những dự án bạn đã chọn: {{names}}.",
+      "getsProjects": "Trang này cũng biết những dự án bạn đã chọn:",
       "broughtNote": "Một số dòng đến từ {{host}}. Trang này nói rằng chính máy tính của bạn đã ghi các số liệu. Chúng chưa được chứng minh, và bạn là người ký xác nhận.",
       "brought": "Từ {{host}}",
       "broughtFigures": "Từ {{host}}. Đã ghi lại, chưa được chứng minh.",
@@ -6221,7 +6224,8 @@
       "noProjects": "Hồ sơ của bạn không nêu dự án nào trong những ngày này.",
       "everything": "Mọi thứ trong những ngày này",
       "onlyBrought": "Chỉ những gì đi kèm yêu cầu",
-      "missing": "Hồ sơ của bạn không nêu dự án nào tên {{names}} trong những ngày này.",
+      "missing": "{{host}} đã yêu cầu các dự án sau, nhưng hồ sơ của bạn không nêu chúng trong những ngày này:",
+      "tooManyActs": "Phạm vi này có hơn 5.000 hành động. Hãy chọn ít dự án hơn.",
       "return": "Quay lại {{host}}",
       "decline": "Từ chối và quay lại {{host}}",
       "declineShort": "Từ chối",

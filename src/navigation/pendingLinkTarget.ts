@@ -1,5 +1,6 @@
 /**
- * pendingLinkTarget — a screen a link asked for before there was a wallet to show it in.
+ * pendingLinkTarget — a screen a link asked for before the app could show it: there was no wallet
+ * yet, or the unlock led to a required restore, backup or terms review first.
  *
  * Setting up or restoring a wallet ends by putting the app's tabs in place of the setup screens. A
  * screen opened before that is thrown away with them, so the link waits until the tabs are there. On
@@ -8,6 +9,9 @@
  */
 import { openBehindLock, type LockAwareNavigation } from './openBehindLock';
 import type { ProtectedNavTarget } from './pendingProtectedNav';
+
+/** A restore can sit on top of the tabs. Nothing opens over it. */
+const RESTORE = ['RecoveryStart', 'CloudRecovery', 'ImportRecoveryPhrase', 'PasskeyRestore', 'HandoffScan'];
 
 let pending: ProtectedNavTarget | null = null;
 
@@ -23,7 +27,7 @@ export function replayLinkTarget(
     routes: readonly { readonly name: string }[],
 ): void {
     if (pending === null || !wallet.onboardingComplete) return;
-    if (wallet.isAuthenticated && !routes.some((r) => r.name === 'MainTabs')) return;
+    if (wallet.isAuthenticated && (!routes.some((r) => r.name === 'MainTabs') || routes.some((r) => RESTORE.includes(r.name)))) return;
     const target = pending;
     pending = null;
     openBehindLock(navigation, wallet.isAuthenticated, target);

@@ -6,7 +6,7 @@ import en from '../../i18n/locales/en.json';
 
 const FIVE = 5n * 10n ** 18n;
 const h = vi.hoisted(() => ({
-    openDraft: vi.fn(), publishDraft: vi.fn(), funds: vi.fn(), stage: vi.fn(), watch: vi.fn(), save: vi.fn(), remove: vi.fn(), alert: vi.fn(),
+    openDraft: vi.fn(), publishDraft: vi.fn(), funds: vi.fn(), stage: vi.fn(), watch: vi.fn(), save: vi.fn(), discard: vi.fn(), alert: vi.fn(),
 }));
 vi.mock('react-native', async () => {
     const { createElement } = await import('react');
@@ -48,9 +48,9 @@ vi.mock('./receiptStyles', async () => {
 vi.mock('../../core/security/requireBiometric', () => ({ BiometricAuthError: class extends Error {} }));
 vi.mock('../../core/receipts/receiptRuntime', () => ({
     openDraft: h.openDraft, publishDraft: h.publishDraft, receiptFloor: async () => FIVE, receiptFunds: h.funds, buyEthOnBase: vi.fn(),
-    refreshReceipt: async () => null, downloadEvidence: vi.fn(),
+    refreshReceipt: async () => null, downloadEvidence: vi.fn(), discardDraft: h.discard,
 }));
-vi.mock('../../core/receipts/receiptStore', () => ({ receiptStore: () => ({ save: h.save, remove: h.remove, load: h.openDraft }) }));
+vi.mock('../../core/receipts/receiptStore', () => ({ receiptStore: () => ({ save: h.save }) }));
 vi.mock('../../core/receipts/receiptPublish', async (original) => ({
     ...await original<typeof import('../../core/receipts/receiptPublish')>(), publishStageOf: h.stage, watchPublish: h.watch,
 }));
@@ -94,7 +94,7 @@ beforeEach(() => {
     h.stage.mockReset().mockReturnValue(null);
     h.watch.mockReset().mockReturnValue(null);
     h.save.mockReset().mockResolvedValue(undefined);
-    h.remove.mockReset().mockResolvedValue(undefined);
+    h.discard.mockReset().mockResolvedValue({ kind: 'removed' });
     h.alert.mockReset();
 });
 afterEach(async () => { await act(async () => { root.unmount(); }); });
@@ -180,9 +180,25 @@ describe('a draft changed in another tab', () => {
     it('RED: deleting one that was published meanwhile keeps it, with its link', async () => {
         await open();
         await press(words.deleteDraft);
-        h.openDraft.mockResolvedValue(published);
+        h.discard.mockResolvedValue({ kind: 'published', state: published });
         await act(async () => { await (h.alert.mock.calls[0][2] as { onPress?: () => void }[])[1].onPress?.(); });
-        expect(h.remove).not.toHaveBeenCalled();
+        expect(h.discard).toHaveBeenCalledWith(draft);
         expect(page.querySelector('[data-testid="receipt-link"]')).not.toBeNull();
+    });
+
+    it('RED: a second tap deletes nothing more, and text still being typed does not bring the draft back', async () => {
+        await open();
+        const title = page.querySelector(`input[aria-label="${words.field.title}"]`) as HTMLInputElement;
+        await act(async () => {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(title, 'Winter');
+            title.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        expect((page.querySelector(`input[aria-label="${words.field.title}"]`) as HTMLInputElement).value).toBe('Winter');
+        await press(words.deleteDraft);
+        const confirm = (h.alert.mock.calls[0][2] as { onPress?: () => void }[])[1];
+        await act(async () => { confirm.onPress?.(); confirm.onPress?.(); });
+        expect(h.discard).toHaveBeenCalledTimes(1);
+        await act(async () => { root.render(null); });
+        expect(h.save).not.toHaveBeenCalled();
     });
 });

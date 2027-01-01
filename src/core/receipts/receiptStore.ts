@@ -10,7 +10,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { createExpoMeterFiles } from '../meter/meterFiles';
 import { indexedDbTextKv, withBrowserLock } from '../../platform/web/webMeterFiles';
-import { fromBase64Url, hiddenCount, randomBytes, ReceiptBuildError, toBase64Url, type ReceiptNames, type ReceiptState } from './receiptBuild';
+import { fromBase64Url, hiddenCount, randomBytes, ReceiptBuildError, toBase64Url, type ReceiptAsker, type ReceiptNames, type ReceiptState } from './receiptBuild';
 import type { Receipt } from '../meter/receipt-wire';
 
 const KEY_ITEM = 'provian_receipt_store_key';
@@ -40,6 +40,17 @@ export interface ReceiptSummary {
     readonly published?: ReceiptState['published'];
     /** The request another app made for it. */
     readonly asker?: { readonly host: string; readonly state: string };
+}
+
+/**
+ * What is kept of a deleted draft that another app asked for and that was signed for its burn: enough
+ * to return the receipt if Provian turns out to have published it. No names, notes or lines.
+ */
+export interface DeletedReceipt {
+    readonly receipt_id: string;
+    readonly address: string;
+    readonly link_key: string;
+    readonly asker: ReceiptAsker;
 }
 
 export function summaryOf(state: ReceiptState): ReceiptSummary {
@@ -131,15 +142,42 @@ export class ReceiptStore {
 
     /**
      * The receipt already made here for this request, published or not. One that can never be
-     * published doesn't count, so the app can ask again.
+     * published doesn't count, so the app can ask again. One that can't be read might be the answer, so
+     * it stops the search with `DRAFTS_UNREADABLE`: a second receipt would burn a second time.
      */
     async findAsked(address: string, asker: { readonly host: string; readonly state: string }): Promise<string | null> {
-        const made = (await this.list(address)).filter((s) => s.asker?.host === asker.host && s.asker.state === asker.state);
+        const all = await this.every('.summary', async (name) => {
+            const summary = await this.get(name).catch(() => null) as ReceiptSummary | null;
+            if (summary !== null) return summary;
+            const state = await this.load(name.slice(0, -'.summary'.length));
+            return state === null ? null : summaryOf(state);
+        });
+        const made = all.filter((s) => s.address === address.toLowerCase() && s.asker?.host === asker.host && s.asker.state === asker.state);
         return (made.find((s) => s.published !== undefined) ?? made.find((s) => !s.burn_free))?.receipt_id ?? null;
     }
 
-    async remove(receiptId: string): Promise<void> {
+    /** Deleted drafts made for this request that Provian may have published. */
+    async findDeleted(address: string, asker: { readonly host: string; readonly state: string }): Promise<DeletedReceipt[]> {
+        const all = await this.every('.deleted', (name) => this.get(name) as Promise<DeletedReceipt | null>);
+        return all.filter((d) => d.address === address.toLowerCase() && d.asker.host === asker.host && d.asker.state === asker.state);
+    }
+
+    /** Every file of one kind, or `DRAFTS_UNREADABLE` when one is there and does not open. */
+    private async every<T>(kind: string, read: (name: string) => Promise<T | null>): Promise<T[]> {
+        const names = (await this.files.list()).filter((n) => n.endsWith(kind));
+        const all = await Promise.all(names.map(async (name) => {
+            const found = await read(name).catch(() => null);
+            // Another tab may have removed it meanwhile.
+            if (found === null && await this.files.read(name) !== null) throw new ReceiptBuildError('DRAFTS_UNREADABLE');
+            return found;
+        }));
+        return all.filter((x): x is Awaited<T> => x !== null) as T[];
+    }
+
+    /** Remove a draft. `left` is what to keep of it. */
+    async remove(receiptId: string, left?: DeletedReceipt): Promise<void> {
         if (!ID.test(receiptId)) return;
+        if (left !== undefined) await this.put(`${receiptId}.deleted`, left);
         await this.files.remove(`${receiptId}.summary`);
         await this.files.remove(`${receiptId}.draft`);
     }

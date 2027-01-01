@@ -7756,8 +7756,10 @@ In code, `draftReceipt`, `hideLines`, `receiptPreview`, `publishReceipt`, `getRe
 
 Any app can prepare a receipt and ask the person to publish it. The app opens a link. The person checks every line in their own Provian app, approves the burn and the signature once, and comes back to the app with the receipt. Their key never leaves their Provian app. No registration, key or agreement is needed, and every app gets the same terms.
 
+Use `@provian/agent-sdk/receipt-request` in a web page, from version 1.34.0 on. It needs nothing from Node. The package's main entry has the same functions for a server, and can't be bundled for a browser.
+
 ```ts
-import { receiptRequestLink, readReceiptReturn } from '@provian/agent-sdk';
+import { receiptRequestLink, readReceiptReturn } from '@provian/agent-sdk/receipt-request';
 
 // In your page: keep `state`, then open the link from a button.
 const state = crypto.randomUUID();
@@ -7788,7 +7790,7 @@ The link is `https://app.provian.ai/receipt-request#r=<request>`. The request is
 |---|---|---|
 | `v` | required | `1`. |
 | `app` | required | Your app's name, 1 to 60 characters. It is shown as what the link says, because nobody checked it. |
-| `return_url` | required | Where the person goes back to, up to 2,000 characters: `https`, a lowercase domain name, no port, user name or fragment. Its host is shown to the person. Write a name in another alphabet in its `xn--` form. Its query can't already hold `state`, `receipt_id`, `status`, `records` or `error`. |
+| `return_url` | required | Where the person goes back to, up to 2,000 characters: `https`, a lowercase domain name, no port, user name or fragment. Its host is shown to the person. Write a name in another alphabet in its `xn--` form. Provian's own `provian.ai`, `app.provian.ai`, `api.provian.ai` and `feed.provian.ai` are refused. Its query can't already hold `state`, `receipt_id`, `status`, `records` or `error`. |
 | `state` | required | 1 to 200 letters, digits, `.`, `_`, `~` or `-`. It names this request and comes back unchanged. Use a new random one for every receipt. |
 | `from_ms`, `to_ms` | required | The dates the receipt covers, in milliseconds. It never reaches past the moment it is made. |
 | `title`, `project`, `client`, `milestone` | optional | Up to 200 characters each. They go into the receipt's encrypted names, and the person can change them. |
@@ -7796,11 +7798,13 @@ The link is `https://app.provian.ai/receipt-request#r=<request>`. The request is
 | `figures` | optional | Up to 40 sets of figures your app got from the person's [recorder](https://provian.ai/docs-md/recorder.md): `from_ms` and `to_ms` inside the request's dates, `measures` with the names [listed above](#the-receipt), and optionally `models`. Each becomes a `measure` line. |
 | `notes` | optional | Up to 10 notes of up to 2,000 characters. Each becomes a `note` line, in the owner's name. |
 
+Text can't hold characters nobody can see, such as zero-width spaces, direction marks and blank fillers. Joiners inside a word or an emoji are fine.
+
 An unknown field, a wrong type or a value outside these limits refuses the whole request. The person sees that the request can't be used, with the name of the wrong part, and is not sent anywhere.
 
 ### What the person sees
 
-- The host of `return_url`, and that your app's name is only a claim.
+- The host of `return_url`, and your app's name on a line of its own, as a name Provian has not checked.
 - Every line, with its witness. They can hide any line and remove any note. Lines your app brought are marked with your host. Figures are shown as recorded, not proven.
 - The burn. It is the same as for any other receipt.
 
@@ -7808,7 +7812,7 @@ Someone without a wallet sets one up first, and then the request opens. Publishi
 
 Nothing is burned, published or sent back without the person's tap. A receipt with only figures and notes can be published. It proves none of the work, and the person is told so before they approve.
 
-One `state` makes one receipt. Opening the same link again on the same device opens the same draft, or the receipt already published, and never burns twice. A draft keeps the `return_url` it was made with.
+One `state` makes one receipt. Opening the same link again on the same device opens the same draft, or the receipt already published. Before a draft that was burned for is deleted, the app asks Provian whether it was published, and keeps it when it was or when there is no answer. A draft keeps the `return_url` it was made with.
 
 ### The way back
 
@@ -7821,9 +7825,9 @@ After publishing, the person's browser opens `return_url` with these added to it
 | `status` | `confirming` until Base holds every act, then `confirmed`. Read the receipt later for its current status. |
 | `records` | The projects the person chose, each URL-encoded, joined by commas. Left out when they chose everything in the dates, or when the names are too long for an address. |
 
-The link key is in the fragment, `#k=<key>`, so your server gets it only when your page sends it. Whoever holds it can read the names and notes.
+The link key is in the fragment, `#k=<key>`, so your server gets it only when your page sends it. Whoever holds it can read the names and notes. A browser carries a fragment along when a page redirects, so make sure no address on your return host sends people on to a site that someone else can choose (an open redirect).
 
-A person who declines comes back with `state` and `error=declined`. Someone who closes the app does not come back, so don't wait for an answer.
+A person who declines comes back with `state` and `error=declined`, which is sent only when this device has no receipt for the request. Someone who closes the app does not come back, so don't wait for an answer.
 
 An address is easy to forge. Accept only a `state` you made for this person. Then read the receipt with `GET /v1/receipts/{id}` and check [its evidence](#checking-a-receipt) before you show it as published, and check that its issuer is the wallet you expect.
 

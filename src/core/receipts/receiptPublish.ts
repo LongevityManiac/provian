@@ -26,6 +26,7 @@ import {
     byteLength, fromBase64Url, groupWork, openReceiptText, receiptAnchorOf, ReceiptBuildError, receiptLink, RECEIPT_PART_MAX_BYTES, replaceWork, sealDraft, toBase64Url,
     type OpenBatches, type ReceiptState,
 } from './receiptBuild';
+import type { DeletedReceipt } from './receiptStore';
 
 const MAX_PARTS = 120;
 /** 24 MB, less the 2 MB the relay keeps free for answers. */
@@ -410,7 +411,10 @@ function untilWiped(deps: PublishDeps): PublishDeps & { readonly sleep: NonNulla
     };
 }
 
-async function publishNow(receiptId: string, deps: ReturnType<typeof untilWiped>): Promise<PublishedReceipt> {
+/** `look`: only finish the draft when the relay already published it, and answer null when it has not. */
+async function publishNow(receiptId: string, deps: ReturnType<typeof untilWiped>): Promise<PublishedReceipt>;
+async function publishNow(receiptId: string, deps: ReturnType<typeof untilWiped>, look: true): Promise<PublishedReceipt | null>;
+async function publishNow(receiptId: string, deps: ReturnType<typeof untilWiped>, look = false): Promise<PublishedReceipt | null> {
     const { sleep } = deps;
     const purpose = receiptPurpose(receiptId);
     const loaded = await deps.store.load(receiptId);
@@ -564,8 +568,8 @@ async function publishNow(receiptId: string, deps: ReturnType<typeof untilWiped>
 
     if (deps.address.toLowerCase() !== state.issuer.address) throw stop('WRONG_WALLET');
     // An earlier try may have finished without hearing so. This also shows the relay is there before any burn.
-    const done = await published(state.burn === undefined ? 2 : 6);
-    if (done !== null) return done;
+    const done = await published(look || state.burn === undefined ? 2 : 6);
+    if (done !== null || look) return done;
     if (state.burn_free === true) throw new ReceiptPublishError('REFUSED', true);
     // Keeps the burn found above, or takes one that became free since the draft was opened.
     state = await adoptFreeBurn(loaded, deps, true);
@@ -612,6 +616,56 @@ async function publishNow(receiptId: string, deps: ReturnType<typeof untilWiped>
         // Refused for good as signed. The draft stays as it is, and its burn goes to the next receipt.
         throw await giveUp(reason === 'receipt_id_taken' ? 'ID_TAKEN' : 'REFUSED', reason);
     }
+}
+
+export type Discarded =
+    | { readonly kind: 'removed' }
+    /** Provian has it. It is finished here with its link, and nothing was deleted. */
+    | { readonly kind: 'published'; readonly state: ReceiptState }
+    /** A burn was made for it that `shown` did not have. Nothing was deleted. */
+    | { readonly kind: 'changed' };
+
+/**
+ * Delete a draft, as the person was `shown` it. It waits for a publish of it in any tab. Once the
+ * receipt was signed for a burn, an earlier try may have published it without the app hearing so:
+ * Provian is asked first, and without an answer this throws and nothing is deleted.
+ */
+export function discardReceipt(
+    shown: Pick<ReceiptState, 'receipt_id' | 'burn' | 'fixed'>,
+    deps: PublishDeps & { readonly store: ReceiptStoreLike & { remove(receiptId: string, left?: DeletedReceipt): Promise<void> } },
+): Promise<Discarded> {
+    const id = shown.receipt_id;
+    return withBrowserLock(`provian-receipt:${id}`, async () => {
+        const live = untilWiped(deps);
+        const kept = await deps.store.load(id);
+        if (kept === null) return { kind: 'removed' };
+        if (kept.published !== undefined) return { kind: 'published', state: kept };
+        const { burn, fixed, signed, burn_free: free } = await withOwnBurn(kept, live);
+        if ((shown.burn === undefined && burn !== undefined) || (shown.fixed !== true && fixed === true)) return { kind: 'changed' };
+        if (free !== true && (fixed === true || signed !== undefined)) {
+            const done = await publishNow(id, live, true).catch((error: unknown) => {
+                // Somebody else's receipt under this number, so this one was never published.
+                if (error instanceof ReceiptPublishError && error.code === 'ID_TAKEN') return null;
+                throw error;
+            });
+            if (done !== null) return { kind: 'published', state: done.state };
+        }
+        const { asker, issuer, link_key } = kept;
+        await deps.store.remove(id, asker !== undefined && kept.signed !== undefined ? { receipt_id: id, address: issuer.address, link_key, asker } : undefined);
+        return { kind: 'removed' };
+    });
+}
+
+/** What Provian published of a receipt this wallet deleted here, or null when it has none. Throws without an answer. */
+export async function deletedButPublished(deleted: DeletedReceipt, relay: ReceiptRelay): Promise<NonNullable<ReceiptState['published']> | null> {
+    const { status, body } = await relay('GET', `/${deleted.receipt_id}`);
+    if (status === 404 && body.error === 'receipt_not_found') return null;
+    const receipt = body.receipt as Receipt;
+    if (status !== 200 || receiptShapeError(receipt) !== null || receiptDigestOf(receipt) !== body.digest || typeof body.published_at_ms !== 'number') {
+        throw new ReceiptPublishError('RELAY_UNREACHABLE', true);
+    }
+    if (receipt.issuer.address !== deleted.address) return null;
+    return { at_ms: body.published_at_ms, status: body.status === 'confirmed' ? 'confirmed' : 'confirming', digest: receiptDigestOf(receipt) };
 }
 
 class Refusal extends Error {

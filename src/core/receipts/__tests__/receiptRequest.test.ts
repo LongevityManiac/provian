@@ -1,7 +1,7 @@
 /** A receipt another app asked for: what goes on it, who it goes back to, and that one request makes one receipt. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ files: null as unknown, open: vi.fn(), assign: vi.fn(), os: { OS: 'web' } }));
+const h = vi.hoisted(() => ({ files: null as unknown, open: vi.fn(), assign: vi.fn(), fetch: vi.fn(), os: { OS: 'web' } }));
 vi.mock('react-native', () => ({ Platform: h.os, Linking: { openURL: h.open } }));
 for (const path of [
     '../../protocol/builder-code', '../../security/ActionWallet', '../../security/biometricAction', '../../meter/phoneMeterRuntime', '../../meter/meterTransport', '../../relay/DevHostDiscovery',
@@ -14,7 +14,7 @@ for (const path of [
 vi.doMock('../receiptStore', async (original) => ({ ...await original<typeof import('../receiptStore')>(), receiptStore: () => store }));
 vi.doMock('../receiptPublish', async (original) => ({ ...await original<typeof import('../receiptPublish')>(), adoptFreeBurn: async (s: unknown) => s }));
 
-import { receiptPrivateAad, receiptShapeError } from '../../meter/receipt-wire';
+import { receiptDigestOf, receiptPrivateAad, receiptShapeError } from '../../meter/receipt-wire';
 import { readReceiptReturn, type ReceiptLinkRequest } from '../../meter/receipt-request';
 import { draftReceipt, lineOf, matchProjects, openReceiptText, sealDraft, type ReceiptState } from '../receiptBuild';
 import { ReceiptStore } from '../receiptStore';
@@ -27,17 +27,21 @@ const request: ReceiptLinkRequest = {
     title: ' December ', client: 'Dana Ltd', project: '  ',
     figures: [{ from_ms: START, to_ms: NOW + 1_000, measures: { active_ms: 60_000, commits: 3 } }], notes: [' Both parts done. '],
 };
-let store = new ReceiptStore(memoryFiles());
+let files = memoryFiles();
+let store = new ReceiptStore(files);
 const runtime = await import('../receiptRuntime');
 const collected = await (await person()).collect();
 const draft = (records?: readonly string[], over: Partial<ReceiptLinkRequest> = {}): ReceiptState => draftReceipt({
     collected, request: { fromMs: request.from_ms, toMs: request.to_ms, asked: { request: { ...request, ...over }, host: HOST, ...(records !== undefined ? { records } : {}) } },
     address: ADDRESS, actorId: USER, open: null, now: NOW,
 });
+const idOf = ({ made }: Awaited<ReturnType<typeof runtime.makeAskedDraft>>): string | null => (made !== null && 'receiptId' in made ? made.receiptId : null);
 const kinds = (s: ReceiptState): string[] => s.lines.map((l) => l.kind);
 
 beforeEach(() => {
-    store = new ReceiptStore(memoryFiles());
+    files = memoryFiles();
+    store = new ReceiptStore(files);
+    vi.stubGlobal('fetch', h.fetch.mockReset().mockRejectedValue(new Error('offline')));
     h.os.OS = 'web';
     h.assign.mockReset();
     h.open.mockReset().mockResolvedValue(undefined);
@@ -87,19 +91,19 @@ describe('the draft', () => {
 describe('one request, one receipt', () => {
     it('RED: asking again, also from two tabs at once, gives the same draft', async () => {
         const [a, b] = await Promise.all([runtime.makeAskedDraft(collected, request, HOST, undefined), runtime.makeAskedDraft(collected, request, HOST, [REPO])]);
-        expect(a.receiptId).toMatch(/^rcp_/);
-        expect(b.receiptId).toBe(a.receiptId);
+        expect(idOf(a)).toMatch(/^rcp_/);
+        expect(idOf(b)).toBe(idOf(a));
         expect(await store.list(ADDRESS)).toHaveLength(1);
         // Control: another state, or the same state from another host, is another request.
         const c = await runtime.makeAskedDraft(collected, { ...request, state: 'inv-8' }, HOST, undefined);
         const d = await runtime.makeAskedDraft(collected, { ...request, return_url: 'https://other.example/' }, 'other.example', undefined);
-        expect(new Set([a.receiptId, c.receiptId, d.receiptId]).size).toBe(3);
+        expect(new Set([a, c, d].map(idOf)).size).toBe(3);
     });
 
     it('RED: a later request with the same state can\'t change where a draft goes back to', async () => {
         const first = await runtime.makeAskedDraft(collected, request, HOST, undefined);
         await runtime.makeAskedDraft(collected, { ...request, return_url: `https://${HOST}/elsewhere`, client: 'Someone else' }, HOST, undefined);
-        const kept = await store.load(first.receiptId ?? '');
+        const kept = await store.load(idOf(first) ?? '');
         expect([kept?.asker?.return_url, kept?.names.client]).toEqual([request.return_url, 'Dana Ltd']);
     });
 
@@ -114,7 +118,7 @@ describe('one request, one receipt', () => {
 
     it('a request with nothing to put on a receipt keeps no draft', async () => {
         const empty = await runtime.makeAskedDraft(collected, { ...request, figures: [], notes: [] }, HOST, []);
-        expect(empty.receiptId).toBeNull();
+        expect(empty.made).toBeNull();
         expect(await store.list(ADDRESS)).toEqual([]);
     });
 });
@@ -138,5 +142,53 @@ describe('going back', () => {
         const { asker: _asker, ...own } = published(draft());
         await expect(runtime.returnToAsker(own)).rejects.toThrow('receipt_not_ready_to_return');
         expect(h.assign).not.toHaveBeenCalled();
+    });
+});
+
+describe('a request that may already have its receipt', () => {
+    const asked = { host: HOST, state: 'inv-7' };
+    const spoil = (name: string): void => { files.held.set(name, (files.held.get(name) as string).slice(0, -4)); };
+
+    it('RED: when the saved receipt can\'t be read, no second one is made and no answer is sent', async () => {
+        const s = draft();
+        await store.save(s);
+        spoil(`${s.receipt_id}.summary`);
+        // The draft beside it still says what it is.
+        expect(await runtime.findAsked(asked)).toEqual({ receiptId: s.receipt_id });
+        spoil(`${s.receipt_id}.draft`);
+        await expect(runtime.findAsked(asked)).rejects.toMatchObject({ code: 'DRAFTS_UNREADABLE' });
+        await expect(runtime.makeAskedDraft(collected, request, HOST, undefined)).rejects.toMatchObject({ code: 'DRAFTS_UNREADABLE' });
+        await expect(runtime.declineRequest(request, HOST)).rejects.toMatchObject({ code: 'DRAFTS_UNREADABLE' });
+        expect(files.held.size).toBe(2);
+        expect(h.assign).not.toHaveBeenCalled();
+    });
+
+    it('RED: declining one that got a receipt meanwhile opens the receipt and sends nothing', async () => {
+        const s = draft();
+        await store.save(s);
+        expect(await runtime.declineRequest(request, HOST)).toEqual({ receiptId: s.receipt_id });
+        expect(h.assign).not.toHaveBeenCalled();
+        // Control: with no receipt the app is told.
+        expect(await runtime.declineRequest({ ...request, state: 'inv-8' }, HOST)).toBeNull();
+        expect(h.assign).toHaveBeenCalledWith(`${request.return_url}?state=inv-8&error=declined`);
+    });
+
+    it('RED: one deleted here but published is given back, and never made or declined again', async () => {
+        const s = draft();
+        await store.save(s);
+        await store.remove(s.receipt_id, { receipt_id: s.receipt_id, address: ADDRESS, link_key: s.link_key, asker: s.asker as NonNullable<ReceiptState['asker']> });
+        // Nobody can say yet whether it is out.
+        for (const run of [() => runtime.findAsked(asked), () => runtime.makeAskedDraft(collected, request, HOST, undefined), () => runtime.declineRequest(request, HOST)]) {
+            await expect(run()).rejects.toMatchObject({ code: 'ASKED_UNKNOWN' });
+        }
+        const receipt = sealDraft(s);
+        h.fetch.mockImplementation(async () => new Response(JSON.stringify({ status: 'confirmed', digest: receiptDigestOf(receipt), published_at_ms: 5, receipt })));
+        const made = await runtime.declineRequest(request, HOST);
+        expect(made).toMatchObject({ deleted: { receipt_id: s.receipt_id, link_key: s.link_key, published: { status: 'confirmed' } } });
+        expect((await runtime.makeAskedDraft(collected, request, HOST, undefined)).made).toEqual(made);
+        expect(h.assign).not.toHaveBeenCalled();
+        // Control: Provian has none, so the request starts over.
+        h.fetch.mockImplementation(async () => new Response('{"error":"receipt_not_found"}', { status: 404 }));
+        expect(idOf(await runtime.makeAskedDraft(collected, request, HOST, undefined))).toMatch(/^rcp_/);
     });
 });

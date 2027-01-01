@@ -6152,7 +6152,7 @@
     "keepOpen": "Biarkan ini tetap terbuka.",
     "deleteDraft": "Hapus draf",
     "deleteAsk": "Hapus draf ini dari perangkat ini?",
-    "deleteBurned": "Hapus draf ini dari perangkat ini? Pembakarannya tetap tersimpan untuk tanda terima Anda berikutnya.",
+    "deleteBurned": "Hapus draf ini dari perangkat ini? Provian ditanya dulu apakah draf ini sudah diterbitkan. Jika belum, pembakarannya tetap tersimpan untuk tanda terima Anda berikutnya.",
     "problem": {
       "NOTHING_VISIBLE": "Tampilkan setidaknya satu baris.",
       "TOO_MANY_ACTS": "Ini mencakup lebih dari 5.000 tindakan. Pilih waktu yang lebih pendek.",
@@ -6161,7 +6161,9 @@
       "RECEIPT_INVALID": "Draf ini tidak bisa dijadikan tanda terima. Buat yang baru.",
       "LINE_NOT_FOUND": "Baris itu tidak ada di tanda terima ini.",
       "ACCOUNT_UNKNOWN": "Hubungkan dompet ini ke Provian dulu, lalu coba lagi.",
-      "DRAFT_CHANGED": "Draf ini berubah sejak Anda membukanya. Periksa, lalu terbitkan."
+      "DRAFT_CHANGED": "Draf ini berubah sejak Anda membukanya. Periksa, lalu terbitkan.",
+      "DRAFTS_UNREADABLE": "Satu tanda terima yang tersimpan di perangkat ini tidak bisa dibaca. Mungkin itu sudah menjawab permintaan ini, jadi tidak ada yang dibuat atau dikirim. Coba lagi.",
+      "ASKED_UNKNOWN": "Aplikasi tidak bisa memeriksa apakah permintaan ini sudah punya tanda terima, jadi tidak ada yang dibuat atau dikirim. Coba lagi."
     },
     "error": {
       "DRAFT_NOT_FOUND": "Draf ini tidak ada di perangkat ini.",
@@ -6209,9 +6211,10 @@
     "request": {
       "title": "Permintaan tanda terima",
       "to": "Tanda terima Anda dikirim ke",
-      "claim": "Tautan ini mengaku berasal dari “{{app}}”. Provian belum memeriksanya.",
+      "claimLabel": "Tautan ini mengaku berasal dari",
+      "claim": "Provian belum memeriksa nama itu.",
       "gets": "Jika Anda menerbitkan, {{host}} mendapat tanda terima dan kunci yang membuka nama dan catatannya.",
-      "getsProjects": "Situs itu juga tahu proyek yang Anda pilih: {{names}}.",
+      "getsProjects": "Situs itu juga tahu proyek yang Anda pilih:",
       "broughtNote": "Beberapa baris berasal dari {{host}}. Katanya komputer Anda sendiri yang mencatat angkanya. Angka itu tidak terbukti, dan Anda yang menandatanganinya.",
       "brought": "Dari {{host}}",
       "broughtFigures": "Dari {{host}}. Tercatat, tidak terbukti.",
@@ -6221,7 +6224,8 @@
       "noProjects": "Catatan Anda tidak menyebut proyek pada tanggal ini.",
       "everything": "Semua pada tanggal ini",
       "onlyBrought": "Hanya yang datang bersama permintaan",
-      "missing": "Catatan Anda tidak menyebut proyek bernama {{names}} pada tanggal ini.",
+      "missing": "{{host}} meminta proyek berikut, yang tidak disebut dalam catatan Anda pada tanggal ini:",
+      "tooManyActs": "Ini mencakup lebih dari 5.000 tindakan. Pilih lebih sedikit proyek.",
       "return": "Kembali ke {{host}}",
       "decline": "Tolak dan kembali ke {{host}}",
       "declineShort": "Tolak",

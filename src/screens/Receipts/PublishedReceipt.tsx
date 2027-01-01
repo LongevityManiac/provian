@@ -34,13 +34,15 @@ export default function PublishedReceipt({ state, onBack, returning = false }: {
         return () => { here.current = false; };
     }, [refresh]));
 
+    const status = view !== null && view !== 'loading' ? view.status : state.published?.status ?? 'confirming';
     const goBackToAsker = useCallback(async (): Promise<void> => {
         try {
-            await returnToAsker(state);
+            // The status the person sees is the one the app gets.
+            await returnToAsker(state.published === undefined ? state : { ...state, published: { ...state.published, status } });
         } catch {
             setProblem(t('common.error'));
         }
-    }, [state, t]);
+    }, [state, status, t]);
     useEffect(() => {
         if (returning && state.asker !== undefined) void goBackToAsker();
         // Once, right after publishing. Later the button is the only way back.
@@ -64,7 +66,6 @@ export default function PublishedReceipt({ state, onBack, returning = false }: {
         }
     };
 
-    const status = view !== null && view !== 'loading' ? view.status : state.published?.status ?? 'confirming';
     const hidden = hiddenCount(state);
     return (
         <ReceiptFrame title={state.names.title || state.names.project || state.names.milestone || t('workReceipts.untitled')} onBack={onBack}>

@@ -6152,7 +6152,7 @@
     "keepOpen": "Acha hii ikiwa wazi.",
     "deleteDraft": "Futa rasimu",
     "deleteAsk": "Ufute rasimu hii kwenye kifaa hiki?",
-    "deleteBurned": "Ufute rasimu hii kwenye kifaa hiki? Uchomaji wake unabaki umehifadhiwa kwa risiti yako ijayo.",
+    "deleteBurned": "Ufute rasimu hii kwenye kifaa hiki? Provian inaulizwa kwanza kama tayari imechapishwa. Ikiwa haijachapishwa, uchomaji wake unabaki umehifadhiwa kwa risiti yako ijayo.",
     "problem": {
       "NOTHING_VISIBLE": "Onyesha angalau mstari mmoja.",
       "TOO_MANY_ACTS": "Hii inahusu matendo zaidi ya 5,000. Chagua muda mfupi zaidi.",
@@ -6161,7 +6161,9 @@
       "RECEIPT_INVALID": "Rasimu hii haiwezi kuwa risiti. Tengeneza mpya.",
       "LINE_NOT_FOUND": "Mstari huo haupo kwenye risiti hii.",
       "ACCOUNT_UNKNOWN": "Unganisha pochi hii na Provian kwanza, kisha ujaribu tena.",
-      "DRAFT_CHANGED": "Rasimu hii imebadilika tangu uifungue. Ikague, kisha uchapishe."
+      "DRAFT_CHANGED": "Rasimu hii imebadilika tangu uifungue. Ikague, kisha uchapishe.",
+      "DRAFTS_UNREADABLE": "Risiti moja iliyohifadhiwa kwenye kifaa hiki haikuweza kusomwa. Huenda tayari inajibu ombi hili, kwa hiyo hakuna kilichotengenezwa wala kutumwa. Jaribu tena.",
+      "ASKED_UNKNOWN": "Programu haikuweza kukagua kama ombi hili tayari lina risiti, kwa hiyo hakuna kilichotengenezwa wala kutumwa. Jaribu tena."
     },
     "error": {
       "DRAFT_NOT_FOUND": "Rasimu hii haipo kwenye kifaa hiki.",
@@ -6209,9 +6211,10 @@
     "request": {
       "title": "Ombi la risiti",
       "to": "Risiti yako inaenda kwa",
-      "claim": "Kiungo kinasema kimetoka kwa “{{app}}”. Provian haijakagua hilo.",
+      "claimLabel": "Kiungo kinasema kimetoka kwa",
+      "claim": "Provian haijakagua jina hilo.",
       "gets": "Ukichapisha, {{host}} inapata risiti na ufunguo unaofungua majina na maelezo yake.",
-      "getsProjects": "Pia itajua miradi uliyochagua: {{names}}.",
+      "getsProjects": "Pia itajua miradi uliyochagua:",
       "broughtNote": "Baadhi ya mistari imetoka kwa {{host}}. Inasema kompyuta yako mwenyewe ilirekodi takwimu hizo. Hazijathibitishwa, na wewe ndiye unayezitia saini.",
       "brought": "Kutoka {{host}}",
       "broughtFigures": "Kutoka {{host}}. Imerekodiwa, haijathibitishwa.",
@@ -6221,7 +6224,8 @@
       "noProjects": "Rekodi zako hazitaji mradi wowote kwa tarehe hizi.",
       "everything": "Kila kitu cha tarehe hizi",
       "onlyBrought": "Yaliyokuja na ombi tu",
-      "missing": "Rekodi zako hazitaji mradi unaoitwa {{names}} kwa tarehe hizi.",
+      "missing": "{{host}} iliomba miradi hii, ambayo rekodi zako haziitaji kwa tarehe hizi:",
+      "tooManyActs": "Hii inahusu matendo zaidi ya 5,000. Chagua miradi michache zaidi.",
       "return": "Rudi kwa {{host}}",
       "decline": "Kataa na urudi kwa {{host}}",
       "declineShort": "Kataa",

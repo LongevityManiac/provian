@@ -17,7 +17,7 @@ import {
 import {
     burnPlan, publishStageOf, pvtText, ReceiptPublishError, watchPublish, type BurnFunds, type PublishedReceipt, type PublishStage,
 } from '../../core/receipts/receiptPublish';
-import { buyEthOnBase, declineAsker, openDraft, publishDraft, receiptFloor, receiptFunds } from '../../core/receipts/receiptRuntime';
+import { buyEthOnBase, declineRequest, discardDraft, openDraft, publishDraft, receiptFloor, receiptFunds } from '../../core/receipts/receiptRuntime';
 import { receiptStore } from '../../core/receipts/receiptStore';
 import { lineWords, spanText } from '../../core/receipts/receiptWords';
 import { errorDisplayCopy } from '../../i18n/displayCopy';
@@ -49,7 +49,9 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
     const current = useRef(initial);
     const typed = useRef(initial.names);
     const saving = useRef<Promise<void>>(Promise.resolve());
+    /** True while a publish or a deletion holds this draft, so nothing here saves it. */
     const publishing = useRef(stage !== null);
+    const [deleting, setDeleting] = useState(false);
     // This wallet's store: after a wipe it is closed, and nothing typed here is written back.
     const [store] = useState(receiptStore);
 
@@ -169,22 +171,34 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
     const declines = asker !== undefined && (state.fixed !== true || state.burn_free === true);
     const removeLabel = declines ? t('workReceipts.request.decline', { host: asker.host }) : t('workReceipts.deleteDraft');
     const discard = async (): Promise<void> => {
-        const kept = await store.load(state.receipt_id);
-        // Another tab may have published it since. Its link is only kept here.
-        if (kept?.published !== undefined) return onPublished(kept);
-        // Or burned for it. Then it may be published yet, and the app is not told otherwise.
-        if (declines && kept?.fixed === true && kept.burn_free !== true) {
-            await reload(true);
-            return setProblem(t('workReceipts.problem.DRAFT_CHANGED'));
+        if (publishing.current) return;
+        publishing.current = true;
+        setDeleting(true);
+        setProblem(null);
+        try {
+            await saving.current.catch(() => undefined);
+            const done = await discardDraft(state);
+            // An earlier try, or another tab, published it. Its link is only kept here.
+            if (done.kind === 'published') return onPublished(done.state);
+            if (done.kind === 'changed') {
+                await reload(true);
+                setProblem(t('workReceipts.problem.DRAFT_CHANGED'));
+            } else {
+                onBack();
+                // Typed text is not saved on the way out: that would bring the draft back.
+                if (declines) await declineRequest(asker, asker.host);
+                return;
+            }
+        } catch (error) {
+            setProblem(t(error instanceof ReceiptPublishError ? `workReceipts.error.${error.code}` : 'workReceipts.saveFailed'));
         }
-        await store.remove(state.receipt_id);
-        onBack();
-        if (declines) await declineAsker(asker);
+        publishing.current = false;
+        setDeleting(false);
     };
     const remove = (): void => {
         Alert.alert(removeLabel, t(state.burn !== undefined ? 'workReceipts.deleteBurned' : declines ? 'workReceipts.request.declineAsk' : 'workReceipts.deleteAsk'), [
             { text: t('common.cancel'), style: 'cancel' },
-            { text: t(declines ? 'workReceipts.request.declineShort' : 'common.delete'), style: 'destructive', onPress: () => { void discard().catch(() => setProblem(t('workReceipts.saveFailed'))); } },
+            { text: t(declines ? 'workReceipts.request.declineShort' : 'common.delete'), style: 'destructive', onPress: () => { void discard(); } },
         ]);
     };
     const copyAddress = async (): Promise<void> => {
@@ -199,7 +213,7 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
 
     const busy = stage !== null;
     // Once its burn is made the relay may already have it, so nothing on it changes.
-    const locked = busy || state.fixed === true;
+    const locked = busy || deleting || state.fixed === true;
     const closed = state.burn_free === true;
     const hidden = hiddenCount(state);
     const waiting = actsNotAnchored(state);
@@ -289,7 +303,7 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
                 <SecondaryAction label={t('workReceipts.checkAgain')} stockIcon="refresh" onPress={checkAgain} />
             </View>}
             {problem !== null && <Text accessibilityRole="alert" style={styles.problem} testID="receipt-problem">{problem}</Text>}
-            {busy ? (
+            {deleting ? <ActivityIndicator color={COLORS.primaryLight} /> : busy ? (
                 <View style={styles.busy} accessibilityLiveRegion="polite">
                     <ActivityIndicator color={COLORS.primaryLight} />
                     <Text style={[styles.text, styles.grow]}>{`${t(`workReceipts.stage.${stage}`)} ${t('workReceipts.keepOpen')}`}</Text>
@@ -299,7 +313,7 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
                 <PrimaryAction label={burned ? t('workReceipts.finishButton') : t('workReceipts.burnButton', { amount })} onPress={() => void publish()}
                     testID="publish-receipt" />
             )}
-            {!busy && <SecondaryAction label={removeLabel} onPress={remove} />}
+            {!busy && !deleting && <SecondaryAction label={removeLabel} onPress={remove} />}
         </ReceiptFrame>
     );
 }

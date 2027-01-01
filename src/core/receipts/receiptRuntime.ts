@@ -24,9 +24,10 @@ import { withBrowserLock } from '../../platform/web/webMeterFiles';
 import { receiptReturnUrl, type ReceiptLinkRequest } from '../meter/receipt-request';
 import { accountIn, draftReceipt, projectsIn, ReceiptBuildError, type DraftRequest, type LeftOut, type OpenBatches, type ReceiptAsker, type ReceiptState } from './receiptBuild';
 import {
-    adoptFreeBurn, openDraft as openStoredDraft, publishReceipt, pvtText, readReceipt, receiptRelay, RECEIPT_MIN_BURN_ATOMIC, type BurnFunds, type PublishedReceipt, type PublishedReceiptView, type PublishStage,
+    adoptFreeBurn, deletedButPublished, discardReceipt, openDraft as openStoredDraft, publishReceipt, pvtText, readReceipt, receiptRelay, RECEIPT_MIN_BURN_ATOMIC,
+    type BurnFunds, type Discarded, type PublishDeps, type PublishedReceipt, type PublishedReceiptView, type PublishStage,
 } from './receiptPublish';
-import { receiptStore } from './receiptStore';
+import { receiptStore, type ReceiptStore } from './receiptStore';
 
 const BASE = PVT9_TOKEN.chainId;
 /** What a PVT burn uses on Base when the node will not simulate one, as with an empty wallet. */
@@ -84,10 +85,33 @@ export async function makeDraft(collected: CollectedPes, request: DraftRequest):
     return adoptFreeBurn(draft, { store, address });
 }
 
-/** The receipt this device already made for another app's request, or null. */
-export function findAsked(asker: { readonly host: string; readonly state: string }): Promise<string | null> {
-    return receiptStore().findAsked(walletAddress(), asker);
+/** A published receipt with the app to return it to. */
+export type ReturnableReceipt = Pick<ReceiptState, 'receipt_id' | 'link_key' | 'asker' | 'published'>;
+/** The receipt a request already has: one kept here, or one that was published although its draft was deleted here. */
+export type AskedReceipt = { readonly receiptId: string } | { readonly deleted: ReturnableReceipt };
+
+/**
+ * The receipt this device already made for another app's request, or null when there is none. Throws
+ * when that can't be told, because a second receipt for one request would burn a second time.
+ */
+export async function findAsked(asker: { readonly host: string; readonly state: string }): Promise<AskedReceipt | null> {
+    const address = walletAddress();
+    try {
+        const store = receiptStore();
+        const receiptId = await store.findAsked(address, asker);
+        if (receiptId !== null) return { receiptId };
+        for (const deleted of await store.findDeleted(address, asker)) {
+            const published = await deletedButPublished(deleted, relay());
+            if (published !== null) return { deleted: { receipt_id: deleted.receipt_id, link_key: deleted.link_key, asker: deleted.asker, published } };
+        }
+        return null;
+    } catch (error) {
+        throw error instanceof ReceiptBuildError ? error : new ReceiptBuildError('ASKED_UNKNOWN');
+    }
 }
+
+/** One at a time in every tab: finding a request's receipt, and what follows when there is none. */
+const aloneAsking = <T>(run: () => Promise<T>): Promise<T> => withBrowserLock('provian-receipt-request', run);
 
 /**
  * Draft the receipt another app asked for, from everything in its dates or from `records` alone. One
@@ -95,12 +119,12 @@ export function findAsked(asker: { readonly host: string; readonly state: string
  */
 export function makeAskedDraft(
     collected: CollectedPes, request: ReceiptLinkRequest, host: string, records: readonly string[] | undefined,
-): Promise<{ readonly receiptId: string | null; readonly leftOut: readonly LeftOut[] }> {
-    return withBrowserLock('provian-receipt-request', async () => {
+): Promise<{ readonly made: AskedReceipt | null; readonly leftOut: readonly LeftOut[] }> {
+    return aloneAsking(async () => {
         const made = await findAsked({ host, state: request.state });
-        if (made !== null) return { receiptId: made, leftOut: [] };
+        if (made !== null) return { made, leftOut: [] };
         const draft = await makeDraft(collected, { fromMs: request.from_ms, toMs: request.to_ms, asked: { request, host, ...(records !== undefined ? { records } : {}) } });
-        return { receiptId: draft.lines.length === 0 ? null : draft.receipt_id, leftOut: draft.left_out };
+        return { made: draft.lines.length === 0 ? null : { receiptId: draft.receipt_id }, leftOut: draft.left_out };
     });
 }
 
@@ -109,7 +133,7 @@ async function leaveTo(url: string): Promise<void> {
     else await Linking.openURL(url);
 }
 /** Go back to the app that asked, with its published receipt. */
-export async function returnToAsker(state: Pick<ReceiptState, 'receipt_id' | 'link_key' | 'asker' | 'published'>): Promise<void> {
+export async function returnToAsker(state: ReturnableReceipt): Promise<void> {
     const { asker, published } = state;
     if (asker === undefined || published === undefined) throw new Error('receipt_not_ready_to_return');
     await leaveTo(receiptReturnUrl(asker, { status: published.status, receipt_id: state.receipt_id, link_key: state.link_key, records: asker.records ?? null }));
@@ -117,6 +141,14 @@ export async function returnToAsker(state: Pick<ReceiptState, 'receipt_id' | 'li
 /** Go back to the app that asked, without a receipt. */
 export async function declineAsker(asker: Pick<ReceiptAsker, 'return_url' | 'state'>): Promise<void> {
     await leaveTo(receiptReturnUrl(asker, { status: 'declined' }));
+}
+/** Say no to a request that has no receipt. When it has one, here or from another tab, that is the answer and nothing is sent. */
+export function declineRequest(request: Pick<ReceiptLinkRequest, 'return_url' | 'state'>, host: string): Promise<AskedReceipt | null> {
+    return aloneAsking(async () => {
+        const made = await findAsked({ host, state: request.state });
+        if (made === null) await declineAsker(request);
+        return made;
+    });
 }
 
 /** A kept draft with its burn, or with one an earlier receipt left. Null when it is not on this device. */
@@ -165,9 +197,8 @@ async function burnOutcome(txHash: string): Promise<'mined' | 'reverted' | 'pend
     return await provider.getTransaction(txHash) === null ? 'unknown' : 'pending';
 }
 
-/** Burn once, sign and publish, or finish what an earlier try began. */
-export function publishDraft(receiptId: string, shownFloorAtomic: bigint, onStage?: (stage: PublishStage) => void): Promise<PublishedReceipt> {
-    return publishReceipt(receiptId, {
+function publishing(shownFloorAtomic: bigint, onStage?: (stage: PublishStage) => void): PublishDeps & { readonly store: ReceiptStore } {
+    return {
         store: receiptStore(), address: walletAddress(), accountId: () => RelayAPIService.getUserId(),
         approve: (run, burning) => withBiometricAction(
             burning === null ? translate('biometricPrompts.signReceipt', 'Sign this receipt')
@@ -178,7 +209,15 @@ export function publishDraft(receiptId: string, shownFloorAtomic: bigint, onStag
             }),
         ),
         funds: receiptFunds, burnOutcome, shownFloorAtomic, openBatches, relay: relay(), onStage,
-    });
+    };
+}
+/** Burn once, sign and publish, or finish what an earlier try began. */
+export function publishDraft(receiptId: string, shownFloorAtomic: bigint, onStage?: (stage: PublishStage) => void): Promise<PublishedReceipt> {
+    return publishReceipt(receiptId, publishing(shownFloorAtomic, onStage));
+}
+/** Delete a draft, unless it was published, or Provian can't be asked whether it was. Nothing is burned or signed. */
+export function discardDraft(shown: ReceiptState): Promise<Discarded> {
+    return discardReceipt(shown, publishing(0n));
 }
 
 /** Read a published receipt and its client answers, and keep the newest status here. */

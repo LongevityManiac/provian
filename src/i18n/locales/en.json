@@ -6152,7 +6152,7 @@
     "keepOpen": "Keep this open.",
     "deleteDraft": "Delete draft",
     "deleteAsk": "Delete this draft from this device?",
-    "deleteBurned": "Delete this draft from this device? Its burn stays saved for your next receipt.",
+    "deleteBurned": "Delete this draft from this device? Provian is asked first whether it was already published. If it was not, its burn stays saved for your next receipt.",
     "problem": {
       "NOTHING_VISIBLE": "Show at least one line.",
       "TOO_MANY_ACTS": "This covers more than 5,000 acts. Choose a shorter time.",
@@ -6161,7 +6161,9 @@
       "RECEIPT_INVALID": "This draft can't be made into a receipt. Make a new one.",
       "LINE_NOT_FOUND": "That line is not on this receipt.",
       "ACCOUNT_UNKNOWN": "Connect this wallet to Provian first, then try again.",
-      "DRAFT_CHANGED": "This draft changed since you opened it. Check it, then publish."
+      "DRAFT_CHANGED": "This draft changed since you opened it. Check it, then publish.",
+      "DRAFTS_UNREADABLE": "A receipt saved on this device could not be read. It may already answer this request, so nothing was made or sent. Try again.",
+      "ASKED_UNKNOWN": "The app could not check whether this request already has a receipt, so nothing was made or sent. Try again."
     },
     "error": {
       "DRAFT_NOT_FOUND": "This draft is not on this device.",
@@ -6209,9 +6211,10 @@
     "request": {
       "title": "Receipt request",
       "to": "Your receipt goes to",
-      "claim": "The link says it is from “{{app}}”. Provian has not checked that.",
+      "claimLabel": "The link says it is from",
+      "claim": "Provian has not checked that name.",
       "gets": "If you publish, {{host}} gets the receipt and the key that opens its names and notes.",
-      "getsProjects": "It also learns which projects you chose: {{names}}.",
+      "getsProjects": "It also learns which projects you chose:",
       "broughtNote": "Some lines came from {{host}}. It says your own computer recorded the figures. They are not proven, and you sign for them.",
       "brought": "From {{host}}",
       "broughtFigures": "From {{host}}. Recorded, not proven.",
@@ -6221,7 +6224,8 @@
       "noProjects": "Your records name no project for these dates.",
       "everything": "Everything in these dates",
       "onlyBrought": "Only what came with the request",
-      "missing": "Your records name no project called {{names}} for these dates.",
+      "missing": "{{host}} asked for these projects, which your records don't name for these dates:",
+      "tooManyActs": "This covers more than 5,000 acts. Choose fewer projects.",
       "return": "Return to {{host}}",
       "decline": "Decline and return to {{host}}",
       "declineShort": "Decline",
