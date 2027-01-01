@@ -1020,6 +1020,43 @@ describe('deleting a draft', () => {
             expect([w.chain.prompts, w.chain.burns]).toEqual([1, 1]);
         });
 
+        it.each(['BURN_USED', 'BURN_TOO_SMALL'])('RED: a different receipt that took its burn and was refused does not make the app forget it: %s', async (refused) => {
+            const { s, burn, lands } = await deletedTooSoon();
+            const other = await w.make();
+            expect((await openDraft(other.receipt_id, w.app))?.burn?.tx_hash).toBe(burn);
+            expect((await lands()).status).toBe(200);
+            if (refused === 'BURN_TOO_SMALL') w.next.set('POST start', [{ status: 400, body: { error: 'burn_below_minimum' }, retryAfterMs: null }]);
+            expect(await code(w.publish(other.receipt_id))).toBe(refused);
+            // What opening the link again, and saying no to it, both go by.
+            expect((await lookAtDeleted(asker, w.app)).published?.receipt_id).toBe(s.receipt_id);
+            expect(await code(w.publish((await asked()).receipt_id))).toBe('ASKED_ALREADY');
+            expect(w.chain.burns).toBe(1);
+        });
+
+        it('a different receipt whose burn failed settles it, because that burn published nothing', async () => {
+            const { burn } = await deletedTooSoon();
+            const other = await w.make();
+            await openDraft(other.receipt_id, w.app);
+            w.chain.mined.set(burn, 'reverted');
+            expect(await code(w.publish(other.receipt_id))).toBe('BURN_REVERTED');
+            expect(await w.store.deleted(ADDRESS)).toEqual([]);
+        });
+
+        it('RED: a deletion cut off halfway leaves the draft listed with its burn, and can be done again', async () => {
+            const { shown } = await signedOnly();
+            const { remove } = w.files;
+            w.files.remove = async (name) => { if (name.endsWith('.draft')) throw new Error('crash'); await remove(name); };
+            await expect(discard(shown)).rejects.toThrow('crash');
+            w.files.remove = remove;
+            expect((await w.store.list(ADDRESS)).map((r) => [r.receipt_id, r.burned])).toEqual([[shown.receipt_id, true]]);
+            expect(await w.store.findAsked(ADDRESS, asker)).toEqual({ receiptId: shown.receipt_id, published: false });
+            expect(await discard(shown)).toEqual({ kind: 'removed' });
+            expect(await w.store.list(ADDRESS)).toEqual([]);
+            const two = await asked();
+            expect(await code(w.publish(two.receipt_id))).toBe('published');
+            expect(w.chain.burns).toBe(1);
+        });
+
         it('control: one that never landed gives its burn to the second, whose receipt settles it', async () => {
             const { lands } = await deletedTooSoon();
             const two = await asked();

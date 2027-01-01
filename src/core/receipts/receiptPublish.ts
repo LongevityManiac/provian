@@ -451,7 +451,7 @@ async function publishNow(receiptId: string, deps: ReturnType<typeof untilWiped>
         }
         return { state, link: receiptLink(state) };
     };
-    /** This draft's burn can't publish any other receipt now, so nothing is kept of the deleted ones signed for it. */
+    /** For a burn that published this draft, or failed. It published no deleted receipt and never will, so nothing is kept of those signed for it. */
     const burnSettled = async (): Promise<void> => {
         const burnTx = state.burn?.tx_hash;
         for (const d of await deps.store.deleted(deps.address).catch(() => [])) {
@@ -514,7 +514,8 @@ async function publishNow(receiptId: string, deps: ReturnType<typeof untilWiped>
     const dropBurn = async (code: PublishProblem): Promise<ReceiptPublishError> => {
         // It may have published an earlier receipt for the same request. Then no burn is needed.
         const { published: first } = await deletedForThis();
-        if (first === null) await burnSettled();
+        // Only a burn that failed published nothing. One that is used may have published any of the deleted ones.
+        if (first === null && code === 'BURN_REVERTED') await burnSettled();
         await restartPurposedBurn(deps.address, purpose, deps.burnStorage);
         await releaseBurn();
         return stop(first === null ? code : 'ASKED_ALREADY');

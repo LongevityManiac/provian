@@ -6248,7 +6248,8 @@
       "remove": "Remover",
       "askTitle": "Remover este recibo?",
       "ask": "Ele não pode mais ser aberto neste dispositivo. Se um app o pediu, ele talvez já esteja publicado, e fazê-lo de novo pode queimar PVT uma segunda vez.",
-      "failed": "Não foi possível remover. Tente novamente."
+      "failed": "Não foi possível remover. Tente novamente.",
+      "mayBePublished": "Este dispositivo guarda recibos que não consegue abrir. Um recibo para este pedido talvez já esteja publicado, e publicar outro queima PVT de novo."
     }
   },
   "agentHaltLink": {

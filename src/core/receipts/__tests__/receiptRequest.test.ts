@@ -284,6 +284,28 @@ describe('receipts that can\'t be opened', () => {
         expect([await runtime.findAsked(asked), files.held.size]).toEqual([null, 0]);
     });
 
+    it('RED: one file that can\'t even be read stops no request and no list, and can be removed', async () => {
+        const [bad, good] = [draft(), draft(undefined, { state: 'another' })];
+        await store.save(good);
+        await store.save(bad);
+        await files.write(`rcp_${'2'.repeat(32)}.deleted`, 'x');
+        const { read } = files;
+        files.read = async (name) => { if (name.startsWith(bad.receipt_id) || name.endsWith('.deleted')) throw new Error('not UTF-8'); return read(name); };
+        expect(await runtime.findAsked(asked)).toBeNull();
+        expect((await store.list(ADDRESS)).map((r) => r.receipt_id)).toEqual([good.receipt_id]);
+        const shut = await runtime.unreadableReceipts();
+        expect(shut).toEqual([bad.receipt_id, `rcp_${'2'.repeat(32)}`].sort());
+        expect(await runtime.receiptUnreadable(bad.receipt_id)).toBe(true);
+        for (const id of shut) await runtime.removeUnreadable(id);
+        expect(files.held.size).toBe(2);
+        // When only its summary can't be read, the draft still answers.
+        files.read = async (name) => { if (name.endsWith('.summary')) throw new Error('not UTF-8'); return read(name); };
+        expect(await runtime.findAsked({ host: HOST, state: 'another' })).toEqual({ receiptId: good.receipt_id });
+        // Control: when nothing here can be read, the answer may be among it.
+        files.read = async () => { throw new Error('storage'); };
+        await expect(runtime.findAsked(asked)).rejects.toMatchObject({ code: 'DRAFTS_UNREADABLE' });
+    });
+
     it('RED: removing one that opens after all removes nothing', async () => {
         const s = draft();
         await store.save(s);

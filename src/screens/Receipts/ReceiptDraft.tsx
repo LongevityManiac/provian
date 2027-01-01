@@ -18,7 +18,7 @@ import {
     burnPlan, publishStageOf, pvtText, ReceiptPublishError, watchPublish, type BurnFunds, type PublishedReceipt, type PublishStage,
 } from '../../core/receipts/receiptPublish';
 import {
-    buyEthOnBase, declineRequest, discardDraft, findAsked, openDraft, publishDraft, receiptFloor, receiptFunds, type ReturnableReceipt,
+    buyEthOnBase, declineRequest, discardDraft, findAsked, openDraft, publishDraft, receiptFloor, receiptFunds, unreadableReceipts, type ReturnableReceipt,
 } from '../../core/receipts/receiptRuntime';
 import { receiptStore } from '../../core/receipts/receiptStore';
 import { lineWords, spanText } from '../../core/receipts/receiptWords';
@@ -44,6 +44,8 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
     const [note, setNote] = useState('');
     const [floor, setFloor] = useState<bigint | null | 'loading'>('loading');
     const [funds, setFunds] = useState<BurnFunds | null>(null);
+    /** This device holds receipts it can't open, and one of them may already answer the request. */
+    const [doubt, setDoubt] = useState(false);
     // A publish started before this screen was reopened still runs, and holds it.
     const [stage, setStage] = useState(() => publishStageOf(initial.receipt_id));
     const [lost, setLost] = useState(false);
@@ -96,12 +98,14 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
     }, [apply]);
 
     const readWallet = useCallback(async (): Promise<BurnFunds | null> => {
-        const amount = await receiptFloor().catch(() => null);
+        // Both before the burn button is shown.
+        const [amount, shut] = await Promise.all([receiptFloor().catch(() => null), initial.asker === undefined ? [] : unreadableReceipts().catch(() => [])]);
+        setDoubt(shut.length > 0);
         setFloor(amount);
         const held = amount === null ? null : await receiptFunds(amount).catch(() => null);
         setFunds(held);
         return held;
-    }, []);
+    }, [initial.asker]);
     const checkAgain = (): void => {
         setProblem(null);
         void readWallet();
@@ -341,6 +345,7 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
                 <SecondaryAction label={t('workReceipts.buyEth')} stockIcon="card-outline" onPress={() => void buy()} />
                 <SecondaryAction label={t('workReceipts.checkAgain')} stockIcon="refresh" onPress={checkAgain} />
             </View>}
+            {doubt && !burned && !closed && <Text accessibilityRole="alert" style={styles.problem} testID="may-be-published">{t('workReceipts.unreadable.mayBePublished')}</Text>}
             {problem !== null && <Text accessibilityRole="alert" style={styles.problem} testID="receipt-problem">{problem}</Text>}
             {deleting ? <ActivityIndicator color={COLORS.primaryLight} /> : busy ? (
                 <View style={styles.busy} accessibilityLiveRegion="polite">

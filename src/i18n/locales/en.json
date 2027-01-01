@@ -6248,7 +6248,8 @@
       "remove": "Remove",
       "askTitle": "Remove this receipt?",
       "ask": "It can't be opened again on this device. If an app asked for it, it may already be published, and making it again can burn PVT a second time.",
-      "failed": "It could not be removed. Try again."
+      "failed": "It could not be removed. Try again.",
+      "mayBePublished": "This device holds receipts it can't open. A receipt for this request may already be published, and publishing another burns PVT again."
     }
   },
   "agentHaltLink": {

@@ -6248,7 +6248,8 @@
       "remove": "Alisin",
       "askTitle": "Alisin ang resibong ito?",
       "ask": "Hindi na ito mabubuksan sa device na ito. Kung hiningi ito ng isang app, baka nailathala na ito, at kapag ginawa itong muli ay puwedeng mag-burn ng PVT sa ikalawang pagkakataon.",
-      "failed": "Hindi ito naalis. Subukan muli."
+      "failed": "Hindi ito naalis. Subukan muli.",
+      "mayBePublished": "May mga resibo sa device na ito na hindi nito mabuksan. Baka nailathala na ang resibo para sa kahilingang ito, at muling magbu-burn ng PVT ang paglathala ng isa pa."
     }
   },
   "agentHaltLink": {

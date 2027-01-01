@@ -6248,7 +6248,8 @@
       "remove": "Gỡ bỏ",
       "askTitle": "Gỡ bỏ biên nhận này?",
       "ask": "Không thể mở lại nó trên thiết bị này. Nếu một ứng dụng đã yêu cầu nó, có thể nó đã được xuất bản, và tạo lại có thể đốt PVT lần thứ hai.",
-      "failed": "Không gỡ bỏ được. Hãy thử lại."
+      "failed": "Không gỡ bỏ được. Hãy thử lại.",
+      "mayBePublished": "Thiết bị này giữ những biên nhận mà nó không mở được. Biên nhận cho yêu cầu này có thể đã được xuất bản, và xuất bản thêm một biên nhận sẽ lại đốt PVT."
     }
   },
   "agentHaltLink": {

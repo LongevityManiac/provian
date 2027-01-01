@@ -92,6 +92,7 @@ beforeEach(() => {
     h.findAsked.mockResolvedValue(null);
     h.makeAskedDraft.mockResolvedValue({ made: { receiptId: 'rcp_1' }, leftOut: [] });
     h.recordsOpen.mockResolvedValue(true);
+    h.unreadable.mockResolvedValue([]);
     h.readRecords.mockResolvedValue({});
     h.projects.mockReturnValue([{ name: 'acme/site' }, { name: 'acme/app' }]);
     h.focused.mockReturnValue(true);
@@ -281,6 +282,23 @@ describe('its draft', () => {
         expect(note).not.toContain(`From ${HOST}`);
         expect(text()).toContain(withHost(words.request.broughtNote));
         expect(page.querySelector('[data-testid="nothing-proven"]')).not.toBeNull();
+    });
+
+    it('RED: when this device holds receipts it can\'t open, the person is told before they burn', async () => {
+        h.unreadable.mockResolvedValue(['rcp_7']);
+        await receipt(draft);
+        const all = Array.from(page.querySelectorAll('[data-testid]'), (e) => e.getAttribute('data-testid'));
+        expect(page.querySelector('[data-testid="may-be-published"]')?.textContent).toBe(words.unreadable.mayBePublished);
+        expect(all.indexOf('may-be-published')).toBeLessThan(all.indexOf('publish-receipt'));
+        // Controls: not on one nobody asked for, not when its burn is made, and not when every receipt opens.
+        const { asker: _asker, ...own } = draft;
+        for (const [state, shut] of [[own, ['rcp_7']], [{ ...draft, burn, fixed: true }, ['rcp_7']], [draft, []]] as const) {
+            await act(async () => { root.unmount(); });
+            h.unreadable.mockResolvedValue(shut);
+            await receipt(state);
+            expect(page.querySelector('[data-testid="publish-receipt"]')).not.toBeNull();
+            expect(page.querySelector('[data-testid="may-be-published"]')).toBeNull();
+        }
     });
 
     it('control: a draft nobody asked for has none of that and is deleted as before', async () => {

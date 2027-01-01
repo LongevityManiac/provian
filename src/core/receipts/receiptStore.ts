@@ -129,10 +129,27 @@ export class ReceiptStore {
         return JSON.parse(new TextDecoder().decode(gcm(await this.storeKey(), fromBase64Url(iv), utf8ToBytes(name)).decrypt(fromBase64Url(sealed)))) as unknown;
     }
 
-    /** Whether a file is there and does not open. Throws when the files or the key can't be read at all. */
+    /** A file's text, null when it is gone, or undefined when it can't be read. A phone refuses one that is not valid UTF-8. */
+    private textOf(name: string): Promise<string | null | undefined> {
+        return this.files.read(name).catch(() => undefined);
+    }
+
+    /** Whether a file is there and does not open. Throws when the key can't be read. */
     private async shut(name: string): Promise<boolean> {
         await this.storeKey();
-        return await this.files.read(name) !== null && await this.get(name).then(() => false, () => true) && await this.files.read(name) !== null;
+        return await this.textOf(name) !== null && await this.get(name).then(() => false, () => true) && await this.textOf(name) !== null;
+    }
+
+    /**
+     * The name of every receipt's summary, also where only the draft is left. A save or a deletion that was
+     * cut off leaves that, and the draft may hold a burn, so it stays listed until it is deleted whole.
+     */
+    private async summaries(): Promise<string[]> {
+        const ids = (await this.files.list()).flatMap((n) => {
+            const [, id, kind] = FILE.exec(n) ?? [];
+            return id === undefined || kind === 'deleted' ? [] : [id];
+        });
+        return [...new Set(ids)].map((id) => `${id}.summary`);
     }
 
     async load(receiptId: string): Promise<ReceiptState | null> {
@@ -156,7 +173,7 @@ export class ReceiptStore {
         });
     }
 
-    /** What the list shows of one receipt, from its draft when its summary does not open. */
+    /** What the list shows of one receipt, from its draft when its summary is missing or does not open. */
     private async summaryIn(name: string): Promise<ReceiptSummary | null> {
         const summary = await this.get(name).catch(() => null) as ReceiptSummary | null;
         if (summary !== null) return summary;
@@ -167,7 +184,7 @@ export class ReceiptStore {
     /** Every readable receipt this wallet made here, newest first. */
     async list(address: string): Promise<ReceiptSummary[]> {
         await this.storeKey();
-        const names = (await this.files.list()).filter((n) => n.endsWith('.summary'));
+        const names = await this.summaries();
         const all = await Promise.all(names.map((n) => this.summaryIn(n).catch(() => null)));
         return all.filter((s): s is ReceiptSummary => s !== null && s.address === address.toLowerCase())
             .sort((a, b) => b.created_at_ms - a.created_at_ms);
@@ -204,7 +221,7 @@ export class ReceiptStore {
      * the answer, so it stops the search with `DRAFTS_UNREADABLE`: a second receipt would burn a second time.
      */
     async findAsked(address: string, asker: { readonly host: string; readonly state: string }): Promise<{ readonly receiptId: string; readonly published: boolean } | null> {
-        const all = await this.every('.summary', address, (name) => this.summaryIn(name));
+        const all = await this.every(await this.summaries(), address, (name) => this.summaryIn(name));
         const made = all.filter((s) => s.address === address.toLowerCase() && s.asker?.host === asker.host && s.asker.state === asker.state);
         const found = made.find((s) => s.published !== undefined) ?? made.find((s) => !s.burn_free);
         return found === undefined ? null : { receiptId: found.receipt_id, published: found.published !== undefined };
@@ -212,7 +229,8 @@ export class ReceiptStore {
 
     /** This wallet's deleted drafts that Provian may have published. */
     async deleted(address: string): Promise<DeletedReceipt[]> {
-        const all = await this.every('.deleted', address, (name) => this.get(name) as Promise<DeletedReceipt | null>);
+        const names = (await this.files.list()).filter((n) => n.endsWith('.deleted'));
+        const all = await this.every(names, address, (name) => this.get(name) as Promise<DeletedReceipt | null>);
         return all.filter((d) => d.address === address.toLowerCase());
     }
     async removeDeleted(receiptId: string): Promise<void> {
@@ -220,19 +238,23 @@ export class ReceiptStore {
     }
 
     /**
-     * Every file of one kind that opens. `DRAFTS_UNREADABLE` when one does not and this key and wallet may
+     * Every file of these that opens. `DRAFTS_UNREADABLE` when one does not and this key and wallet may
      * have written it. One written under another key, as after moving to a new phone, can't ever open here
-     * and stands in no request's way; `unreadable` lists it.
+     * and stands in no request's way, and neither does one that can't even be read; `unreadable` lists them.
      */
-    private async every<T extends object>(kind: string, address: string, read: (name: string) => Promise<T | null>): Promise<T[]> {
+    private async every<T extends object>(names: readonly string[], address: string, read: (name: string) => Promise<T | null>): Promise<T[]> {
         const tag = await this.tagOf(address);
-        const names = (await this.files.list()).filter((n) => n.endsWith(kind));
         const all = await Promise.all(names.map(async (name) => {
             const found = await read(name).catch(() => null);
             if (found !== null) return found;
-            const text = await this.files.read(name);
-            // Another tab may have removed it meanwhile.
-            if (text === null || UNTAGGED.test(text)) return null;
+            const texts = await Promise.all([name, name.replace(/\.summary$/, '.draft')].map((n) => this.textOf(n)));
+            const text = texts.find((x) => typeof x === 'string');
+            if (text === undefined || text === null) {
+                // Another tab may have removed it meanwhile. When no file here can be read, it is not this one that is damaged.
+                if (texts.includes(undefined) && !(await this.anyReads())) throw new ReceiptBuildError('DRAFTS_UNREADABLE');
+                return null;
+            }
+            if (UNTAGGED.test(text)) return null;
             const wrote = TAGGED.exec(text)?.[1];
             if (wrote === undefined || wrote === tag) throw new ReceiptBuildError('DRAFTS_UNREADABLE');
             return null;
@@ -240,7 +262,15 @@ export class ReceiptStore {
         return all.flatMap((x) => (x === null ? [] : [x as T]));
     }
 
-    /** Remove a draft. `left` is what to keep of it. */
+    private async anyReads(): Promise<boolean> {
+        const texts = await Promise.all((await this.files.list()).filter((n) => FILE.test(n)).map((n) => this.textOf(n)));
+        return texts.some((text) => typeof text === 'string');
+    }
+
+    /**
+     * Remove a draft. `left` is what to keep of it. The draft goes last: while it is there the receipt is
+     * listed with its burn, so a deletion that was cut off can be done again.
+     */
     async remove(receiptId: string, left?: DeletedReceipt): Promise<void> {
         if (!ID.test(receiptId)) return;
         if (left !== undefined) await this.put(`${receiptId}.deleted`, left, left.address);

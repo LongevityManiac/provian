@@ -6248,7 +6248,8 @@
       "remove": "Hapus",
       "askTitle": "Hapus tanda terima ini?",
       "ask": "Tanda terima ini tidak bisa dibuka lagi di perangkat ini. Jika diminta oleh sebuah aplikasi, mungkin sudah terbit, dan membuatnya lagi bisa membakar PVT untuk kedua kalinya.",
-      "failed": "Tidak bisa dihapus. Coba lagi."
+      "failed": "Tidak bisa dihapus. Coba lagi.",
+      "mayBePublished": "Perangkat ini menyimpan tanda terima yang tidak bisa dibuka. Tanda terima untuk permintaan ini mungkin sudah terbit, dan menerbitkan yang lain akan membakar PVT lagi."
     }
   },
   "agentHaltLink": {

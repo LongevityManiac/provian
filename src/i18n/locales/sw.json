@@ -6248,7 +6248,8 @@
       "remove": "Ondoa",
       "askTitle": "Uondoe risiti hii?",
       "ask": "Haiwezi kufunguliwa tena kwenye kifaa hiki. Ikiwa programu iliiomba, huenda tayari imechapishwa, na kuitengeneza tena kunaweza kuchoma PVT mara ya pili.",
-      "failed": "Haikuweza kuondolewa. Jaribu tena."
+      "failed": "Haikuweza kuondolewa. Jaribu tena.",
+      "mayBePublished": "Kifaa hiki kina risiti ambazo hakiwezi kuzifungua. Huenda risiti ya ombi hili tayari imechapishwa, na kuchapisha nyingine kunachoma PVT tena."
     }
   },
   "agentHaltLink": {

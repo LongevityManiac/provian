@@ -6248,7 +6248,8 @@
       "remove": "Retirer",
       "askTitle": "Retirer ce reçu ?",
       "ask": "Il ne peut plus être ouvert sur cet appareil. Si une app l’a demandé, il est peut-être déjà publié, et le refaire peut détruire des PVT une seconde fois.",
-      "failed": "Impossible de le retirer. Réessayez."
+      "failed": "Impossible de le retirer. Réessayez.",
+      "mayBePublished": "Cet appareil contient des reçus qu’il ne peut pas ouvrir. Un reçu pour cette demande est peut-être déjà publié, et en publier un autre détruit à nouveau des PVT."
     }
   },
   "agentHaltLink": {
