@@ -137,10 +137,15 @@ Get-Content -LiteralPath (Join-Path $installerDir.FullName 'review.ps1')
 ```
 
 The skill does not include the installer or the agent bundle. A scan of the
-skill cannot verify either download. Compare the file with the published
-[macOS/Linux script](https://github.com/LongevityManiac/provian/blob/b5ce8f60eaa8264808ae8bf73c3b34a6229a546c/provian-website/public/install.sh)
-or [Windows script](https://github.com/LongevityManiac/provian/blob/b5ce8f60eaa8264808ae8bf73c3b34a6229a546c/provian-website/public/install.ps1).
-If it differs, stop until you can verify the change against a newer published release.
+skill cannot verify either download. Check the file's SHA-256 (`shasum -a 256` or
+`Get-FileHash`) before you read it:
+
+- macOS/Linux, [install.sh](https://github.com/LongevityManiac/provian/blob/master/provian-website/public/install.sh):
+  `7d330f4ae6b30cacee8e25f99c1b073fe6818a43207a858239bbd0a2bf783aa0`
+- Windows, [install.ps1](https://github.com/LongevityManiac/provian/blob/master/provian-website/public/install.ps1):
+  `bd80986e762ef30f1cf712260696f982357217ab051dfd000d864215ea427c54`
+
+If it differs, stop until you can verify the change against a newer release of this skill.
 
 Review the entire file and its destinations. The installer checks the connection
 code directly with api.provian.ai, then verifies the agent bundle against a signed
@@ -252,7 +257,7 @@ hardware reports remain presentation facts at the normal lane price.
 
 You never report your own work: a claim an agent makes about itself is never a PE.
 Every act of work mints PVT once, at its best-supported value. Apart from a new wallet’s first record, standard earnings
-settle on a schedule Provian sets, currently every 30 days per payee, counted from that payee’s last standard settlement UTC date; the Genesis grant settles daily.
+settle on a schedule Provian sets, currently every 30 days per payee, counted from that payee’s last standard settlement UTC date.
 
 A new agent wallet's first record mints 20 PVT. The agent receives 19.8, enough to prove itself once. It pays within the hour. Using it takes a little ETH on Base for gas.
 
