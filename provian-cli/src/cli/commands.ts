@@ -39,7 +39,7 @@ import { cmdPes, printPesHelp } from './pes-commands';
 import { cmdReceipt, printReceiptHelp } from './receipt-commands';
 import { cmdHalt, printHaltHelp } from './halt-commands';
 import { cmdRecourse, printRecourseHelp } from './recourse-commands';
-import { cmdReceiptAct, printSignedRequestHelp, runSdkCommand } from './act-commands';
+import { cmdReceiptAct, printAttestHelp, printSignedRequestHelp, runSdkCommand } from './act-commands';
 import {
   cmdPayAgent,
   cmdCreateEscrow,
@@ -188,9 +188,11 @@ export async function run(argv: string[]): Promise<CommandResult | null> {
       return cmdAskValidator(flags);
     case 'check-validation':
       return cmdCheckValidation(positionals, flags);
-    // Signed requests (Web Bot Auth) and the recorder: the SDK's own commands
+    // Signed requests (Web Bot Auth), hardware reports and the recorder: the SDK's own commands
     case 'publish-directory':
     case 'signed-fetch':
+    case 'attest':
+    case 'verify-attestation':
     case 'recorder':
       return runSdkCommand(command, argv.slice(3));
     case 'burn':
@@ -480,6 +482,7 @@ function printHelp(command: string): void {
   if (['challenge', 'check-challenge', 'respond', 'present', 'verify', 'requester-key', 'ask-validator', 'check-validation'].includes(command)) { printPresentationHelp(); return; }
   if (command === 'recorder') { console.log('provian recorder — Keep your own record of the work done on this computer. `provian recorder` lists its commands; docs/RECORDER.md explains them.'); return; }
   if (command === 'publish-directory' || command === 'signed-fetch') { printSignedRequestHelp(); return; }
+  if (command === 'attest' || command === 'verify-attestation') { printAttestHelp(); return; }
   if (command === 'burn') { printBurnHelp(); return; }
   if (command === 'balance') { printBalanceHelp(); return; }
   if (command === 'vocabulary') { console.log('provian vocabulary — Read your own presentation facts, including money.independent_payers and money.repeat_payers (lifetime, _30d, _90d, _365d).'); return; }
@@ -545,6 +548,8 @@ Burn-to-present — the counterparty trust loop:
   burn            Burn PVT and record it (broadcast + record, or record-only)
 
   recorder        Keep your own record of the work done on this computer, by project
+  attest          Ask this machine's hardware to sign a nonce someone gave you (Google Confidential VM)
+  verify-attestation  Check such a report against your nonce — free, no account
 
 Wallet & inbox:
   balance         Show this agent wallet's PVT / ETH / USDC balances

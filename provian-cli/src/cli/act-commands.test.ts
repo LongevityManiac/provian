@@ -5,6 +5,7 @@ import path from 'path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActDeps } from '@provian/agent-sdk';
 import { cliReceiptCommand, cmdReceiptAct, runSdkCommand } from './act-commands';
+import { exitCodeOf } from './exit-code';
 import { run } from './commands';
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-receipt-'));
@@ -53,5 +54,45 @@ describe('signed requests', () => {
     const loadAgent = (): never => { throw new Error('no wallet here'); };
     expect(await runSdkCommand('publish-directory', ['--remove', 'yes please'], { ...quiet, loadAgent })).toMatchObject({ status: 'error' });
     expect(await runSdkCommand('signed-fetch', ['http://plain.example'], { ...quiet, loadAgent })).toMatchObject({ status: 'error' });
+  });
+});
+
+describe('the exit code', () => {
+  const code = async (...args: string[]): Promise<number> => exitCodeOf(args[0], (await run(['node', 'provian', ...args]))!);
+  it('is 2 for a mistake in the command and 1 for a report that does not verify', async () => {
+    const file = path.join(home, 'exit.json'), nonce = 'ab'.repeat(32);
+    fs.writeFileSync(file, '{"format":"provian.hardware-report.v1"}');
+    expect(await code('verify-attestation', file, '--nonce', nonce)).toBe(1);
+    expect(await code('verify-attestation', path.join(home, 'none.json'), '--nonce', nonce)).toBe(1);
+    for (const args of [[file], [file, '--nonce', 'abcd'], [file, '--nonce', nonce, '--at', 'soon'], ['--nonce', nonce]]) expect(await code('verify-attestation', ...args)).toBe(2);
+    expect(await code('attest')).toBe(2);
+    expect(await code('recorder', 'share-status')).toBe(2);
+  });
+  it('stays as it was for every other command', () => {
+    expect([{ status: 'ok' }, { status: 'error' }, { status: 'error', code: 'USAGE' }, { status: 'incomplete' }, { status: 'unavailable' }].map((r) => exitCodeOf('pes', r))).toEqual([0, 1, 1, 3, 0]);
+    expect(exitCodeOf('receipt', { status: 'unavailable' })).toBe(4);
+  });
+});
+
+describe('machine reports', () => {
+  it('has help for both commands', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      for (const command of ['attest', 'verify-attestation']) {
+        log.mockClear();
+        await run(['node', 'provian', command, '--help']);
+        expect(log.mock.calls.flat().join('\n')).toContain('provian verify-attestation <file> --nonce <hex>');
+      }
+    } finally { log.mockRestore(); }
+  });
+
+  it('hands attest and verify-attestation to the SDK, with no wallet asked for', async () => {
+    const loadAgent = (): never => { throw new Error('no wallet here'); };
+    const nonce = 'ab'.repeat(32), file = path.join(home, 'report.json');
+    fs.writeFileSync(file, '{"format":"provian.hardware-report.v1"}');
+    expect(await runSdkCommand('verify-attestation', [file, '--nonce', nonce], { ...quiet, loadAgent })).toMatchObject({ status: 'error', verified: false, reason: 'the report holds nothing signed' });
+    const attest = { collect: async () => ({ report: null, collected: [], notes: ['no TPM'] }) };
+    expect(await runSdkCommand('attest', ['--nonce', nonce], { ...quiet, loadAgent, attest })).toMatchObject({ status: 'error', notes: ['no TPM'] });
+    expect(await run(['node', 'provian', 'verify-attestation', file])).toMatchObject({ status: 'error', error: expect.stringContaining('--nonce') });
   });
 });

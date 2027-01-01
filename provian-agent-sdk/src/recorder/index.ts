@@ -34,6 +34,11 @@ export function shareRecorderActions(app: string, on: boolean, opts: RecorderOpt
   return new RecorderConnections(opts).shareActions(app, on);
 }
 
+/** Let an app see, every five minutes, whether this computer is recording and what it misses, or stop. `name` is what you call this computer. */
+export function shareRecorderStatus(app: string, on: boolean, input: { name?: string } = {}, opts: RecorderOptions = {}): Promise<{ connection: ConnectionView; app_told?: boolean }> {
+  return new RecorderConnections(opts).shareStatus(app, on, input.name);
+}
+
 /** Send every connected app what it has not had yet. */
 export async function reportRecorderNow(opts: RecorderOptions = {}): Promise<RecorderReportOutcome[]> {
   const c = new RecorderConnections(opts);

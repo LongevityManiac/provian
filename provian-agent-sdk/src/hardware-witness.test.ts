@@ -1,6 +1,8 @@
 /** The SDK side of the hardware-witness slot. */
 import { describe, it, expect } from 'vitest';
-import { attachHardwareWitness, canonicalJson, hardwareBindingNonceHex, tpm2QuoteProvider, gcpConfidentialSpaceProvider, autoHardwareWitnessProvider, parseRsaAkTemplate, laneHardwareWitnessProvider
+import { X509Certificate } from 'crypto';
+import { GCE_CVM_AK_ISSUER_PEM, GCE_CVM_AK_LEAF_PEM } from './attest/gce-cvm-ak-sample.test-support';
+import { fetchAiaIssuer, issuerAddress, attachHardwareWitness, canonicalJson, hardwareBindingNonceHex, tpm2QuoteProvider, gcpConfidentialSpaceProvider, autoHardwareWitnessProvider, parseRsaAkTemplate, laneHardwareWitnessProvider
 } from './hardware-witness';
 
 // Cross-package pin: the relay's `hardwareBindingNonce` over this exact body (provian-backend
@@ -63,6 +65,36 @@ describe('tpm2 producer — the certified AK is reproduced from the byte-exact s
     const ecc = Buffer.from(TEMPLATE); ecc.writeUInt16BE(0x0023, 0);
     expect(parseRsaAkTemplate(ecc)).toBeNull();
     expect(parseRsaAkTemplate(TEMPLATE.subarray(0, 40))).toBeNull();
+  });
+});
+
+describe('the certificate of the quoting key\'s issuer', () => {
+  const issuer = Buffer.from(new X509Certificate(GCE_CVM_AK_ISSUER_PEM).raw);
+  const net = (body: Buffer) => { const asked: string[] = []; return { asked, resolveHost: async () => ['142.250.1.1'], fetchFn: (async (url: string) => { asked.push(String(url)); return new Response(new Uint8Array(body)); }) as unknown as typeof fetch }; };
+  it('is fetched over https from Google\'s storage, though Google\'s certificate says http', async () => {
+    expect(new X509Certificate(GCE_CVM_AK_LEAF_PEM).infoAccess).toContain('URI:http://');
+    const n = net(issuer);
+    const got = await fetchAiaIssuer(GCE_CVM_AK_LEAF_PEM, n);
+    expect(new X509Certificate(got!).fingerprint256).toBe(new X509Certificate(GCE_CVM_AK_ISSUER_PEM).fingerprint256);
+    expect(n.asked).toEqual([expect.stringMatching(/^https:\/\/privateca-content-[^/]+\.storage\.googleapis\.com\/.+\/ca\.crt$/)]);
+  });
+  it('is not asked for at a private address, nor followed to another one', async () => {
+    const n = net(issuer);
+    for (const address of ['169.254.169.254', '10.0.0.5', '127.0.0.1']) expect(await fetchAiaIssuer(GCE_CVM_AK_LEAF_PEM, { ...n, resolveHost: async () => [address] })).toBeNull();
+    expect(n.asked).toEqual([]);
+    // What fetch does with a redirect is up to the option it is given: one that is followed would skip the guard.
+    const moved = (async (_url: string, init?: RequestInit) => {
+      if (init?.redirect === 'error') throw new TypeError('unexpected redirect');
+      return new Response(new Uint8Array(issuer));
+    }) as unknown as typeof fetch;
+    expect(await fetchAiaIssuer(GCE_CVM_AK_LEAF_PEM, { ...n, fetchFn: moved })).toBeNull();
+  });
+  it('is not taken from a file that is another certificate, and no other http address is rewritten', async () => {
+    expect(await fetchAiaIssuer(GCE_CVM_AK_LEAF_PEM, net(Buffer.from(new X509Certificate(GCE_CVM_AK_LEAF_PEM).raw)))).toBeNull();
+    const at = (uri: string) => issuerAddress({ infoAccess: `CA Issuers - URI:${uri}\n` } as X509Certificate);
+    expect(at('http://storage.googleapis.com.evil.example/ca.crt')).toMatch(/^http:/);
+    expect(at('http://metadata.google.internal/x')).toMatch(/^http:/);
+    expect(at('http://x.storage.googleapis.com:8080/ca.crt')).toMatch(/^http:/);
   });
 });
 

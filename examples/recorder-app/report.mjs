@@ -36,6 +36,23 @@ export function isReport(v) {
     && labels(d.tools) && labels(d.models) && labels(d.person_unknown))
 }
 
+const AGENT_HOST = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]\.provian\.ai$/
+
+export function isStatus(v) {
+  if (!envelope(v, ['recorder_version', 'name', 'agent_host', 'agent_proof', 'recording', 'dropped', 'unread'])) return false
+  if (typeof v.recorder_version !== 'string' || !LABEL.test(v.recorder_version)) return false
+  if (v.name !== undefined && (typeof v.name !== 'string' || !v.name || v.name.length > 80)) return false
+  // An agent is named with its proof or not at all.
+  if ((v.agent_host === undefined) !== (v.agent_proof === undefined)) return false
+  if (v.agent_host !== undefined && !(typeof v.agent_host === 'string' && AGENT_HOST.test(v.agent_host) && only(v.agent_proof, ['keyid', 'signature'])
+    && /^[\w-]{43}$/.test(v.agent_proof.keyid) && /^[\w-]{86}$/.test(v.agent_proof.signature))) return false
+  const r = v.recording
+  return only(r, ['on', 'since_ms', 'sources']) && typeof r.on === 'boolean' && (r.on ? whole(r.since_ms) : r.since_ms === null)
+    && Array.isArray(r.sources) && r.sources.length <= 100
+    && r.sources.every((s) => only(s, ['tool', 'covered']) && typeof s.tool === 'string' && LABEL.test(s.tool) && typeof s.covered === 'boolean')
+    && only(v.dropped, ['actions']) && whole(v.dropped.actions) && only(v.unread, ['records']) && whole(v.unread.records)
+}
+
 export function isActions(v) {
   return envelope(v, ['actions']) && Array.isArray(v.actions) && v.actions.length > 0 && v.actions.length <= 500
     && v.actions.every((a) => only(a, ['at_ms', 'type', 'tool', 'result', 'agent']) && whole(a.at_ms) && ACTION_TYPES.includes(a.type)

@@ -16,7 +16,8 @@ import type { SessionActivity } from './session-activity';
 
 /** How often it looks for new session records. It starts no program. */
 const TICK_MS = 5_000;
-const ALL = 'session-state.json', OTHER_LANES = 'other-lanes-state.json';
+/** Where the readers keep their place, in the recorder's folder: of every session, or of the programs on other lanes. */
+export const ALL_SESSIONS_STATE = 'session-state.json', OTHER_LANES_STATE = 'other-lanes-state.json';
 
 export interface SessionReader { stop(): Promise<void> }
 
@@ -33,13 +34,15 @@ export async function startSessionReader(opts: {
     if (plugin) { plugin.tick(null); return; }
     // The person can set the recorder up while the observer runs. Until then its folder is not made.
     if (!recorderConfigured(dir)) return;
-    plugin = new ProviderSessionPlugin({ recordOnly: true, otherLanes: opts.otherLanes, activity: opts.activity, statePath: path.join(dir, opts.otherLanes ? OTHER_LANES : ALL), log: opts.log });
+    plugin = new ProviderSessionPlugin({ recordOnly: true, otherLanes: opts.otherLanes, activity: opts.activity, statePath: path.join(dir, opts.otherLanes ? OTHER_LANES_STATE : ALL_SESSIONS_STATE), log: opts.log });
     await plugin.start();
   };
   // A fault here (a folder that can't be written, a full disk) is logged once and tried again. It never reaches the observer.
   let lastFault = '';
   const guarded = async (step: () => Promise<void>): Promise<void> => {
     try { await step(); lastFault = ''; } catch (err) {
+      // No reader, so no pass of its own says so.
+      if (!plugin) opts.activity.passed(opts.otherLanes ? 'other_lanes' : 'all', { kept: false, read: 0, unreadable: 0 });
       const fault = (err as Error).message;
       if (fault !== lastFault) opts.log('warn', "recorder: AI tools' sessions are not read", { error: fault });
       lastFault = fault;
@@ -56,7 +59,7 @@ export interface UncountedProgram { readonly program: string; readonly lane: Pro
 export function uncountedPrograms(dir: string = recorderDir()): UncountedProgram[] {
   const provian = path.dirname(dir);
   const labels = new Set<string>();
-  for (const file of [path.join(dir, ALL), path.join(dir, OTHER_LANES), path.join(provian, 'provider-session-state.json')]) {
+  for (const file of [path.join(dir, ALL_SESSIONS_STATE), path.join(dir, OTHER_LANES_STATE), path.join(provian, 'provider-session-state.json')]) {
     try {
       const s = JSON.parse(fs.readFileSync(file, 'utf8')) as { files?: Record<string, { label?: string }>; tables?: Record<string, { label?: string }> };
       for (const f of [...Object.values(s.files ?? {}), ...Object.values(s.tables ?? {})]) if (typeof f.label === 'string') labels.add(f.label);

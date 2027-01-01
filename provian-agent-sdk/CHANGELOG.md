@@ -1,4 +1,12 @@
-## Unreleased
+## 1.34.0
+
+Check what a machine is. `verifyHardwareReport` checks a hardware-signed report against a nonce you chose: a TPM quote from a Google Confidential VM, an AMD SEV-SNP report signed by the processor's own key, or a Google attestation token. It needs no account and contacts no Provian server. The answer lists every check with its reason, the machine the certificate names, and what was not checked. Compare the machine with the one you expect: a nonce can be passed on to another genuine machine. `collectHardwareReport` makes the report on the machine. Both are in `@provian/agent-sdk/attest` and as the commands `attest` and `verify-attestation`. A report says what the machine is, never that the work on it was good. See `docs/ATTESTATION.md`.
+
+A recorder can tell an app whether it is recording. `recorder share-status <app>` sends a small signed message every five minutes: since when it has recorded without a break, which AI tools it can't read, and how many actions were dropped. On an agent's own computer it can name the agent's public host, with a proof the app can check. It is off until the person turns it on, and apps that don't publish a `status_url` get nothing new. The function is `shareRecorderStatus`.
+
+A chain of certificates is accepted only when every issuer in it is a certificate authority and keeps to its path length. This holds for every hardware witness. Google's signing keys count for at most six hours while Google can't be reached, and a new one is found at once.
+
+The certificate of a Google machine's issuer is fetched over https. Google's certificate gives an http address, which was refused before.
 
 Ask a person to publish a work receipt. `receiptRequestLink` builds a link that opens a prepared receipt in the person's own Provian app. They check every line, approve once and come back to your app, and `readReceiptReturn` reads the receipt's id, its link key and the projects they chose. Any app can use it, with no registration. In a web page, import them from `@provian/agent-sdk/receipt-request`, which needs nothing from Node. See "Ask a person to publish one" in `docs/WORK_RECEIPTS.md`.
 

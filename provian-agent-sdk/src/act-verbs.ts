@@ -7,6 +7,7 @@ import { agentNameFor, publishRequestDirectory, removeRequestDirectory, signatur
 import { currentProtocolDeployment } from './protocol-runtime';
 import { ReceiptBuildError } from './receipt-build';
 import { isReceiptVerb, runReceiptVerb, type ReceiptMachine } from './receipt-verbs';
+import { AttestUsageError, isAttestVerb, runAttestVerb, type AttestVerbDeps } from './attest-verbs';
 /**
  * act-verbs — the shell commands a hosted agent runs to ACT through Provian.
  *
@@ -97,7 +98,7 @@ const DEFAULT_BASE_RPC_URL = 'https://mainnet.base.org';
 // The verb catalog
 // ---------------------------------------------------------------------------
 
-export type ActVerbGroup = 'Presentations' | 'Commons' | 'On-chain' | 'Outputs' | 'Your PEs' | 'Work receipts' | 'Recorder';
+export type ActVerbGroup = 'Presentations' | 'Commons' | 'On-chain' | 'Outputs' | 'Your PEs' | 'Work receipts' | 'Machine reports' | 'Recorder';
 
 export interface ActVerbSpec {
   readonly name: string;
@@ -161,7 +162,9 @@ export const ACT_VERBS: readonly ActVerbSpec[] = Object.freeze([
   { name: 'receipt-show', group: 'Work receipts', usage: 'receipt-show <receipt_id or link>', summary: 'Read a published receipt and the clients\' answers (free, no account)' },
   { name: 'receipt-evidence', group: 'Work receipts', usage: 'receipt-evidence <receipt_id or link> [--out <file>] [--rpc-url <url>] [--offline]', summary: 'Download a receipt\'s evidence file and check it, as receipt-check does (free, no account)' },
   { name: 'receipt-check', group: 'Work receipts', usage: 'receipt-check <file> [--rpc-url <url>] [--offline]', summary: 'Check a work receipt\'s evidence file: the owner\'s signature, every act, the burn and the anchors, through one Base RPC (free, no account, no Provian server contacted). Exit 0 verified, 1 failed, 3 nothing failed but not verified (its day is not anchored on Base yet, or --offline), 4 the check could not be run' },
-  { name: 'recorder', group: 'Recorder', usage: 'recorder connect|project|status|report|share-actions|disconnect|prove …', summary: 'Keep your own record of the work done on this computer and send its figures to an app you connect. `provian recorder` lists the commands' },
+  { name: 'attest', group: 'Machine reports', usage: 'attest --nonce <hex> [--out <file>] [--pcrs 0,1,…] [--audience <text>]', summary: 'Ask this machine\'s hardware to sign a nonce someone gave you (a Google Confidential VM or Confidential Space; run as root). Prints the report, or writes it to a file' },
+  { name: 'verify-attestation', group: 'Machine reports', usage: 'verify-attestation <file> --nonce <hex> [--audience <text>] [--at <time>]', summary: 'Check such a report against the nonce you chose: who signed it, the certificates, the machine it names, and what was not checked (free, no account, no Provian server contacted). Exit 0 verified, 1 not, 2 a mistake in the command' },
+  { name: 'recorder', group: 'Recorder', usage: 'recorder connect|project|status|report|share-actions|share-status|disconnect|prove …', summary: 'Keep your own record of the work done on this computer and send its figures to an app you connect. `provian recorder` lists the commands' },
 ]);
 
 const VERB_NAMES: ReadonlySet<string> = new Set(ACT_VERBS.map((v) => v.name));
@@ -185,7 +188,7 @@ export function renderActHelp(): string[] {
     '',
   ];
   const width = Math.max(...ACT_VERBS.map((v) => v.name.length)) + 2;
-  for (const group of ['Presentations', 'Commons', 'On-chain', 'Outputs', 'Your PEs', 'Work receipts', 'Recorder'] as const) {
+  for (const group of ['Presentations', 'Commons', 'On-chain', 'Outputs', 'Your PEs', 'Work receipts', 'Machine reports', 'Recorder'] as const) {
     lines.push(group === 'Presentations'
       ? 'Presentations  (the foundational burn: answer a challenge from any requester, a gate, a counterparty or the Commons)'
       : group === 'Commons'
@@ -196,6 +199,8 @@ export function renderActHelp(): string[] {
           ? 'Outputs  (whoever builds on an output you signed adds to your consumption.* facts; no gas, nothing sent)'
           : group === 'Work receipts'
             ? 'Work receipts  (publishing one burns 5 PVT; anyone can check one: free, no account, no wallet)'
+            : group === 'Machine reports'
+            ? 'Machine reports  (what a machine is, signed by its hardware or its cloud; no wallet or Provian account needed)'
             : group === 'Recorder'
             ? 'Recorder  (no wallet or Provian account needed; prompts, code, commands and file names never leave this machine)'
             : 'Your PEs (they live with you; an export carries everything needed to verify each one against Base without Provian)');
@@ -217,6 +222,8 @@ export interface ParsedActArgs {
   positionals: string[];
   flags: Record<string, string | boolean>;
   lists: Record<string, string[]>;
+  /** Flags given more than once, with or without a value. */
+  repeated: string[];
 }
 
 /**
@@ -243,11 +250,12 @@ async function readAllStdin(): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-/** `--k v`, `--k=v`, bare `--k` (boolean). Repeated flags collect in `lists`. */
+/** `--k v`, `--k=v`, bare `--k` (boolean). Repeated flags collect in `lists`; `flags` keeps the last. */
 export function parseActArgs(args: readonly string[]): ParsedActArgs {
   const positionals: string[] = [];
   const flags: Record<string, string | boolean> = Object.create(null) as Record<string, string | boolean>;
   const lists: Record<string, string[]> = Object.create(null) as Record<string, string[]>;
+  const repeated: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (!a.startsWith('--')) { positionals.push(a); continue; }
@@ -266,10 +274,11 @@ export function parseActArgs(args: readonly string[]): ParsedActArgs {
     if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
       throw new ActUsageError(`--${key} is not a valid option`);
     }
+    if (key in flags) repeated.push(key);
     flags[key] = value;
     if (typeof value === 'string') (lists[key] ??= []).push(value);
   }
-  return { positionals, flags, lists };
+  return { positionals, flags, lists, repeated };
 }
 
 export class ActUsageError extends Error {
@@ -462,6 +471,8 @@ export interface ActDeps {
   receiptCommand?: (sub: string) => string;
   sleep?: (ms: number) => Promise<void>;
   recorder?: RecorderCliDeps;
+  /** Collect and check hardware reports (default: this machine's hardware). */
+  attest?: Omit<AttestVerbDeps, 'readFile'>;
   verifyExport?(file: string, options: VerifyPeExportOptions): Promise<PeExportVerification>;
   /** Drop the given threads from the local mailbox once read (default: ~/.provian/messages). */
   clearMailbox?(threadIds: readonly string[]): void;
@@ -609,6 +620,15 @@ export async function runActVerb(verb: string, args: readonly string[], deps: Ac
     const verify = deps.verifyExport ?? verifyPeExportFile;
     const result = await verify(file, { offline, ...(offline ? {} : { rpcUrl: rpcUrlOf(p, deps.env) }) });
     return { status: verifyStatusOf(result.verdict), ...result };
+  }
+
+  if (isAttestVerb(verb)) {
+    try {
+      return await runAttestVerb(verb, p, { ...deps.attest, readFile: deps.readFile }, spec.usage);
+    } catch (err) {
+      if (err instanceof AttestUsageError) throw new ActUsageError(err.message);
+      throw err;
+    }
   }
 
   if (verb === 'receipt-check') {

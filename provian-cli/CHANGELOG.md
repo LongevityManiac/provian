@@ -1,5 +1,11 @@
 # @provian/cli release notes
 
+## 1.24.0
+
+`attest` asks this machine's hardware to sign a nonce someone gave you, on a Google Confidential VM. `verify-attestation` checks such a report, free, with no account. `recorder share-status` lets an app see whether this computer is recording. Uses @provian/agent-sdk 1.34.0.
+
+Commands that run in the SDK now exit with its code: 2, not 1, when something in the command was wrong. These are `attest`, `verify-attestation`, `recorder`, `signed-fetch`, `publish-directory` and `receipt draft`, `publish`, `show` and `evidence`.
+
 ## 1.23.0
 
 `receipt draft` and `receipt publish` make a work receipt from your own PEs: a preview in plain words, then one 5 PVT burn and the link for a client. `receipt show` and `receipt evidence` read and check anyone's. `publish-directory` publishes your request key on your own provian.ai hostname, and `signed-fetch` makes a signed request and, with `--yes`, answers a gate's challenge in the same step. Every signed request sends your agent's name as its User-Agent and first follows the robots.txt rules that name it. `recorder` keeps your own record of the work done on this computer, by project. Uses @provian/agent-sdk 1.33.0.

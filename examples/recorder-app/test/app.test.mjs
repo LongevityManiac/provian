@@ -14,14 +14,14 @@ import { fileStore } from '../store.mjs'
 const ORIGIN = 'https://work.example.com'
 const REF = `prj_${'a'.repeat(32)}`
 const dirs = []
-let clock, mail, base, server, store
+let clock, mail, base, server, store, published
 
 beforeEach(async () => {
   server?.close()
-  clock = Date.now(); mail = []
+  clock = Date.now(); mail = []; published = {}
   const dir = mkdtempSync(join(tmpdir(), 'recorder-app-')); dirs.push(dir)
   store = fileStore(dir)
-  server = createServer(createApp({ origin: ORIGIN, name: 'Work', store, now: () => clock, mailer: async (m) => { mail.push(m) } }))
+  server = createServer(createApp({ origin: ORIGIN, name: 'Work', store, now: () => clock, mailer: async (m) => { mail.push(m) }, fetchFn: async (url) => (published[url] ? Response.json(published[url]) : new Response('', { status: 404 })) }))
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   base = `http://127.0.0.1:${server.address().port}`
 })
@@ -71,7 +71,7 @@ async function connected() {
 
 test('a person signs in by email, connects a computer and sees its project', async () => {
   const about = await (await fetch(`${base}/.well-known/provian-recorder`)).json()
-  assert.deepEqual(about, { v: 1, name: 'Work', connect_url: `${ORIGIN}/recorder/connect`, reports_url: `${ORIGIN}/recorder/reports`, actions_url: `${ORIGIN}/recorder/actions` })
+  assert.deepEqual(about, { v: 1, name: 'Work', connect_url: `${ORIGIN}/recorder/connect`, reports_url: `${ORIGIN}/recorder/reports`, actions_url: `${ORIGIN}/recorder/actions`, status_url: `${ORIGIN}/recorder/status` })
   const { cookie, pc, id } = await connected()
   assert.deepEqual(await (await pc.post('/recorder/reports', report(id, 1, 3_600_000))).json(), { last_seq: 1 })
   const html = await (await fetch(base, { headers: { cookie } })).text()
@@ -146,6 +146,60 @@ test('actions are shown to their owner, once', async () => {
   const html = await (await fetch(base, { headers: { cookie } })).text()
   assert.equal(html.match(/<td>Bash<\/td>/g).length, 1)
   assert.equal((await pc.post('/recorder/actions', { ...actions, seq: 6, actions: [{ ...actions.actions[0], command: 'ls' }] })).status, 400)
+})
+
+const status = (connection_id, seq, over = {}) => ({
+  v: 1, connection_id, seq, sent_at_ms: clock, recorder_version: '1.0.0', name: '<i>Studio</i>',
+  recording: { on: true, since_ms: clock - 3_600_000, sources: [{ tool: 'claude-code', covered: true }, { tool: 'gemini', covered: false }] },
+  dropped: { actions: 0 }, unread: { records: 0 }, ...over,
+})
+
+test('a status shows what is recorded and what is missed, and silence is shown as silence', async () => {
+  const { cookie, pc, id } = await connected()
+  const html = async () => (await fetch(base, { headers: { cookie } })).text()
+  assert.doesNotMatch(await html(), /Recording since|Nothing heard/)
+  assert.deepEqual(await (await pc.post('/recorder/status', status(id, 7))).json(), { last_seq: 7 })
+  assert.match(await html(), /&lt;i&gt;Studio&lt;\/i&gt;.*Recording since .*Not recorded: gemini/s)
+  // An older one changes nothing.
+  assert.deepEqual(await (await pc.post('/recorder/status', status(id, 6, { name: 'Old' }))).json(), { last_seq: 7 })
+  assert.doesNotMatch(await html(), /Old/)
+  await pc.post('/recorder/status', status(id, 8, { recording: { on: false, since_ms: null, sources: [] }, dropped: { actions: 1200 }, unread: { records: 30 } }))
+  assert.match(await html(), /not recording\. 1,200 actions were dropped\. 30 records could not be read/)
+  clock += 12 * 60_000
+  assert.match(await html(), /Nothing heard since .*off or offline, or the recorder stopped/)
+  // Turned off by the person: no gap is shown, and the connection goes on.
+  assert.equal((await pc.post('/recorder/status', { v: 1, connection_id: id, seq: 9, sent_at_ms: clock, ended: true })).status, 200)
+  assert.doesNotMatch(await html(), /Nothing heard/)
+  assert.equal((await pc.post('/recorder/reports', report(id, 1))).status, 200)
+})
+
+test('a status with anything else in it, or half an agent, is refused whole', async () => {
+  const { pc, id } = await connected()
+  const good = status(id, 1)
+  for (const bad of [{ prompt: 'x' }, { recording: { ...good.recording, files: [] } }, { recording: { on: true, since_ms: null, sources: [] } }, { dropped: {} }, { dropped: { actions: -1 } }, { agent_host: 'atlas.provian.ai' }, { name: '' }]) {
+    assert.equal((await pc.post('/recorder/status', { ...good, ...bad })).status, 400, JSON.stringify(bad))
+  }
+  assert.equal((await computer().post('/recorder/status', good)).status, 403)
+  assert.equal((await pc.post('/recorder/status', good)).status, 200)
+})
+
+test('an agent is named only when the key it published signed for this connection', async () => {
+  const { cookie, pc, id } = await connected(), agent = generateKeyPairSync('ed25519')
+  const { x } = agent.publicKey.export({ format: 'jwk' }), jwk = { kty: 'OKP', crv: 'Ed25519', x }
+  const host = 'atlas.provian.ai', url = `https://${host}/.well-known/http-message-signatures-directory`
+  let seq = 0
+  const shown = async ({ app = 'work.example.com', key = pc.jwk, keys = [{ ...jwk, kid: thumbprintOf(jwk) }] } = {}) => {
+    published[url] = { keys }
+    const s = status(id, ++seq)
+    const text = ['provian-recorder-status-v1', `app: ${app}`, `connection_id: ${id}`, `connection_key: ${thumbprintOf(key)}`, `agent_host: ${host}`, `seq: ${s.seq}`, `sent_at_ms: ${s.sent_at_ms}`].join('\n')
+    assert.equal((await pc.post('/recorder/status', { ...s, agent_host: host, agent_proof: { keyid: thumbprintOf(jwk), signature: sign(null, Buffer.from(text), agent.privateKey).toString('base64url') } })).status, 200)
+    return (await (await fetch(base, { headers: { cookie } })).text()).includes(host)
+  }
+  assert.equal(await shown(), true)
+  assert.equal(await shown({ keys: [] }), false, 'a key the agent does not publish')
+  assert.equal(await shown({ app: 'other.example.com' }), false, 'signed for another app')
+  assert.equal(await shown({ key: computer().jwk }), false, 'signed for another connection')
+  assert.equal(await shown(), true)
 })
 
 test('sign-in codes: five wrong tries end one, it expires, and requests are limited', async () => {

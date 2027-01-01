@@ -194,6 +194,10 @@ interface State {
   otherLanes?: string;
   /** Per listed AI tool: what was read from its stores since it last yielded a witnessed response. */
   toolWitness?: Record<string, ToolWitnessState>;
+  /** Listed AI tools with session files or folders the latest pass could not open. */
+  unreadable?: string[];
+  /** When a live response was last read from a program that is no listed AI tool. The recorder does not count it. */
+  unlistedAt?: number;
 }
 /**
  * Whether a listed AI tool's stores still yield what they are read for. Records naming tool calls that give
@@ -205,6 +209,8 @@ interface ToolWitnessState extends Recognition {
   /** Records naming a tool call that gave no tool-calling response, since the last recognized tool-calling
    *  response: how many, and when the first and the latest were read. */
   unread: number; unreadSince?: number; unreadLastAt?: number;
+  /** Records longer than PROVIDER_SESSION_MAX_RECORD_BYTES, skipped unread: how many, and when the latest was. */
+  skipped?: number; skippedAt?: number;
 }
 interface TableState {
   rowid: number; readAt: number; label: string;
@@ -235,6 +241,20 @@ interface ReadWindow {
   fixedRefusal: LivenessRefusal | null;
 }
 
+/** A file or folder that is there and can't be opened, as opposed to one that is gone. */
+const cannotOpen = (err: unknown): boolean => {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  return typeof code === 'string' && /^E[A-Z]+$/.test(code) && code !== 'ENOENT' && code !== 'ENOTDIR';
+};
+/** Whether a database store there can be read: throws when this Node.js can't. One untouched for as long as a session file no longer worth reading is passed over. */
+const databaseReadable = (st: fs.Stats, db: string): boolean => {
+  const sqlite = sqliteAvailability();
+  if (sqlite.available) return true;
+  let at = st.mtimeMs;
+  try { at = Math.max(at, fs.statSync(db + '-wal').mtimeMs); } catch { /* no write-ahead log */ }
+  if (Date.now() - at > PROVIDER_SESSION_MAX_AGE_MS) return false;
+  throw new Error(sqlite.reason);
+};
 const hash = (s: string): string => createHash('sha256').update(s).digest('hex');
 const turn = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
@@ -308,16 +328,16 @@ export function grokBuildAgentHostSessionsDir(home = os.homedir()): string {
   return path.join(home, '.grok', 'agent-host-daemon', 'sessions');
 }
 
-/** Every agent host chat file, most recently written first (null: the folder does not exist); at most AGENT_HOST_INDEX_MAX + 1. */
-export function grokBuildAgentHostSessions(dir: string): string[] | null {
+/** Every agent host chat file, most recently written first (null: the folder does not exist); at most AGENT_HOST_INDEX_MAX + 1. `closed` hears of a folder or chat that is there and can't be opened. */
+export function grokBuildAgentHostSessions(dir: string, closed: (err: unknown) => void = () => undefined): string[] | null {
   let entries: fs.Dirent[];
-  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return null; }
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (err) { closed(err); return null; }
   const out: Array<{ db: string; at: number }> = [];
   for (const e of entries) {
     if (!e.isDirectory()) continue;
     const db = path.join(dir, e.name, 'session.sqlite');
     let at = 0;
-    try { at = fs.statSync(db).mtimeMs; } catch { continue; }
+    try { at = fs.statSync(db).mtimeMs; } catch (err) { closed(err); continue; }
     try { at = Math.max(at, fs.statSync(db + '-wal').mtimeMs); } catch { /* no write-ahead log */ }
     out.push({ db, at });
   }
@@ -504,19 +524,29 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   /** Whose stores are read: this lane's own, those of the programs on other lanes, or every one. */
   private readonly reads: 'own' | 'other_lanes' | 'all';
   private readonly warn: (msg: string, extra?: Record<string, unknown>) => void;
+  /** Session files followed at most. */
+  private readonly maxFiles: number;
+  /** Listed AI tools with folders that could not be opened, or files beyond `maxFiles`: by the last discovery, and by this pass. */
+  private closedFolders = new Set<string>(); private closedNow = new Set<string>();
+  /** Whether the home folder can be listed: without it no store is found. */
+  private readonly homeOpen: () => boolean;
+  /** A record of this pass was read and could not be handed to the recorder. */
+  private recordLost = false;
   /** A tool-calling response was recognized while the process lane held the machine: move it at the end of this pass. */
   private moveDue = false;
 
-  constructor(options: { home?: string; roots?: () => string[]; statePath?: string; now?: () => number; registry?: ProgramWitnessRegistry; ledger?: () => TurnLedger; agentLane?: SessionLaneClaim; processes?: ProcessLister; birthMs?: (st: fs.Stats) => number; sightings?: SightingsState; aiTools?: readonly AiToolIdentity[]; tableStores?: () => string[]; agentHostDir?: string | null; sessionContent?: SessionContentLedger; activity?: SessionActivity; recordOnly?: boolean; otherLanes?: boolean; log?: (level: 'warn', msg: string, extra?: Record<string, unknown>) => void } = {}) {
+  constructor(options: { home?: string; roots?: () => string[]; statePath?: string; now?: () => number; registry?: ProgramWitnessRegistry; ledger?: () => TurnLedger; agentLane?: SessionLaneClaim; processes?: ProcessLister; birthMs?: (st: fs.Stats) => number; sightings?: SightingsState; aiTools?: readonly AiToolIdentity[]; tableStores?: () => string[]; agentHostDir?: string | null; sessionContent?: SessionContentLedger; activity?: SessionActivity; recordOnly?: boolean; otherLanes?: boolean; maxFiles?: number; log?: (level: 'warn', msg: string, extra?: Record<string, unknown>) => void } = {}) {
     this.warn = (msg, extra) => (options.log ?? ((l, m, e) => this.observer?.log(l, m, e)))('warn', msg, extra);
     this.activity = options.activity ?? null;
     this.recordOnly = options.recordOnly ?? false;
+    this.maxFiles = options.maxFiles ?? MAX_FILES;
     this.reads = !this.recordOnly ? 'own' : options.otherLanes ? 'other_lanes' : 'all';
     const home = options.home ?? os.homedir();
     this.statePath = options.statePath ?? path.join(home, '.provian', 'provider-session-state.json');
     this.sessionContent = options.sessionContent ?? sessionContentLedgerFor(path.join(path.dirname(this.statePath), 'session-content'), home);
     this.now = options.now ?? Date.now;
     this.roots = options.roots ?? (() => defaultSessionRoots(home));
+    this.homeOpen = () => { if (options.roots) return true; try { fs.accessSync(home, fs.constants.R_OK); return true; } catch { return false; } };
     this.registry = options.registry ?? new ProgramWitnessRegistry(programWitnessPath(home));
     this.ledger = options.ledger ?? (options.statePath || options.home ? ledgerBeside(this.statePath) : sharedTurnLedger);
     this.agentLane = options.agentLane ?? null;
@@ -568,6 +598,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   rescan(): Promise<void> {
     return this.polling ??= this.poll().catch(err => {
       this.warn('capture.provider_sessions_pass_failed', { error: err instanceof Error ? err.message : String(err) });
+      this.recording(() => this.activity?.passed(this.reads, { kept: false, read: 0, unreadable: 0 }));
     }).finally(() => { this.polling = null; });
   }
   /** The listed AI tool a source's store belongs to (by its label), or null. */
@@ -599,15 +630,24 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     return out;
   }
 
-  /** A fault in the recorder never stops this lane. */
-  private recording(fn: () => void): void {
-    try { fn(); } catch (err) { this.warn('recorder.activity_not_kept', { error: err instanceof Error ? err.message : String(err) }); }
+  /** A fault in the recorder never stops this lane. Whether there was none. */
+  private recording(fn: () => void): boolean {
+    try { fn(); return true; } catch (err) { this.warn('recorder.activity_not_kept', { error: err instanceof Error ? err.message : String(err) }); return false; }
   }
 
-  private save(): void {
+  /** Whether the recorder's rows were written too. */
+  private save(): boolean {
     // Its rows first: the state says how far was read.
-    this.recording(() => this.activity?.flush());
+    const kept = this.recording(() => this.activity?.flush());
     writeLocal(this.statePath, this.state);
+    return kept;
+  }
+
+  /** The listed AI tool whose folder `dir` is in, when this reader reads that tool's stores. */
+  private toolOfFolder(dir: string, roots: readonly string[], described: readonly string[], otherLane: readonly string[]): string | null {
+    const inside = path.join(dir, 'x');
+    if (this.reads !== 'all' && this.onOtherLane(inside, inside, roots, described, otherLane) !== (this.reads === 'other_lanes')) return null;
+    return aiToolsForStore([this.labelOf(inside, roots)], this.aiTools)[0] ?? null;
   }
 
   /** Session roots a described program owns are read by the transcript lane, never here. */
@@ -657,7 +697,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
    */
   private otherLanesChanged(described: readonly string[], otherLane: readonly string[]): 'none' | 'same' | 'changed' {
     if (!described.length && !otherLane.length) {
-      if (this.state.otherLanes !== undefined) { delete this.state.otherLanes; this.save(); }
+      if (this.state.otherLanes !== undefined) { delete this.state.otherLanes; delete this.state.unreadable; delete this.state.unlistedAt; this.save(); }
       return 'none';
     }
     const now = hash(JSON.stringify([described, otherLane]));
@@ -677,34 +717,38 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       if (this.reads !== 'other_lanes') return true;
       const names = storeNames(path.join(dir, 'x'), roots);
       if (!names.length || storeNamedFor(names, otherLane)) return true;
-      let real = dir; try { real = fs.realpathSync(dir); } catch { return false; }
+      let real = dir; try { real = fs.realpathSync(dir); } catch (err) { if (!cannotOpen(err)) return false; /* closed: walked by its own name, and noted */ }
       return described.some(r => r === real || r.startsWith(real + path.sep) || real.startsWith(r + path.sep));
     };
     const floor = this.now() - PROVIDER_SESSION_MAX_AGE_MS;
     const found: string[] = [];
+    const closed = new Set<string>();
     const walk = async (dir: string, depth: number): Promise<void> => {
-      if (found.length >= MAX_FILES || !walked(dir)) return;
+      if (!walked(dir)) return;
+      let noted = false; // that this folder holds something not read
+      const notRead = (): void => { noted = true; const tool = this.toolOfFolder(dir, roots, described, otherLane); if (tool) closed.add(tool); };
       let entries: fs.Dirent[];
-      try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return; }
+      try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch (err) { if (cannotOpen(err)) notRead(); return; }
       for (const e of entries) {
         const p = path.join(dir, e.name);
         if (e.isDirectory()) {
           if (depth < MAX_DEPTH && !SKIP_DIRS.has(e.name)) await walk(p, depth + 1);
-        } else if (e.isFile() && e.name.endsWith('.jsonl')) {
+        } else if (e.isFile() && e.name.endsWith('.jsonl') && !(noted && found.length >= this.maxFiles)) {
           try {
             const st = await fs.promises.stat(p);
             if (st.mtimeMs < floor) continue;
             if (this.notListed(p, fs.realpathSync(p), roots, described, otherLane)) continue;
-            found.push(p);
-          } catch { /* vanished */ }
+            // Beyond the most that are followed, the walk goes on only to learn whose files are left out.
+            if (found.length < this.maxFiles) found.push(p); else notRead();
+          } catch (err) { if (cannotOpen(err)) notRead(); /* else vanished */ }
         }
-        if (found.length >= MAX_FILES) return;
       }
       await turn();
     };
     const startedAt = this.now();
     for (const root of roots) await walk(root, 0);
     this.files = found;
+    this.closedFolders = closed;
     this.lastDiscovery = this.now();
     // A store this discovery finds for the first time was created after the discovery before it.
     this.firstSightFloor = this.state.lastDiscoveryAtMs ?? this.state.watermark;
@@ -720,17 +764,19 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     const described = this.describedRoots();
     const roots = this.rootsToWalk(described), otherLane = this.otherLaneNames();
     for (const dir of this.storeDirs) {
+      let noted = false; // that this folder holds something not read
+      const notRead = (): void => { noted = true; const tool = this.toolOfFolder(dir, roots, described, otherLane); if (tool) this.closedNow.add(tool); };
       let entries: fs.Dirent[];
-      try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { continue; }
+      try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch (err) { if (cannotOpen(err)) notRead(); continue; }
       for (const e of entries) {
         if (!e.isFile() || !e.name.endsWith('.jsonl')) continue;
         const p = path.join(dir, e.name);
-        if (known.has(p) || this.files.length >= MAX_FILES) continue;
+        if (known.has(p) || (noted && this.files.length >= this.maxFiles)) continue;
         try {
           if (fs.statSync(p).mtimeMs < floor) continue;
           if (this.notListed(p, fs.realpathSync(p), roots, described, otherLane)) continue;
-          this.files.push(p); known.add(p);
-        } catch { /* vanished */ }
+          if (this.files.length < this.maxFiles) { this.files.push(p); known.add(p); } else notRead();
+        } catch (err) { if (cannotOpen(err)) notRead(); /* else vanished */ }
       }
     }
   }
@@ -756,7 +802,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
 
   private async poll(): Promise<void> {
     this.lastPoll = this.now();
-    if (this.reads === 'other_lanes' && this.otherLanesChanged(this.describedRoots(), this.otherLaneNames()) === 'none') return;
+    if (this.reads === 'other_lanes' && this.otherLanesChanged(this.describedRoots(), this.otherLaneNames()) === 'none') { this.recording(() => this.activity?.passed(this.reads, null)); return; }
     const down = this.standDown();
     if (down) {
       // The claim cannot be read: nothing here mints. A moment's failure to read it (a busy disk, a
@@ -779,6 +825,15 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       delete this.state.lastDiscoveryAtMs;
     }
     delete this.state.cutDiscovery;
+    this.closedNow = new Set(); this.recordLost = false;
+    let read = 0;
+    const unreadable = new Set<string>();
+    const couldNot = (label: string, err: unknown): void => {
+      const tool = cannotOpen(err) ? aiToolsForStore([label], this.aiTools)[0] : undefined;
+      if (tool) unreadable.add(tool);
+    };
+    // A database store that is there and gave an error was not read, whatever the error was.
+    const databaseUnread = (): void => { for (const tool of aiToolsForStore([GROK_BUILD_DESKTOP_LABEL], this.aiTools)) unreadable.add(tool); };
     // A move another lane made (or this lane made before a restart) is applied before anything is read.
     const rec = this.agentLane?.record() ?? null;
     if (rec && rec !== 'unreadable' && rec.cutMs !== null && this.state.cutApplied !== rec.cutMs) this.applyCut(rec.cutMs);
@@ -793,7 +848,12 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       let real = file; try { real = fs.realpathSync(file); } catch { /* vanished */ }
       if (this.reads === 'own' && this.onOtherLane(file, real, roots, described, otherLane)) { this.leaveToOtherLane(file, roots); continue; }
       // One file the lane cannot read never stops the pass.
-      try { await this.readFile(file, roots); } catch (err) {
+      try {
+        await this.readFile(file, roots);
+        const label = this.state.files[hash(file)]?.label;
+        if (label && aiToolsForStore([label], this.aiTools).length) read++;
+      } catch (err) {
+        couldNot(this.labelOf(file, roots), err);
         this.observer?.log('debug', 'capture.provider_sessions_file_unreadable', { error: err instanceof Error ? err.message : String(err) });
       }
       await turn();
@@ -808,14 +868,18 @@ export class ProviderSessionPlugin implements ObserverPlugin {
         this.forgetTool(GROK_BUILD_DESKTOP_LABEL);
         continue;
       }
-      try { await this.readTable(db, source, roots); } catch (err) {
+      try { await this.readTable(db, source, roots); if (this.state.tables?.[source]) read++; } catch (err) {
+        databaseUnread();
         this.observer?.log('debug', 'capture.provider_sessions_table_unreadable', { error: err instanceof Error ? err.message : String(err) });
       }
       await turn();
     }
     const hostElsewhere = storeNamedFor(GROK_BUILD_DESKTOP_NAMES, otherLane);
-    const hostSessions = this.agentHostDir === null || (this.reads === 'other_lanes' && !hostElsewhere) ? null : grokBuildAgentHostSessions(this.agentHostDir);
+    const hostSessions = this.agentHostDir === null || (this.reads === 'other_lanes' && !hostElsewhere) ? null
+      : grokBuildAgentHostSessions(this.agentHostDir, (err) => { if (this.reads !== 'own' || !hostElsewhere) couldNot(GROK_BUILD_DESKTOP_LABEL, err); });
     if (hostSessions !== null) this.indexAgentHost(hostSessions);
+    // With a chat missing from the index no chat's new messages are read.
+    if (hostSessions?.length && !this.hostIndexWhole && sqliteAvailability().available && !(this.reads === 'own' && hostElsewhere)) databaseUnread();
     if (hostSessions !== null) this.state.agentHostSeenAt ??= this.now();
     // Was the lane reading the agent host just before this pass? If not, what was written meanwhile is history.
     const prevPass = this.state.agentHostPassAt;
@@ -825,7 +889,8 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       const away = this.reads === 'own' && hostElsewhere;
       // Another lane witnesses this program: each chat is kept at its end, read here again only from there.
       if (away) this.forgetTool(GROK_BUILD_DESKTOP_LABEL);
-      try { await this.readAgentHostSession(db, source, away ? 'away' : live === null ? 'gap' : 'live', live); } catch (err) {
+      try { await this.readAgentHostSession(db, source, away ? 'away' : live === null ? 'gap' : 'live', live); if (!away && this.state.tables?.[source]) read++; } catch (err) {
+        if (!away) databaseUnread();
         this.observer?.log('debug', 'capture.provider_sessions_agent_host_unreadable', { error: err instanceof Error ? err.message : String(err) });
       }
       await turn();
@@ -853,7 +918,10 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       if (moved && moved.cutMs !== null && this.state.cutApplied !== moved.cutMs) this.applyCut(moved.cutMs);
     }
     this.sessionContent.flush();
-    this.save();
+    for (const tool of [...this.closedFolders, ...this.closedNow]) unreadable.add(tool);
+    if (unreadable.size) this.state.unreadable = [...unreadable].sort(); else delete this.state.unreadable;
+    const kept = this.save() && !this.recordLost && this.homeOpen();
+    this.recording(() => this.activity?.passed(this.reads, { kept, read, unreadable: unreadable.size }));
   }
 
   /**
@@ -937,7 +1005,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     const source = hash(file);
     this.paths.set(source, file);
     let st: fs.Stats;
-    try { st = fs.statSync(file); } catch { return; }
+    try { st = fs.statSync(file); } catch (err) { if (cannotOpen(err)) throw err; return; }
     const stamp = `${st.dev}:${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
     // Nothing changed since this process last read it through: no reopen, no hashing.
     if (this.stamps.get(source) === stamp) return;
@@ -1023,6 +1091,11 @@ export class ProviderSessionPlugin implements ObserverPlugin {
         if (carry.length > PROVIDER_SESSION_MAX_RECORD_BYTES) {
           // One line larger than any session record: skipped to its end, never held in memory.
           this.oversizedSkipped++;
+          const tool = carryStart >= window.rereadEnd ? this.toolOf(source) : null;
+          if (tool) {
+            const recent = tool.skippedAt !== undefined && this.now() - tool.skippedAt <= TOOL_WITNESS_IDLE_MS;
+            tool.skipped = (recent ? tool.skipped ?? 0 : 0) + 1; tool.skippedAt = this.now();
+          }
           carryStart += carry.length; carry = Buffer.alloc(0); skipping = true;
         }
         await turn();
@@ -1051,8 +1124,8 @@ export class ProviderSessionPlugin implements ObserverPlugin {
    */
   private async readTable(db: string, source: string, roots: readonly string[]): Promise<void> {
     let st: fs.Stats;
-    try { st = fs.statSync(db); } catch { return; }
-    if (!sqliteAvailability().available) return;
+    try { st = fs.statSync(db); fs.accessSync(db, fs.constants.R_OK); } catch (err) { if (cannotOpen(err)) throw err; return; }
+    if (!databaseReadable(st, db)) return;
     let wal = '';
     try { const w = fs.statSync(db + '-wal'); wal = `${w.size}:${w.mtimeMs}`; } catch { /* no write-ahead log */ }
     const stamp = `${st.dev}:${st.ino}:${st.size}:${st.mtimeMs}:${wal}`;
@@ -1209,8 +1282,8 @@ export class ProviderSessionPlugin implements ObserverPlugin {
    */
   private async readAgentHostSession(db: string, source: string, mode: 'live' | 'gap' | 'away', livePrevPass: number | null): Promise<void> {
     let st: fs.Stats;
-    try { st = fs.statSync(db); } catch { return; }
-    if (!sqliteAvailability().available) return;
+    try { st = fs.statSync(db); fs.accessSync(db, fs.constants.R_OK); } catch (err) { if (cannotOpen(err)) throw err; return; }
+    if (!databaseReadable(st, db)) return;
     let wal = '';
     try { const w = fs.statSync(db + '-wal'); wal = `${w.size}:${w.mtimeMs}`; } catch { /* no write-ahead log */ }
     const stamp = `${st.dev}:${st.ino}:${st.size}:${st.mtimeMs}:${wal}`;
@@ -1464,10 +1537,11 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     const p = this.open.get(source);
     this.open.delete(source);
     if (p && this.activity && !p.refusal) {
-      this.recording(() => this.activity?.response(source, {
+      const kept = this.recording(() => this.activity?.response(source, {
         provider: p.provider, responseId: p.responseId, item: p.item, start: p.start, end: p.end, model: p.model,
         input: p.input, output: p.output, cwd: p.cwd, digest: p.content.copy().digest('hex'), position: p.startOrdinal,
       }));
+      if (!kept) this.recordLost = true;
     }
     if (p && !this.recordOnly) this.decide(source, p);
     this.advanceCursor(source);
@@ -1478,12 +1552,15 @@ export class ProviderSessionPlugin implements ObserverPlugin {
     const own = recordTime(record);
     const again = lineStart < window.rereadEnd;
     if (own === null || this.liveness(own, lineStart, window)) return;
-    this.recording(() => activity.record({
-      source, file: this.paths.get(source), position: lineStart, label: this.state.files[source]?.label ?? (this.state.tables?.[source] ? GROK_BUILD_DESKTOP_LABEL : ''),
+    const label = this.state.files[source]?.label ?? (this.state.tables?.[source] ? GROK_BUILD_DESKTOP_LABEL : '');
+    if (reading.kind === 'response' && !again && !aiToolsForStore([label], this.aiTools).length) this.state.unlistedAt = this.now();
+    const kept = this.recording(() => activity.record({
+      source, file: this.paths.get(source), position: lineStart, label,
       record, at: own, again,
       cwd: reading.kind === 'usage' ? null : reading.cwd, model: reading.kind === 'response' ? reading.response.model : reading.kind === 'other' ? reading.model : null,
       calls: reading.kind === 'response' ? reading.response.calls : [],
     }));
+    if (!kept) this.recordLost = true;
   }
 
   private notLive(p: Pending, reason: LivenessRefusal): void {

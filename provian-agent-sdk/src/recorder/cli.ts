@@ -6,7 +6,7 @@ import { HOSTED_BUNDLE, cliCommand } from '../cli-command';
 import { spawnSync } from '../quiet-child';
 import {
   addRecorderProject, connectRecorder, disconnectRecorder, moveRecorderProject, recorderStatus,
-  reportRecorderNow, shareRecorderActions, type RecorderOptions,
+  reportRecorderNow, shareRecorderActions, shareRecorderStatus, type RecorderOptions,
 } from './index';
 import { RecorderInputError } from './projects';
 
@@ -18,6 +18,7 @@ export const RECORDER_COMMANDS: ReadonlyArray<{ readonly usage: string; readonly
   { usage: 'recorder status', summary: 'What is connected, what was last reported, and today\'s figures' },
   { usage: 'recorder report', summary: 'Send the connected apps what is new now (it also happens every few minutes)' },
   { usage: 'recorder share-actions <app> [--off]', summary: 'Let an app see each action of the AI tools on this computer: its type, tool, time and result. Never what it said or touched. --off stops it' },
+  { usage: 'recorder share-status <app> [--name "<label>"] [--off]', summary: 'Let an app see, every five minutes, whether this computer is recording and which AI tools it misses. --name says what to call this computer. --off stops it' },
   { usage: 'recorder disconnect <app>', summary: 'Stop at once and delete that connection\'s key' },
   { usage: 'recorder prove', summary: 'Turn on proof: make your own wallet and start your Provenance Envelopes from that day' },
 ];
@@ -85,6 +86,18 @@ export async function runRecorderCommand(
       ...(on ? { sends: 'each action of the AI tools on this computer from now on: its type, tool, time and result', never_sends: 'what it was asked, the command, the file or the output' } : { stopped: true }),
     };
   }
+  if (command === 'share-status') {
+    const on = args.flags.off === undefined;
+    if (args.flags.name !== undefined && (!on || !flag('name'))) throw new RecorderInputError(`Usage: provian ${usage('recorder share-status')}`);
+    const r = await shareRecorderStatus(need(a, usage('recorder share-status')), on, { ...(flag('name') ? { name: flag('name') } : {}) }, deps);
+    return {
+      ...r,
+      ...(on ? {
+        sends: 'every five minutes while the recorder runs: whether it is recording and since when, the AI tools it found and whether it can read them, how many actions were dropped and records it could not read, its version, the name you give this computer, and the public host name of this computer\'s own agent if it published one',
+        never_sends: 'prompts, code, commands, file names or conversations',
+      } : { stopped: true }),
+    };
+  }
   if (command === 'disconnect') {
     const r = await disconnectRecorder(need(a, usage('recorder disconnect')), deps);
     return { disconnected: r.app, app_told: r.app_told, note: 'Nothing more is sent to it and its key is deleted. Your own record stays on this computer.' };
@@ -119,16 +132,33 @@ async function ensureRecorderObserver(): Promise<{ running: boolean; detail: str
   const { loadCredentials } = await import('../scripts/credentials.js');
   const { OTLP_DEFAULT_PORT } = await import('../observer/plugins/OTelPlugin.js');
   const { requestUpdateCheck } = await import('../observer/self-update-io.js');
+  return startRecorderObserver({ ensureNode: ensureInstallerNodeAvailable, installHook: installGlobal, installService, restartService, isObserverRunning, loadCredentials, requestUpdateCheck, otlpPort: OTLP_DEFAULT_PORT });
+}
+
+export interface ObserverStart {
+  readonly ensureNode: () => Promise<unknown>;
+  readonly installHook: () => unknown;
+  readonly installService: (o: { env: Record<string, string> }) => { notes?: readonly string[] };
+  readonly restartService: (o: { env: Record<string, string> }) => { notes?: readonly string[] };
+  readonly isObserverRunning: () => number | null;
+  readonly loadCredentials: () => { ownerType?: string } | null;
+  readonly requestUpdateCheck: () => unknown;
+  readonly otlpPort: number;
+}
+
+/** An agent's own computer is the same as a person's here, except that its observer also takes the agent's OpenTelemetry. */
+export async function startRecorderObserver(io: ObserverStart): Promise<{ running: boolean; detail: string }> {
+  const { ensureNode, installHook, installService, restartService, isObserverRunning, loadCredentials, requestUpdateCheck, otlpPort } = io;
   const notes: string[] = [];
-  try { installGlobal(); } catch (err) { notes.push(`commits are not counted yet: the git hook could not be installed (${(err as Error).message})`); }
+  try { installHook(); } catch (err) { notes.push(`commits are not counted yet: the git hook could not be installed (${(err as Error).message})`); }
   try {
-    await ensureInstallerNodeAvailable();
+    await ensureNode();
     const running = isObserverRunning() !== null;
     if (running && !process.env.PROVIAN_BUNDLE_PATH) requestUpdateCheck();
     else {
       // The installer just replaced the program a running observer was started from.
       const agent = loadCredentials()?.ownerType === 'agent';
-      const env: Record<string, string> = agent ? { OTEL_EXPORTER_OTLP_ENDPOINT: `http://localhost:${OTLP_DEFAULT_PORT}` } : {};
+      const env: Record<string, string> = agent ? { OTEL_EXPORTER_OTLP_ENDPOINT: `http://localhost:${otlpPort}` } : {};
       const result = running ? restartService({ env }) : installService({ env });
       notes.push(...(result.notes ?? []));
       for (let i = 0; i < 20 && isObserverRunning() === null; i++) await new Promise((r) => setTimeout(r, 500));
