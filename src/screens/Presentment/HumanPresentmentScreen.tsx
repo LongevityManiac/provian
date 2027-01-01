@@ -445,10 +445,9 @@ export default function HumanPresentmentScreen(): React.ReactElement {
         setPredicates([]);
     }, []);
 
-    // Send the token to the gate's return address and show its answer. It goes into the return outbox
-    // first (saved on this device), then out: the phone posts it itself, the web app asks the relay
-    // (its Content-Security-Policy cannot reach the gate's domain). A failed send stays saved and is
-    // sent again automatically, after leaving this screen or reloading the web app too.
+    // Save the token in the outbox before sending it. Both the phone and the web app use the relay
+    // to deliver it to the gate's return address and show the answer. The outbox can retry a failed
+    // delivery after the person leaves this screen or reloads the web app.
     const sendToGate = useCallback(async (env: ChallengeEnvelope, tok: string, gateName: string, wallet: string) => {
         const id = await queueReturn({ token: tok, challengeEnvelope: env, gateName, address: wallet });
         setShownAnswer(null);

@@ -1161,15 +1161,15 @@ presenter signed. Sources, resolved from `~/.provian/credentials`
 | TPM-resident key on a bearer device (`PROVIAN_HARDWARE_KEY=tpm_p256`, `PROVIAN_HARDWARE_KEY_ALIAS`) | `tpm_p256` | A non-exportable P-256 key created inside the TPM (Windows: the Microsoft Platform Crypto Provider; Linux: tpm2-tools, wrapped blobs in `~/.provian/tpm-keys/<alias>/`), raw 64-byte r‖s over sha256(message), base64url. Registered once with `registerTpmP256HardwareKey()` (`provian hardware-key --tpm-key`). Stated `asserted`. |
 | Bearer (HMAC) device with no statement key, another wallet's or a human's device, none | — | No statement; the presentation states `device: { bound: false }`. |
 
-An agent device gets its statement key automatically (`ensureDeviceStatementKey()`, or
-`provian hardware-key` with no flag): the strongest key the machine has — the Mac Secure Enclave
-(provian-se-sign ships in the package and is put at `~/.provian/bin`), on Linux the certified
-attestation key of a cloud vTPM else a TPM-resident key, on Windows a TPM-resident key. Agent
-registration makes it, the observer daemon makes it at start if it is missing, and
-`CommonsInstitutions` (so the CLI too) makes it before a presentation if it is still missing, as
-does the local MCP server. On Linux the TPM needs tpm2-tools and a user in the `tss` group; when a
-key cannot be made the result says why, and `hardware: true` on an `unavailable` result means the
-machine has the hardware but the key could not be registered.
+An agent device tries to register its statement key automatically (`ensureDeviceStatementKey()`,
+or `provian hardware-key` with no flag). On a Mac it tries the Secure Enclave (provian-se-sign
+ships in the package and is put at `~/.provian/bin`). On Linux it tries the certified attestation
+key of a cloud vTPM, then a TPM-resident key. On Windows it tries a TPM-resident key. Agent
+registration attempts to create the key. If it is missing, the observer daemon tries at startup.
+`CommonsInstitutions` (so the CLI too) and the local MCP server can try again before a presentation.
+On Linux the TPM needs tpm2-tools and a user in the `tss` group; when a key cannot be made the
+result says why, and `hardware: true` on an `unavailable` result means the machine has the hardware
+but the key could not be registered.
 
 **Device binding is automatic when the registered hardware signer is available.**
 `deviceBindingState()` reports `hardware`, `unavailable` or `none`. When the signed challenge
@@ -1186,18 +1186,26 @@ presentation. A completed read that disproves the anchor still refuses the proof
 `deviceStatementSource` in `CommonsInstitutionsConfig` to supply your own (or
 `null` to disable).
 
-**Session content.** The observer keeps a per-session ledger
-(`~/.provian/session-content/<sha256(session id)>.json`) of what each harness
-session read: every input origin, whether a recognized witness vouched it
-(`observer_device`, `forge_webhook`, `chain_watcher`, `origin_owner_signature`),
-every MCP server whose tools it called, and every shell-tool result. `clean`: all
-origins witnessed and every MCP server in the device's known set
-(`~/.provian/known-mcp-servers.json` `{ "servers": [...] }`, plus `provian`).
-`tainted`: anything unwitnessed (taint never clears). `unknown`: no entry for the
-session, or a clean entry not updated in the last 15 minutes. The statement's
-`session` block `{ ref_sha256, content, origins_seen, origins_unwitnessed }` comes
-from that ledger for the session named by `sessionId` / `PROVIAN_SESSION_ID`; with
-no session id it is omitted and the presentation states `session_content: 'unknown'`.
+**Session content.** The observer records the sources it sees in each session in
+`~/.provian/session-content/<sha256(session id)>.json`.
+
+A source is clean if its verified owner belongs to the session's identity set or the owner
+vouched for that exact content. The observer accepts an owner signature, a verified presentation
+or record, a ledger or a verified signed output. An `observer_device` witness alone cannot
+make a source clean. It shows that the device saw the read. An origin the actor declared cannot
+count as clean.
+
+A shell call taints the session. An MCP call taints it if the server falls outside the session's
+identity set or any input source fails the check. Other calls taint it if they bring in content
+without a known source or with a source that fails the check.
+
+A `tainted` session stays tainted. Otherwise the observer reports `clean` if it updated the entry
+within the last 15 minutes. It reports `unknown` if the entry is older or missing.
+
+The device statement takes its `session` block
+`{ ref_sha256, content, origins_seen, origins_unwitnessed }` from the entry for `sessionId` or
+`PROVIAN_SESSION_ID`. Without a session ID, the statement omits the block and the presentation
+reports `session_content: 'unknown'`.
 
 **Request key.** `loadOrCreateRequestKey(walletId)` keeps one Ed25519 key per wallet
 in `~/.provian/request-keys/<wallet_id>.json` (0600). Pass it as `requestKey` to
@@ -1212,12 +1220,16 @@ when there is a body, `provian-presentation` when sent; 60-second window, random
 nonce). On `401` with `WWW-Authenticate: Provian challenge="…"` / `Provian-Challenge`
 it verifies the challenge (refusing an invalid, expired or misaddressed one before
 anything is burned), calls `present(envelope, { requestKey, verdict })` for a token,
-and retries once with `Provian-Presentation` and `Provian-Request-Key`. That signed
-retry is the presentation's delivery: `respondToChallenge` called with a `requestKey`
-does not also send the token to the challenge's return address (which would spend it
-there first and leave the retry refused as already used), unless you pass
-`deliver: true`. On a `402`
-whose x402 body carries `extensions["provian-presentation"].challenge`, it signs the
+and retries once with `Provian-Presentation` and `Provian-Request-Key`.
+
+The signed retry delivers the presentation. With a `requestKey`, `respondToChallenge` skips the
+return address unless you pass `deliver: true`. If the reference gate decided the token there
+first, it can reuse that decision for the bound key. It must still hold the answer and trust the
+signing key. The token and session period must still be valid, and the policy and mode must match.
+The gate checks for changes in Standing. A one-use approval rules out reuse. After the first
+request to the resource, further use needs a live window.
+
+On a `402` whose x402 body carries `extensions["provian-presentation"].challenge`, it signs the
 x402 payment first (ceiling `pay.maxAmountAtomic`), then presents, and sends both in
 the same retry; a `402` it cannot pay is returned without presenting. Requests leave
 through the SDK egress guard.

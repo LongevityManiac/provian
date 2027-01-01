@@ -13,7 +13,8 @@
  *   - the elected CONTENT: description / intent (free text the hash covers but the pricing does
  *     not), artifacts (the output digests), fact_tier (the whole anchored act record).
  *
- * The relay stores none of it: the record exists only inside the presentation it is issued in.
+ * The relay keeps the issued presentation for retries. For ordinary gate requests, it schedules
+ * deletion shortly after the presentation expires.
  */
 
 import { admitHardwareWitness } from '../hardware/admit';

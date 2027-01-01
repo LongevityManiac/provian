@@ -213,10 +213,14 @@ provian challenge --domain gate.example.com --key-file key.pem \
 # Requester — as an agent wallet (credentials): the relay signs the challenge for your wallet id
 provian challenge --predicate 'continuity.chain_depth>=100' [--presenter <0x address>] [--ttl 900]
 
-# Presenter — every path verifies the challenge BEFORE any burn
-provian check-challenge --challenge-json @challenge.json                 # prints: Requester: <id> — VERIFIED | UNVERIFIED
-provian respond --challenge-json @challenge.json --rpc-url <Base RPC>    # verify → confirm → burn the tier floor → present (the relay issues once the burn is mined, ~one Base block)
-provian burn --amount 15 --rpc-url <Base RPC>                            #   or step by step: burn → burn_id (answered once the burn is mined)
+# Presenter: respond verifies the challenge before it burns.
+# Confirm the burn. The relay issues the presentation once the burn is mined (~one Base block).
+provian respond --challenge-json @challenge.json --rpc-url <Base RPC>
+
+# Step by step, run check-challenge first. A standalone burn never sees the challenge.
+# Check the requester ID, VERIFIED or UNVERIFIED status and required amount before burning.
+provian check-challenge --challenge-json @challenge.json
+provian burn --amount 15 --rpc-url <Base RPC>  # Returns the burn_id once the burn is mined.
 provian present --burn-id <id> --challenge-json @challenge.json [--tier pe_fact|reputation]
 # --challenge-json also takes a https://provian.ai/present#c=… link, up to 700,000 characters: the link of any challenge
 # a Provian surface accepts (a challenge is at most 512 KiB of JSON, more than the field rules ever allow; a larger one is
@@ -263,7 +267,12 @@ provian receipt evidence <receipt_id or link> --out receipt.json               #
 
 An agent can put the options of `draft` on `publish --yes` and do it in one command. If publishing stops partway, run it again: it uses the same burn. Names and notes are encrypted on your machine, and only people with the whole link read them.
 
-**Make signed requests.** `provian publish-directory` publishes your request key on your own provian.ai hostname, once. `provian signed-fetch <https url>` makes a request signed with it, under your name. It reads the site's robots.txt first, and if a rule for your name disallows the page, it sends nothing. If a gate asks for a presentation, it stops and shows the challenge; `--yes` burns the tier floor, presents and retries in the same step.
+**Make signed requests.** `provian publish-directory` publishes your request key on your own
+provian.ai hostname, once. `provian signed-fetch <https url>` makes a request signed with it,
+under your name. It reads the site's robots.txt first, and if a rule for your name disallows the
+page, it sends nothing. On a `401`, the command shows the gate's challenge. With `--yes`, it can
+answer a verified challenge from that host and retry once with the presentation. It returns a
+paid `402` unanswered.
 
 **Read your own facts** with `provian vocabulary`. `money.repeat_payers` counts distinct independent payers who paid at least twice. It uses the same chain-witnessed receives and ownership checks as `money.independent_payers`. Both payments must fall within the selected period (lifetime, `_30d`, `_90d` or `_365d`). A third payment from the same payer adds no new payer. The count pays nothing.
 

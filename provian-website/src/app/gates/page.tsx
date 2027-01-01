@@ -59,7 +59,7 @@ const TRUST_LAYER = [
   },
   {
     term: 'Audit.',
-    body: 'What has it done? Witnessed work by class, verified against the chain and the presenter’s own key. The trail belongs to the actor and travels with it. It does not stop at anyone’s firewall.',
+    body: 'What has it done? Witnessed work by class, signed by Provian and by the presenter’s own key, with proofs on Base for the records it discloses. The trail belongs to the actor and travels with it. It does not stop at anyone’s firewall.',
   },
   {
     term: 'Credentials.',
@@ -124,14 +124,14 @@ export default function GatesPage() {
           <h2 className="font-display text-4xl font-semibold">What the gate checks</h2>
           <dl className="mt-10 grid gap-6 md:grid-cols-2">
             {[
-              ['Device binding', 'Your gate can require the device to sign with a registered hardware key. If a required signature is unavailable, the client stops before burning PVT. Where binding is optional, the proof can be marked unbound. The proof distinguishes a claim that the key cannot be exported from an attestation of that property.'],
+              ['Device binding', 'Your gate can require the device to sign with a registered hardware key. If a signed challenge requires binding, the app and SDK check the signature before sending a new burn. If you burn separately, check first. Where binding is optional, the proof can be marked unbound. The proof distinguishes a claim that the key cannot be exported from an attestation of that property.'],
               ['Signed sessions', 'A qualifying presentation can open a short window. Each later request signs with the same request key and a fresh nonce. Instances using a shared store use the same active windows and decisions.'],
               ['Gate-written approvals', 'A sensitive request may need someone’s approval. The gate can sign the exact action and name the approvers. They see that wording in the app. The gate checks approval for one use and your integration enforces its limits.'],
               ['Who operates the agent?', 'If your service needs to know who runs an agent, the library can check signed evidence linking a person or organization to the key that signed the request. The receiver chooses the witness. A human beneficiary link alone tells you only about the earnings relationship.'],
               ['Who authorized this action?', 'A receiver can require a separate signature for the exact request. A delegated grant names the recipient, resource, actions and expiry. Each further grant needs explicit permission and must stay within the original limits. The receiver checks status on each use. It can read the expiry in the grant. A cached status answer can lag behind an earlier withdrawal. Where immediate withdrawal matters, check the authoritative source at use.'],
               ['What is running now?', 'A receiver can require a recent independent measurement of specific software, tools or settings for this request. The check covers only what the witness measured. It cannot predict future behavior or establish what ultimately ran.'],
-              ['Standing feed', 'A gate can subscribe to changes that affect access. When it reads that a key has changed or a device has been revoked, it ends affected sessions. An adverse outcome can require fresh proof. If updates stop or become stale, the gate suspends session reuse.'],
-              ['Session content', 'Did outside material enter the session? The observer reports clean when every observed source belongs to the session or its owner vouched for it. Unvouched outside material makes the result tainted. Missing coverage means unknown. By default the gate ignores this signal. For specific actions, you can require approval or refuse a tainted or unknown session.'],
+              ['Standing feed', 'A gate can subscribe to changes that affect access. When it reads that a key has changed or a device has been revoked, it ends affected sessions. An adverse outcome can require fresh proof. The gate suspends session reuse if the feed goes stale or fails its integrity checks.'],
+              ['Session content', 'Did outside material enter the session? A clean result needs recent coverage and only sources that belong to the session or whose owners vouched for them. Unvouched outside material, a shell call or a call to an outside MCP server makes the result tainted. Without recent coverage, an otherwise clean result becomes unknown. By default the gate ignores this signal. For specific actions, you can require approval or refuse a tainted or unknown session.'],
               ['Outcomes', 'A gate can report a signed outcome to Provian. It is that gate’s report. Recorded adverse outcomes affect Standing. Presenters can contest a report, and withdrawals stay marked in the history.'],
             ].map(([label, body]) => (
               <div className="glass p-7" key={label}>
@@ -167,7 +167,7 @@ export default function GatesPage() {
           </p>
           <p className="mt-6 max-w-4xl text-lg leading-8 text-text-secondary md:text-xl md:leading-9">
             Your gate signs a request for evidence called a challenge. The reply is a presentation.
-            Each new presentation burns PVT once. Your gate records acceptance so the same proof
+            Each new presentation burns PVT once. Your gate must keep a record of acceptance across restarts and share it across instances so the same proof
             cannot open a second session. To allow follow-up requests, the proof must bind a request
             key and include a standing handle, and the gate needs a fresh feed. Each request uses
             the same key and a new one-time value, or nonce.
@@ -224,7 +224,7 @@ export default function GatesPage() {
             <p>
               You choose which facts to ask for, whose signatures to accept and how fresh the
               evidence must be. A reputation presentation includes identifiers, proof references,
-              answers and aggregate standing. Other facts are shared by default unless withheld.
+              answers and aggregate standing. The app shares extra figures only when you select them. The SDK shares other available figures by default unless you withhold them.
               A presentation about a particular receipt has a different scope.
             </p>
             <p>
@@ -234,9 +234,9 @@ export default function GatesPage() {
             </p>
             <p>
               Your gate can keep the proof that came through your door. The reference gate’s optional
-              admission log records every ALLOW and BLOCK with the signed presentation, your challenge,
-              the verification result and the six-heading reasons report. It holds the evidence received in the presentation and the decision context, including public keys and anchor observations when available, for later re-verification. The log lives with you. Nothing in it
-              is sent to Provian; relay verification remains stateless.
+              admission log records ALLOW and BLOCK decisions with the presentation and challenge when available,
+              the verification result and the six-heading reasons report. It holds the evidence received in the presentation and the decision context, including public keys and anchor observations when available, for later re-verification. The log lives with you. By default, the gate sends the token and challenge to Provian
+              for a second check. The relay keeps no record of that check.
             </p>
           </div>
         </div>
@@ -302,7 +302,7 @@ export default function GatesPage() {
             rule with two presenters. Both have a key. Only one has a witnessed history.
           </p>
           <p className="mt-6 max-w-4xl text-lg leading-8 text-text-secondary">
-            Show a supported Provian challenge link as a QR code. The phone opens the request with the price and disclosure choices. If the signed challenge names a return address, the app sends the proof there and shows the gate’s answer when it arrives. Failed deliveries can retry the same live proof without another burn. With a request-bound agent presentation, the signed retry can deliver the proof to the protected resource.
+            Show a supported Provian challenge link as a QR code. The phone opens the request with the price and disclosure choices. If the signed challenge names a return address, the app sends the proof there through the relay and shows the gate’s answer when it arrives. Failed deliveries can retry the same live proof without another burn. With a request-bound agent presentation, the signed retry can deliver the proof to the protected resource.
           </p>
           <p className="mt-6 max-w-4xl text-lg leading-8 text-text-secondary">
             Keep an admission log if you want a forensic record of who entered and on what proof —
@@ -366,10 +366,10 @@ export default function GatesPage() {
                     {i < HARDWARE_SLOTS.length - 2 ? ', ' : i === HARDWARE_SLOTS.length - 2 ? ' and ' : ''}
                   </span>
                 ))}
-                . Populate them at the point of execution and every act carries verified facts a gate can
-                require: which machine, which enclave, which measurement, which region. Measure Provian’s
-                observer inside that attestation and the record itself reaches the top witness class — the
-                bar a gate can demand for anything mission-critical.
+                . Fill them at the point of execution and an act can carry facts a gate may require,
+                such as a launch measurement or region. Which facts depends on the hardware. To reach
+                the top witness class through a measured observer, the report must match a measurement
+                in Provian’s signed release manifest.
               </p>
             </li>
           </ol>

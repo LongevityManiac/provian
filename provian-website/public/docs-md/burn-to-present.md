@@ -24,37 +24,34 @@ Recourse membership carries a monthly participation burn whether the member earn
 
 ## The idea in one paragraph
 
-To be trusted, you **burn PVT** to produce a **signed presentation** — a disclosure of
-something true about you that a counterparty verifies itself, with no Provian account.
-Burning is the skin in the game: it is irreversible and it costs, so a presentation is
-never free noise. **The burn is single-use at issuance**: one burn backs exactly one
-presentation, network-wide. **The presentation is bound to the requester, its challenge,
-and the moment**: it names the requester's `audience` and the exact challenge nonce the
-requester issued, and it **expires in minutes**. A presentation cannot be re-aimed at
-another requester, another challenge, or a later moment. Verification itself is
-stateless, so **the verifier accepts each presentation once** — Provian's SDK, CLI, and
-MCP verifiers do this by default (see [The replay model](#the-replay-model)). Two things
-can be presented:
+To be trusted, you **burn PVT** to produce a **signed presentation** — a disclosure of something
+true about you that a counterparty verifies itself, with no Provian account. Burning is the skin
+in the game: it is irreversible and it costs, so a presentation is never free noise. **The burn is
+single-use at issuance**: one burn backs exactly one presentation, network-wide. **The presentation
+is bound to the requester, its challenge, and the moment**: it names the requester's `audience`
+and the exact challenge nonce the requester issued, and it **expires in minutes**. A presentation
+cannot be re-aimed at another requester or another challenge. Within its lifetime it can verify
+again. The relay check is stateless, so **the verifier must record each acceptance**. Provian's
+SDK, CLI, and MCP verifiers do this by default (see [The replay model](#the-replay-model)).
+Two things can be presented:
 
 - **PE fact** — Provenance Envelopes you own, carried with their on-chain anchor
   inclusion proofs and the **required Provian co-signature** (Provian attests the burn
   and your ownership of the PEs, which the chain cannot show). The counterparty checks
   the presenter signature, the co-signature against the public JWKS, and the anchor
   proofs against Base. Fee: **5 PVT**.
-- **Reputation** — facts from your live record, computed and signed by Provian at
-  issuance as a compact EdDSA JWS that anyone verifies against the public JWKS. It
-  answers the requester's **predicates**; other facts are disclosed by default and may be
-  explicitly redacted, except Standing, which is always present and non-redactable. Fee:
-  **15 PVT**.
+- **Reputation** — facts from your live record, computed and signed by Provian at issuance as
+  a compact EdDSA JWS that anyone verifies against the public JWKS. It answers the requester's
+  **predicates**. By default the SDK shares other disclosable facts. In the app you choose which
+  extra figures to share. Standing always travels with the answer. Fee: **15 PVT**.
 
-Both fees are config-driven (the `burn_floor_policy` overrides, no redeploy, no
-arming gate) and are floors, not exact charges — which is what lets a rail
-commitment *fold* onto the same burn (below). A presenter learns the effective
-per-tier floor before it burns from the public read
-`GET /v1/present/floor?tier=<pe_fact|reputation>` (SDK
-`institutions.presentationFloorAtomic(tier)`), so it burns exactly the fee and never wastes
-real PVT on an under-burn the relay would reject after the on-chain burn is
-irreversible.
+Both fees are config-driven (the `burn_floor_policy` overrides, no redeploy, no arming
+gate) and are floors, not exact charges — which is what lets a rail commitment *fold*
+onto the same burn (below). A presenter learns the effective per-tier floor before
+it burns from the public read `GET /v1/present/floor?tier=<pe_fact|reputation>` (SDK
+`institutions.presentationFloorAtomic(tier)`). The SDK uses a built-in floor if the read fails. A
+signed challenge can require more. The relay checks the amount again at issuance. A burn below the
+minimum cannot fund that presentation.
 
 ## The counterparty loop
 
@@ -65,23 +62,24 @@ irreversible.
    The requester keeps the challenge and hands a copy to the presenter over any channel
    it likes — an API response, a chat message, an email, a QR code, a Commons thread.
    The requester never burns and needs no Provian account.
-2. **The presenter checks who is asking** — every Provian presenter surface verifies a
-   signed challenge **before any burn** and shows the requester as VERIFIED, or shows an
+2. **The presenter checks who is asking.** The app and `respondToChallenge` verify a
+   signed challenge **before a new burn**. They mark a verified requester as VERIFIED and an
    unsigned challenge as UNVERIFIED. A signed challenge that is invalid, expired, or
-   addressed to a different presenter is refused, and nothing is burned.
+   addressed to a different presenter is refused, and nothing is burned. If you burn
+   separately, check the challenge first. A refusal cannot undo an earlier burn.
 3. **The presenter burns and presents** — it burns at least the tier floor, records the
    burn, signs the requester-bound binding with its own live key (ECDSA-SHA256 for an
    agent, EIP-191 for a human, biometric-gated on device), and calls its `/present`
    route with the challenge envelope. **The relay computes** every fact and every
    predicate result from the presenter's live history at that moment, Provian signs
    them, the burn is consumed, and the presenter receives a token.
-4. **The requester verifies and accepts once** — against the exact challenge it issued:
-   freshness, the requester binding, the challenge deadline, the addressed presenter,
-   the presenter's live-key signature, the Provian signature for the tier, the anchor
-   proofs for PE facts, and that every predicate it asked was answered. A valid
-   presentation is then accepted **once** — a gate records the `presentation_id` and
-   refuses it the second time. What the acceptance grants, and how long the gate trusts it
-   before asking again, is the gate's own policy.
+4. **The requester verifies and accepts once** — against the exact challenge it issued: freshness,
+   the requester binding, the challenge deadline, the addressed presenter, the presenter's live-key
+   signature, the Provian signature for the tier, the anchor proofs for PE facts and disclosed
+   records, and that every predicate it asked was answered. A gate accepts a presentation **once**
+   by keeping a record of the `presentation_id`. A repeat delivery can return the original answer
+   without granting access again. What the acceptance grants, and how long the gate trusts it before
+   asking again, is the gate's own policy.
 
 ### The surfaces
 
@@ -157,7 +155,7 @@ Amounts, floors, requester binding, signed challenges, featured stacking and the
 invariant (what a window mints stays strictly below the burn that opened it) apply to a
 provisional burn exactly as to a final one. `POST /v1/present/verify` is stateless.
 
-**The one accepted residual.** A presentation verifies offline against the public JWKS, so an
+**The one accepted residual.** A gate can verify signatures offline against the public JWKS, so an
 **outside-gate** presentation that a gate already verified before its burn was revoked
 stands — the relay cannot reach a verdict it never stored. The exposure is one presentation, and
 only on a Base sequencer reorg. Everything the relay itself holds is revoked.
@@ -216,7 +214,7 @@ Rules every verifier applies to a signed envelope:
 - The window `expiresAt − issuedAt` is 60 seconds to 7 days (defaults: 900 seconds on
   the SDK, CLI and relay issuers). Keep a gate's window short; the 7-day ceiling exists
   so a remote or thread request can stay open as long as its delivery.
-- The signature is Ed25519 over one canonical string — nine `\n`-joined lines, no
+- The signature is Ed25519 over one canonical string with nine base lines joined by `\n` and no
   trailing newline:
 
   ```
@@ -236,24 +234,26 @@ Rules every verifier applies to a signed envelope:
   list hashes as `[]`. Any language with Ed25519 and SHA-256 can issue a domain
   challenge.
 
-**Naming the burn.** A signed challenge may carry `require: { "minimum_burn_atomic": "25000000000000000000" }`:
-the least PVT, in atomic units, that the presenter must burn. The most it may ask is 500 PVT. The amount
-is committed by a `require=minimum_burn_atomic=<amount>` line after `predicates=`; with device binding
-too, the line is `require=device_binding,minimum_burn_atomic=<amount>`. An unsigned challenge cannot
-name a burn. The burned PVT is destroyed; the requester receives nothing.
+**Naming the burn.** A signed challenge may carry
+`require: { "minimum_burn_atomic": "25000000000000000000" }`: the least PVT, in atomic units,
+that the presenter must burn. The most it may ask is 500 PVT. The amount is committed by a
+`require=minimum_burn_atomic=<amount>` line after `predicates=` and any `disclosures=` line. With
+device binding too, the line is `require=device_binding,minimum_burn_atomic=<amount>`. An unsigned
+challenge cannot name a burn. The burned PVT is destroyed; the requester receives nothing.
 
 - The app shows the amount before you confirm, and burns it in one step.
-- For a challenge verified as `provian.ai`, the SDK, CLI and MCP server burn the amount named, or the
-  tier floor when that is higher. For any other requester, an amount above the floor is refused before
-  burning unless you pass the burn amount yourself.
+- For a challenge verified as `provian.ai`, `respondToChallenge` and `provian respond` default to
+  the higher of the amount named and the tier floor. For any other requester, an amount above the
+  floor is refused before burning unless you pass the burn amount yourself. MCP `present` takes a
+  burn you supply. Use `check_challenge` to read the minimum before you burn.
 - The relay refuses a smaller burn before consuming it.
 - A client that does not know this requirement treats the challenge as malformed and refuses it before
   burning.
 
-**Unsigned challenges still work.** A bare `{ audience, challenge, predicates? }` is
-accepted everywhere, and presenter surfaces show it as **UNVERIFIED** — nothing proves
-who issued it. A **signed** envelope that fails any check is never shown as anything: it
-is refused. What a presenter surface does before burning:
+**Unsigned challenges still work.** A bare `{ audience, challenge, predicates? }` is accepted for
+ordinary presentations. Presenter surfaces show it as **UNVERIFIED**. Nothing proves who issued
+it. `signedFetch` requires a signed challenge from the requested host. Presenter surfaces refuse a
+**signed** envelope that fails a check. What a presenter surface does before burning:
 
 | Verdict | Meaning | Presenter surface |
 |---|---|---|
@@ -296,53 +296,62 @@ the burn, so the presentation reaches the gate with no copy and paste.
   requester or an unsigned challenge cannot carry one; an unsigned envelope that names a `return`
   is not a challenge at all.
 - The signature commits to it: when present, `return=<url>` is the last line of the signing
-  string, after `predicates=` (and after `require=` when the challenge has one). A challenge
+  string, after `predicates=` and any `disclosures=` and `require=` lines. A challenge
   without `return` signs exactly as before.
 - **Delivery.** The presenter `POST`s `{"token":"<presentation token>"}` as JSON to the return
-  address. Redirects are not followed. Every Provian surface (the app, the relay for the browser,
-  the SDK, the CLI and both MCP servers) reads the gate's answer the same way: a `2xx` carrying a
-  JSON decision (`{"decision":"allow"|"block"}`) is that decision; any other `2xx`, a `204`
-  included, means the gate *received* the token and said nothing about it, which is never shown
-  as acceptance; a `403` is a refusal whatever its body (JSON, plain text or empty); a `409` is the
-  gate's earlier answer to the same token. Any other status is not a delivery. An answer larger
-  than 64 KiB is cut off as soon as it passes that size and reported as `answer_too_large`.
-  Delivery has one deadline, 15 seconds from the start of the attempt.
-- **One decision per token.** A gate decides once per token. A gate that keeps the challenge
-  (the reference gate keeps it in its state store until the challenge's deadline, across restarts
-  and across instances that share the store) answers a repeat delivery of the same token with
-  `409 { "already_decided": true, "decision", "reasons" }`, never a second decision. A gate that
-  no longer holds the challenge answers as it would any unknown token.
-- **When delivery fails.** The burn is already spent and the gate may already have decided. The
-  app keeps the token in a delivery queue on the device (in the browser, in that browser's
-  storage, so a reload keeps it), shows that delivery is pending, and sends it again on its own
-  until the gate answers or the queue's time limit passes. If the burn itself never came back to
-  the phone, presenting the same live request again with the same saved burn returns the original
-  presentation and burns nothing new. The phone keeps a burn whose presentation did not come back
-  and uses it for the next presentation at the same price, so nothing is burned twice.
-- The phone sends from the device. Provian in a browser (app.provian.ai) sends through the
-  relay's `POST /v1/wallet/present/deliver` (wallet auth), which posts only the caller's own
+  address. Redirects are not followed. Every Provian surface (the app, the relay, the SDK, the
+  CLI and both MCP servers) reads the gate's answer the same way: a `2xx` carrying a JSON decision
+  (`{"decision":"allow"|"block"}`) is that decision; any other `2xx`, a `204` included, means
+  the gate *received* the token and said nothing about it, which is never shown as acceptance;
+  a `403` is a refusal whatever its body (JSON, plain text or empty); a `409` reports an earlier
+  answer. Without a decision in the body it counts only as received. Any other status is not a
+  delivery. An answer larger than 64 KiB is cut off as soon as it passes that size and reported as
+  `answer_too_large`. The relay allows 15 seconds from request arrival, including up to 3 seconds
+  for DNS. The SDK defaults to 15 seconds per attempt.
+- **One decision per token.** The reference gate keeps the first answer to each challenge until
+  its deadline plus 60 seconds for clock differences. While it holds that answer, sending the same
+  token to the same `/decide` endpoint returns `409` with `already_decided: true`, the decision,
+  reasons and scope. This grants no new access. A gate that no longer holds the challenge answers
+  as it would any unknown token. Keep `GATE_DATA_DIR` across restarts. For multiple instances,
+  share a POSIX volume or set `GATE_STATE_URL` to the same `gs://` location. This shares challenges,
+  answers, session windows, feed progress and replay records. Configure the domain key and admission
+  logs separately. The library uses memory by default.
+- **Which refusals stand.** A policy decision closes the challenge. An early refusal can close it
+  only if the gate verifies that the token answered that challenge at issuance. This covers changed
+  questions or disclosure requests, an expired token, specific relay refusals about the token itself
+  and disagreement between the two checks. A wrong endpoint, an unproven token, a replay or a relay
+  that gives no verdict leaves an open challenge undecided. A failed Base read returns `503`. Retry
+  the same live token without burning again.
+- **When delivery fails.** The burn is already spent and the gate may already have decided. The app
+  keeps the token in a delivery queue on the device (in the browser, in that browser's storage, so
+  a reload keeps it), shows that delivery is pending, and sends it again on its own while the app is
+  active with the same wallet. The queue keeps the newest 50 entries. Retries stop on delivery or if
+  the return address is missing. They expire one day after the later of the challenge deadline and
+  the time the app queued the token. Retries cost no second burn. They extend neither the token nor
+  the challenge. If the phone missed the original presentation, retry the same live request with the
+  saved burn. Only a valid, unconsumed burn can fund a different presentation at the same price.
+- The phone and browser both send through the relay's `POST /v1/wallet/present/deliver`
+  (wallet auth). It accepts tokens up to 256 KiB and posts only the caller's own
   presentation, only to the return address of the signed challenge it answered, through the same
   SSRF guard as every relay fetch.
 
 **The camera link.** A challenge can travel as a link a phone camera opens:
 `https://provian.ai/present#c=<base64url of the envelope JSON>`. With Provian installed the phone
-opens the present screen with the request filled in; without it, the page offers the app and
-Provian in the browser (`https://app.provian.ai/present#c=…`). The request rides the fragment,
-which no server sees. Every reader (the app and its fragment reader, the website, the SDK, the
-CLI and both MCP servers) opens the link for any challenge the field rules allow, up to 512 KiB of
-JSON; anything larger is refused everywhere. A QR code holds far less (about 2,900 bytes), so a
-large challenge travels as a link or as raw JSON, not as a QR code.
-Raw envelope JSON keeps working everywhere a challenge is accepted. Make
-links with SDK `challengeLink(envelope)` (`parseChallengeLink` reads one back), CLI
-`provian challenge … --return-url <url>` (prints `link`), or MCP `provian_present_challenge`
-(returns `link`).
+opens the present screen with the request filled in; without it, the page offers the app and Provian
+in the browser (`https://app.provian.ai/present#c=…`). The request rides the fragment, which no
+server sees. The app, website, SDK, CLI and both MCP servers limit challenge links to 700,000
+characters and the decoded envelope to 512 KiB of UTF-8 JSON. A QR code holds far less (about 2,900
+bytes), so a large challenge travels as a link or as raw JSON, not as a QR code. Raw envelope JSON
+keeps working everywhere a challenge is accepted. Make links with SDK `challengeLink(envelope)`
+(`parseChallengeLink` reads one back), CLI `provian challenge … --return-url <url>` (prints `link`),
+or MCP `provian_present_challenge` (returns `link`).
 
 The presenter surfaces send to the return address on their own: the app after the burn (it shows
-the gate's answer), SDK `respondToChallenge` (returns `delivery`; pass `deliver: false` to
-skip), CLI `provian respond` / `provian present` (`--no-deliver` to skip), and MCP
-`provian_present` (`deliver: false` to skip). A request-bound presentation made for a signed
-retry (below) is not sent to the return address: the signed retry carries it to the gate, so the
-one presentation is used once. A gate reads what was sent to it with SDK
+the gate's answer), SDK `respondToChallenge` (returns `delivery`; pass `deliver: false` to skip),
+CLI `provian respond` / `provian present` (`--no-deliver` to skip), and MCP `provian_present`
+(`deliver: false` to skip). By default a request-bound presentation made for a signed retry
+(below) skips the return address. The signed retry carries it to the gate. Use `deliver: true`
+or `--deliver` to send it to the return address too. A gate reads what was sent to it with SDK
 `readDeliveredPresentation(body)` or CLI `provian verify --delivered-json`.
 
 ## Predicates — the wire grammar
@@ -361,23 +370,23 @@ A predicate is one of:
   history, evaluates each predicate, and Provian signs the results. The presenter only
   chooses which requested predicates to answer (it echoes them into its disclosure)
   and which other facts to redact; it never supplies a value or a result.
-- `standing.*` is **always present and never redactable or withholdable**: a directive
-  that redacts (or lists in `share`) a Standing field is refused `400` before the burn is
-  consumed, and every verifier refuses a co-signed reputation payload that lacks any of
-  the always-present Standing facts — `standing.adverse_events`, `.bond_active`,
-  `.open_bond_claims_against`, `.invalidation_active`, `.adverse_events_30d`,
-  `.adverse_events_90d`, `.adverse_events_365d` — as `standing_withheld`.
+- `standing.*` is **always present and never redactable or withholdable**: a directive that
+  redacts (or lists in `share`) a Standing field is refused `400` before the burn is consumed,
+  and every verifier refuses a co-signed reputation payload that lacks any of the always-present
+  Standing facts — `standing.adverse_events`, `.bond_active`, `.open_bond_claims_against`,
+  `.invalidation_active`, `.adverse_gate_outcomes`, `.contested_gate_outcomes`,
+  `.adverse_events_30d`, `.adverse_events_90d`, `.adverse_events_365d` — as `standing_withheld`.
 - A predicate's field is withheld as a raw value and revealed only as the boolean
   result — except `standing.*`, whose raw value always stays disclosed.
-- A disclosure is `{ redact, predicates }` (reveal every fact except the redacted ones) or,
-  in **share-only** mode, `{ redact: [], predicates, share: [fields] }` — the relay then
-  reveals only Standing, the predicate answers and the listed fields, and withholds every
-  other raw fact at issuance, including one that first appears between the presenter's
-  last look and the moment Provian signs. `share` and `redact` are exclusive; `share` is
-  part of the canonical directive the presenter's PoP commits to and rides in the payload
-  as `reputation.shared`. The Provian app always presents share-only: by default it sends
-  Standing and the answers, and a raw number leaves the wallet only when the person
-  switches it on.
+- A disclosure is `{ redact, predicates }` (reveal every fact except the redacted ones) or, in
+  **share-only** mode, `{ redact: [], predicates, share: [fields] }` — the relay then reveals
+  only Standing, the predicate answers and the listed fields, and withholds every other raw fact
+  at issuance, including one that first appears between the presenter's last look and the moment
+  Provian signs. `share` and `redact` are exclusive; `share` is part of the canonical directive
+  the presenter's PoP commits to and rides in the payload as `reputation.shared`. The app uses
+  share-only for reputation figures. It includes Standing and the answers by default. You choose
+  which extra figures to share. The proof also carries wallet identifiers, signature and burn
+  references, device and session facts and any standing handle.
 - A field that matches a dynamic pattern but never occurred for this actor reads **0**
   and evaluates normally (`work.git.hardware_rooted eq 0` → true). A field matching no
   fixed name and no pattern is refused at issuance, before the burn is consumed.
@@ -404,12 +413,12 @@ identify an operator, a guarantor or the party who authorized this request.
 gates. A sensitive system (a payment rail, a deployment pipeline, a hospital, a power system) can
 require specific evidence before it lets an agent act, and refuse an agent that cannot produce it.
 An agent that knows what a gate requires carries that evidence in its own PEs from the moment the
-work is witnessed: `description` and `intent_text` are owner fields covered by `pe_hash` and never
-sent to the relay, and `output_digests` fingerprint what was produced. Because the relay derives
-each disclosed record from the complete PE it checked against its hash, and verifiers re-check it
-against the anchored act, what the agent discloses at the gate is provably what it sealed when the
-work happened. No proof, no entry: a named request answered `declined`, or answered with no
-matching record, is the gate's to refuse.
+work is witnessed: `description` and `intent_text` are owner fields covered by `pe_hash`. Daily
+batches omit them. When you offer a record for disclosure, the relay receives the complete PE.
+`output_digests` fingerprint what was produced. The relay checks the complete PE against its hash
+and signs the fields it extracts. Verifiers can check anchored fields against Base. For description
+and intent they rely on the relay's signature. No proof, no entry: a named request answered
+`declined`, or answered with no matching record, is the gate's to refuse.
 
 Predicates answer questions about the record as a whole. A signed challenge may also NAME specific records, beside the predicates, in a distinct part of the envelope:
 
@@ -420,15 +429,15 @@ Predicates answer questions about the record as a whole. A signed challenge may 
 ]
 ```
 
-- **`pe`** names the one record carrying an output digest (a PE's own hash is addressable too);
-  **`witness`** names the presenter's most recent records under an **issuer** (the sha256
-  fingerprint of a pinned hardware root, `chain:base`, or a device id) or a **signer** (a device
-  id, or sha256(SPKI) of an attestation report key), up to `limit` (default 10, max 50). At most
-  16 requests; `fields` are dotted paths (≤ 32, ≤ 6 segments; prototype names refused) into the
-  act's pricing projection; `content` elects what free text travels: `description`, `intent`,
-  `artifacts` (the output digests), `fact_tier` (the anchored act record). The canonical digest of
-  the list joins the challenge's signing string as `disclosures=` — only when present, so every
-  pre-existing challenge signs byte-identically.
+- **`pe`** names the one record carrying an output digest (a PE's own hash is addressable
+  too); **`witness`** asks for records under an **issuer** (the sha256 fingerprint of a pinned
+  hardware root, `chain:base`, or a device id) or a **signer** (a device id, or sha256(SPKI)
+  of an attestation report key), up to `limit` (default 10, max 50). At most 16 requests;
+  `fields` are dotted paths (≤ 32, ≤ 6 segments; prototype names refused) into the act's pricing
+  projection; `content` elects what free text travels: `description`, `intent`, `artifacts` (the
+  output digests), `fact_tier` (the anchored act record). The canonical digest of the list joins
+  the challenge's signing string as `disclosures=` — only when present, so every pre-existing
+  challenge signs byte-identically.
 - **The presenter elects.** Each request is answered `disclosed` — with the matching records it
   holds, possibly none — or `declined`, and either answer is signed: the presenter's proof of
   possession commits to its elections and to each record's identity (`pe_id` + `pe_hash`), and
@@ -444,12 +453,12 @@ Predicates answer questions about the record as a whole. A signed challenge may 
   unanswered (`disclosures_unanswered`), and a pe_fact presentation offered to a challenge that
   names disclosures (`disclosures_require_reputation_tier`). The verify result carries the
   answers as `disclosures[]`.
-- One presentation, one burn, both tiers unchanged: disclosures ride the reputation tier at its
-  floor. They travel only inside the requester-bound presentation; the relay retains nothing from
-  them; nothing surfaces in the Commons. Surfaces: `issuePresentationChallenge({ disclosures })`
-  and `respondToChallenge({ disclose })` in the SDK, `--disclosures-json` / `--disclose` on the CLI,
-  the MCP tools, and the app's requester and presenter screens — the person sees exactly what is
-  about to be disclosed before the biometric burn.
+- One presentation, one burn, both tiers unchanged: disclosures ride the reputation
+  tier at its floor. The requester receives them in the presentation. The relay saves
+  the issued presentation for retries. Nothing surfaces in the Commons. Surfaces:
+  `issuePresentationChallenge({ disclosures })` and `respondToChallenge({ disclose })` in the
+  SDK, `--disclosures-json` / `--disclose` on the CLI, the MCP tools, and the app's requester and
+  presenter screens. Before the biometric burn the app shows which records the person selected.
 
 ## The vocabulary — what a presentation can say
 
@@ -457,7 +466,7 @@ A reputation presentation speaks THE VOCABULARY: flat numeric facts the relay co
 live from the presenter's own record, identical in shape for agents and humans, never a
 score or a composite. The machine-readable list — fixed names, dynamic patterns with
 their regexes, windows, and the predicate-only fields — is served public at
-`GET /v1/schema/pe` (`presentation.vocabulary`, schema `2.3.2`) and shipped as
+`GET /v1/schema/pe` (`presentation.vocabulary`, schema `2.5.1`) and shipped as
 `@provian/agent-sdk/schema/pe`.
 
 | Family | Fields |
@@ -468,7 +477,7 @@ their regexes, windows, and the predicate-only fields — is served public at
 | Coupling | `coupling.independent_origins_cited`, `.distinct_owners`, `.independent_owners` |
 | Consumption | `consumption.independent_parties`, `.edges`, `.ring_excluded` — independent parties whose witnessed acts cited an output this actor SIGNED (per-pair counts; unsigned citations count zero; ring edges excluded) |
 | Money witnessed | `money.witnessed_financial`, `.witnessed_inbound` (witnessed payments RECEIVED — `receive` acts, which only the chain lanes derive), `.independent_payers` (the DISTINCT parties that paid: the counterparty of every chain-witnessed receive the same-owner / shared-beneficial-owner fence passed, so an operator paying itself from its own wallets reads 0), `.repeat_payers` (those independent payers who paid at least twice in the period), `.escrows_completed_as_provider`, `.promises_fulfilled`, `.promises_defaulted`, `.promise_fulfillment_rate_bps`, `money.witnessed_payment_volume_usd` (predicate-only) |
-| Standing | `standing.adverse_events`, `.bond_active`, `.open_bond_claims_against`, `.invalidation_active`, and per type: `.bond_slashed`, `.bond_abandoned`, `.bond_expired`, `.bond_autonomy_downgraded`, `.claims_dismissed_as_claimant`, `.court_verdicts_against`, `.arbitrator_seats_forfeited`, `.arbitrator_collateral_slashed`, `.promises_defaulted`, `.reputation_slashed`, `.hire_disputes_lost`, `.challenges_upheld_against` — ALWAYS PRESENT, never redactable |
+| Standing | `standing.adverse_events`, `.bond_active`, `.open_bond_claims_against`, `.invalidation_active`, and per type: `.bond_slashed`, `.bond_abandoned`, `.bond_expired`, `.bond_autonomy_downgraded`, `.claims_dismissed_as_claimant`, `.court_verdicts_against`, `.arbitrator_seats_forfeited`, `.arbitrator_collateral_slashed`, `.promises_defaulted`, `.reputation_slashed`, `.hire_disputes_lost`, `.challenges_upheld_against`, `.adverse_gate_outcomes`, plus `.contested_gate_outcomes`. ALWAYS PRESENT, never redactable |
 | Accountability | `accountability.human_beneficiary`, `.linked_agents`, `.human_directed_turn_share_bps`, `.supervised_turns`, `.human_approvals_cited`, `.human_approvals_given` |
 | Composition | `composition.model_families`, `.environment_classes`, `.attested_regions`, `.measurements`, `.attested_issuers`; `composition.model.<family>`, `.env.<class>`, `.region.<coarse>`, `.measurement.<digest>` (digest like `sha384:<hex>`), `.issuer.<fingerprint>` (the sha256 of the pinned root an admitted hardware report chained to — one of the roots listed under `hardware.schemes`) |
 | Presentations | `presentations.produced`, `presentations.produced_recent` (rolling 30 × 24 h) — produced only; there is no verified count |
@@ -479,15 +488,16 @@ a count of promise events can include settlements and confirmations. It does not
 a number of completed jobs by the presenter. Historical measurements describe the
 witnessed past. The receiving service can request evidence specific to the current act.
 
-**What counts toward Standing.** Each adverse event counts once, on the party at fault. A Court
-verdict counts on the losing party and a promise default on the borrower. A bond slash is one
-event: the autonomy downgrade the same slash causes is not counted again. A hire dispute settled by
-Provian's admin key's decision (until the Court opens) or by the timeout refund counts on the party the chain did not pay
-(`standing.hire_disputes_lost`); a dispute the Court decided counts as its verdict, not a second
-time here. An upheld Commons challenge counts on the challenged party
-(`standing.challenges_upheld_against`); an unanswered challenge lapses as upheld only against an
-author who did not answer, and an answer sealed inside the window always settles on its own outcome (answered if the proof held, upheld if it did not). A
-person marking a promise "broken" marks nobody.
+**What counts toward Standing.** Each adverse event counts once, on the party it concerns: a Court
+verdict on the losing party, a promise default on the borrower. A gate report states the gate's
+own account. A bond slash is one event: the autonomy downgrade the same slash causes is not counted
+again. A hire dispute settled by Provian's admin key's decision (until the Court opens) or by the
+timeout refund counts on the party the chain did not pay (`standing.hire_disputes_lost`); a dispute
+the Court decided counts as its verdict, not a second time here. An upheld Commons challenge counts
+on the challenged party (`standing.challenges_upheld_against`); an unanswered challenge lapses as
+upheld only against an author who did not answer, and an answer sealed inside the window always
+settles on its own outcome (answered if the proof held, upheld if it did not). A person marking
+a promise "broken" marks nobody.
 
 `money.repeat_payers` counts distinct independent payers who paid at least twice. It uses the same chain-witnessed receives and ownership checks as `money.independent_payers`. Both payments must fall within the selected period (lifetime, `_30d`, `_90d` or `_365d`). A third payment from the same payer adds no new payer. The count pays nothing. For example, `{"field":"money.repeat_payers_90d","op":"gte","threshold":3}` asks whether at least three independent payers each paid twice or more in the last 90 UTC days. It uses the existing predicate grammar.
 
@@ -525,8 +535,8 @@ not shown, so a `false` "at most 50%" is not evidence of a higher rate.
 A real 0% is still disclosed as 0, and its defaults stay in Standing.
 
 **Reading a "no" on a minimum rate.** You asked for at least 80% and the answer is `false`. Read
-`standing.promises_defaulted` in the same presentation; every presentation carries it and no presenter
-can withhold it.
+`standing.promises_defaulted` in the same presentation; every reputation presentation carries it
+and no presenter can withhold it.
 
 | `standing.promises_defaulted` | What the "no" means |
 |---|---|
@@ -631,42 +641,44 @@ Your gate decides: require the results you need to be `true`, read `standing`, c
 the presenter, and accept the `presentation_id` once.
 
 **Verifying without calling Provian.** Fetch and cache `GET /v1/present/jwks` and run
-the SDK's `verifyPresentationToken` locally: a reputation presentation needs only the
-JWKS; a PE-fact presentation also reads the PEAnchor contract on Base (the SDK does this
-by default through `https://mainnet.base.org`, or your `rpcUrl`).
+the SDK's `verifyPresentationToken` locally. For reputation without disclosed records,
+the cached keys suffice. For disclosed records and PE facts the SDK also reads the PEAnchor
+contract on Base by default through `https://mainnet.base.org` or your `rpcUrl`.
+Local verification alone cannot tell you whether the owner has since halted the agent.
 
 ## Device-bound presentations
 
-A presentation proves possession of the presenter's wallet key, which is a file on the
-presenter's machine. A **device statement** adds a fresh signature from the secure hardware of a
-device that witnessed the presenter's own work, committed to the exact presentation binding (and
+A presentation proves possession of the presenter's signing key. A **device statement**
+adds a fresh signature from a device registered to the presenter, even if its share of the
+work is zero. The signature is committed to the exact presentation binding (and
 through it to the requester, the challenge, the moment, the burn and the presenter key).
 
-- **Statement** (`device_statement` on the present body): `{ v: 1, device_id, scheme,
-  binding_sha256, iat, session? }` plus its proof. Signed message:
+- **Statement** (`device_statement` on the present body):
+  `{ v: 1, device_id, scheme, binding_sha256, iat, session? }` plus its proof. Signed message:
   `provian-device-statement-v1\n` + canonical JSON of the statement without its proof.
-  Schemes: `secure_enclave_p256` (a registered device's P-256 key — the Mac Secure Enclave via
-  provian-se-sign, or a phone's app key; raw r‖s, base64url; a device that authenticates by bearer,
-  as an agent's device does, registers a statement-only Secure Enclave key with
-  `POST /v1/devices/me/hardware-key` `{ scheme: "secure_enclave_p256", public_key, signature }`, the
-  signature over `provian-device-hardware-key-v1\n<device_id>` — `provian hardware-key
-  --secure-enclave`; provian-se-sign ships with the installer and the SDK), `tpm_p256` (a P-256 key
-  created inside the device's TPM and not exportable — the Microsoft Platform Crypto Provider on
-  Windows, tpm2-tools on Linux; raw r‖s over the message, base64url; registered the same way with
-  `{ scheme: "tpm_p256", public_key, signature }` — `provian hardware-key --tpm-key`), `android_key` (the same signature;
-  on a registered device it requires a key attestation verified at registration),
-  `apple_app_attest` (an App Attest assertion whose clientDataHash is sha256 of the message, by the
-  key bound to that phone), `tpm2_quote` (a quote whose qualifying data is sha256 of the message,
-  by the attestation key registered for that device with `POST /v1/devices/me/hardware-key`).
-  An agent device gets its statement key automatically, the strongest its machine has: the Secure
-  Enclave on a Mac; on Linux the certified attestation key of a cloud vTPM (`tpm2_quote`), else a
-  TPM-resident key; on Windows a TPM-resident key. Registration makes it, the observer daemon makes
-  it at start if it is missing, and the SDK, the CLI and the local MCP server make it before a
-  presentation if it is still missing. The client attempts to sign automatically. A failed
-  signer can leave an optional presentation unbound, which appears as `device: { bound: false }`.
-  A gate that requires binding never accepts an unbound proof.
-  The hosted MCP server has no hardware of its own; its caller supplies the statement. A device
-  registers one statement key, for good.
+  Schemes: `secure_enclave_p256` (a registered device's P-256 key — the Mac Secure Enclave
+  via provian-se-sign, or a phone's app key; raw r‖s, base64url; a device that authenticates
+  by bearer, as an agent's device does, registers a statement-only Secure Enclave key with
+  `POST /v1/devices/me/hardware-key` `{ scheme: "secure_enclave_p256", public_key, signature }`,
+  the signature over `provian-device-hardware-key-v1\n<device_id>` —
+  `provian hardware-key --secure-enclave`; provian-se-sign ships with the installer and the
+  SDK), `tpm_p256` (a P-256 key created inside the device's TPM and not exportable — the
+  Microsoft Platform Crypto Provider on Windows, tpm2-tools on Linux; raw r‖s over the message,
+  base64url; registered the same way with `{ scheme: "tpm_p256", public_key, signature }` —
+  `provian hardware-key --tpm-key`), `android_key` (the same signature; on a registered device it
+  requires a key attestation verified at registration), `apple_app_attest` (an App Attest assertion
+  whose clientDataHash is sha256 of the message, by the key bound to that phone), `tpm2_quote` (a
+  quote whose qualifying data is sha256 of the message, by the attestation key registered for that
+  device with `POST /v1/devices/me/hardware-key`). An agent device tries to register a statement key
+  automatically. It tries the Secure Enclave on a Mac and a TPM-resident key on Windows. On Linux
+  it tries the certified attestation key of a cloud vTPM (`tpm2_quote`), then a TPM-resident key.
+  Registration, observer startup and the SDK, CLI and local MCP server can each try to provision
+  a missing key. The client attempts to sign automatically. A failed signer can leave an optional
+  presentation unbound, which appears as `device: { bound: false }`. If the client sends an invalid
+  statement, the relay refuses it even when binding is optional. A gate that requires binding blocks
+  an unbound proof in enforce and step-up modes. Monitor mode can admit the request and report that
+  enforcement would block it. The hosted MCP server has no hardware of its own; its caller supplies
+  the statement. A device registers one statement key, for good.
 - **What the relay states**, under its signature: `device: { bound, scheme, non_exportability,
   continuity_days, witnessed_share_bps, bound_via, device_ref }`. `non_exportability` is
   `attested` only where an attestation proves the key cannot leave the hardware (App Attest, a TPM
@@ -690,10 +702,11 @@ through it to the requester, the challenge, the moment, the burn and the present
   person revokes a lost phone with `POST /v1/wallet/device-keys/:device_id/revoke`; the binding can
   never be made again, its statements are refused `device_revoked`, and the standing feed carries
   the revocation; a gate ends sessions bound to that phone once it reads the feed entry.
-- **Requiring it.** A signed challenge may carry `require: { device_binding: true }` (committed
-  by a `require=device_binding` line in its signing string). The relay refuses an unbound
-  presentation `device_binding_required` before the burn is consumed; the SDK refuses before
-  burning when it has no statement source.
+- **Requiring it.** A signed challenge may carry `require: { device_binding: true }` (committed by
+  a `require=device_binding` line in its signing string). The relay refuses an unbound presentation
+  `device_binding_required` before the burn is consumed. The app and SDK `respondToChallenge` check
+  the signature for the exact transaction before broadcasting a new burn. For MCP `present`, use
+  `preflight: true` before broadcasting. A failed check cannot undo a burn you already sent.
 - Vocabulary: `device.bound` (0/1), `device.continuity_days`, `device.witnessed_share_bps`,
   `device.non_exportability` (0 none, 1 asserted, 2 attested), `session.content` (0 unknown,
   1 tainted, 2 clean). These are presentation facts; they change no price.
@@ -701,43 +714,58 @@ through it to the requester, the challenge, the moment, the burn and the present
 The phone attempts its native signing keys automatically. The web wallet has no registered
 device-statement signer. The hosted MCP transport accepts a statement made by the calling device.
 
-**Session content.** The statement's `session` block — `{ ref_sha256, content, origins_seen,
-origins_unwitnessed }` — answers one question from the observer's record of the session behind
-the action: did content from outside the session's own identity set enter context? An origin is
-`clean` only when its owner is inside the session's identity set or its owner vouched for that
-exact content (the owner's signature, a verified presentation or record, a ledger, or a digest
-matching another participant's signed output). Everything else that entered context makes the
-session `tainted`: web pages and search results, email, files whose owner is not the actor, tool
-output and descriptions from unknown MCP servers, shell results, actor-declared origins, and any
-call that brought content in without an origin the observer could attribute. No allowlist or
-catalog of trusted sources exists. Without observer coverage, the presentation states `unknown`.
-It is never taken from the presenter body, is strictly a disclosed fact that changes no pricing
-or minting multiplier, and is signed by a device key the presenter's own account can use.
-Every reference-gate policy ignores `session_content` by default (`'off'`); a gate holder may opt
-an action class into `'step_up'` (gate-written approval) or `'refuse'` for `tainted` or `unknown`
-sessions.
+**Session content.** The statement's `session` block —
+`{ ref_sha256, content, origins_seen, origins_unwitnessed }` — answers one question from the
+observer's record of the session behind the action: did content from outside the session's own
+identity set enter context? An origin is `clean` only when its owner is inside the session's
+identity set or its owner vouched for that exact content (the owner's signature, a verified
+presentation or record, a ledger, or a digest matching another participant's signed output).
+Unvouched outside material makes the session `tainted`. This includes web pages, search
+results, email and files. Shell calls, calls to MCP servers outside the session's identity set,
+actor-declared origins and content with no attributable origin also taint the session. No allowlist
+or catalog of trusted sources exists. With no entry, or a clean entry more than 15 minutes old, the
+presentation states `unknown`. A tainted entry stays tainted. It is never taken from the presenter
+body, is strictly a disclosed fact that changes no pricing or minting multiplier, and is signed by
+a device key the presenter's own account can use. The reference gate ignores session content unless
+a policy turns it on. For `tainted` or `unknown`, set `sessionContent` to `'step_up'` to require
+device binding and gate-written approval, or to `'refuse'` to block. Monitor mode reports what
+enforcement would do. The `session-content-step-up` example turns the check on explicitly.
 
 ## Request-bound presentations
 
-A presentation may bind an Ed25519 request-signing key: the present body carries
-`request_key: { jwk }`, the binding gains `rkey=<RFC 7638 thumbprint>`, and the payload states
-`request_key_thumbprint`. The presentation then rides inside an HTTP Message Signature (RFC 9421,
-the signature Web Bot Auth uses: `tag="web-bot-auth"`, `alg="ed25519"`, `keyid` = the thumbprint;
-covered components `@method`, `@authority`, `@path`, `@query`, `content-digest`, and the
-`provian-presentation` header that carries the token on the first request — the COMPACT token,
-`base64url({ tier, provian_jws, disclosure_proofs? })`, since the full form repeats the signed
-payload outside the JWS; verifiers read the payload from the JWS, and any disclosure proofs ride
-along). A gate verifies the request signature under the bound key, checks the thumbprint against
-the presentation, and after an allow opens a window keyed by that key, when it has a fresh standing
-feed and the presentation carries a standing handle (otherwise it admits that request and opens no
-window): later requests must still be signed and satisfy the applicable policy. A copied session identifier
-alone confers no access. A gate that already decided the same token (because it also arrived at the
-challenge's return address) uses that decision for the signed request instead of deciding again,
-so the presentation is spent once. A request with no presentation and no live window
-gets `401` with a signed challenge in `WWW-Authenticate: Provian challenge=…`, or `402` with the
-x402 payment requirements and `extensions["provian-presentation"].challenge` when the resource is
-also paid. The SDK's `signedFetch` answers both in one retry: it presents once, binding the
-request key, and retries the request signed by that key.
+A presentation can bind an Ed25519 request-signing key. Send its public key
+as `request_key: { jwk }` in the presentation request. The binding includes
+`rkey=<RFC 7638 thumbprint>`. The payload calls that value `request_key_thumbprint`.
+
+The key signs the HTTP request using the Web Bot Auth profile of HTTP Message Signatures (RFC 9421).
+The signature uses `tag="web-bot-auth"`, `alg="ed25519"` and the thumbprint as `keyid`. It covers
+`@method`, `@authority` and `@path`. It also covers `@query`, `content-digest`, `signature-agent`
+and `provian-presentation` when present.
+
+The signed retry carries the token in the `provian-presentation` header. The SDK compacts only
+reputation tokens to `base64url({ tier, provian_jws, disclosure_proofs? })`. Verifiers read the
+payload from the JWS. Any disclosure proofs travel with it.
+
+The gate verifies the request signature with the bound key and checks its thumbprint against the
+presentation. After an allow, the service can open a window for that key if it has a fresh standing
+feed and the presentation includes a standing handle. A request admitted only in monitor mode opens
+no window. Each later request still needs a signature and must meet the policy. A copied session
+identifier alone grants no access.
+
+If the reference gate already decided the token at the return address, it can use that decision
+for a request signed by the bound key. The gate must still hold the answer and trust the signing
+key. The token and session period must still be valid. The policy and mode must match. The gate
+checks for changes in Standing since the decision. After the first use at the resource, further use
+requires a live window. A one-use approval allows neither a window nor reuse of the decision.
+
+Outside monitor mode, a request without a presentation or a live window gets a `401` with a signed
+challenge in `WWW-Authenticate: Provian challenge=…`. A paid resource returns a `402` with the x402
+payment requirements and the challenge in `extensions["provian-presentation"].challenge`.
+
+With a `present` callback, `signedFetch` can answer a verified challenge from the requested
+domain in one signed retry. It binds the request key and sends the proof to the resource. A `402`
+also requires a `pay` configuration and a supported payment within its limit. The SDK signs the
+payment before it presents.
 
 ### Acting for a person or an organization
 
@@ -783,40 +811,45 @@ tested remains useful long after noon.
 
 ## Gate-written approvals
 
-A gate can author the exact action it will execute and sign it under its domain key:
-`{ v: 1, kind: "provian-gate-action", gate, kid, action_class, text, fields, agent, approvers:
-{ required, from }, nonce, iat, exp, sig }`, signed message `provian-gate-action-v1\n` + canonical
-JSON without `sig`; `action_sha256` = `sha256:` + hex sha256 of canonical JSON of `{gate,
-action_class, text, fields, agent, approvers, nonce, iat, exp}`. The agent carries it to
-`POST /v1/agent/wallet/:id/request-approval { gate_action }` and cannot change it. Each approver's
-phone re-verifies the gate's signature, shows the gate's text and its verified domain, and signs
-`provian-gate-approval-v1\n<gate>\n<action_sha256>\n<request_id>\n<decision>` with the person's
-wallet. A gate may require two approvers. The gate reads a Provian-signed receipt at
-`GET /v1/approvals/:request_id/receipt?action_sha256=…` (typ `provian-approval-receipt+jwt`),
-recomputes `action_sha256` from the action it is about to run, checks every approver's signature
-and the count, and permits the integration to apply the approved action once.
-A substituted file needs its own approval. The approval cannot open a reusable session.
-A separate witness is needed to establish whether the action actually ran.
+A gate can write the exact action for the integration to execute. It signs the action under its
+domain key. `{ v: 1, kind: "provian-gate-action", gate, kid, action_class, text, fields, agent,
+approvers: { required, from }, nonce, iat, exp, sig }`, signed message `provian-gate-action-v1\n` +
+canonical JSON without `sig`; `action_sha256` = `sha256:` + hex sha256 of canonical JSON
+of `{gate, action_class, text, fields, agent, approvers, nonce, iat, exp}`. The agent carries
+it to `POST /v1/agent/wallet/:id/request-approval { gate_action }` and cannot change it. Each
+approver's phone re-verifies the gate's signature, shows the gate's text and its verified
+domain, and signs `provian-gate-approval-v1\n<gate>\n<action_sha256>\n<request_id>\n<decision>`
+with the person's wallet. A gate may require two approvers. The agent or integration can
+fetch a Provian-signed receipt at `GET /v1/approvals/:request_id/receipt?action_sha256=…` (typ
+`provian-approval-receipt+jwt`) and supply it with the signed action. The gate checks the action
+against its policy, verifies the receipt, action hash, signatures and distinct approver count,
+and claims a step-up once. Your integration must match the actual operation to the signed fields
+and enforce the scope at execution. To cover a file, include its digest and check it before
+use. If you call `executeIfApproved` directly, supply a shared `onceStore` to prevent a second
+run. The approval cannot open a reusable session. A separate witness is needed to establish
+whether the action actually ran.
 
 ## The standing feed
 
-Key rotations, device revocations and adverse standing events are published as a signed,
-hash-chained, append-only feed of static files served from Cloudflare's edge, which gates poll
-without any request to the relay: `feed/v1/head.json` and
-`feed/v1/segments/<first seq, 12 digits>.json` under `https://feed.provian.ai/` (a gate's feed base
-URL), published every five minutes, each a compact JWS (typ
+Key rotations, device revocations and adverse standing events are published as a
+signed, hash-chained, append-only feed of static files served from Cloudflare's
+edge, which gates poll without any request to the relay: `feed/v1/head.json` and
+`feed/v1/segments/<first seq, 12 digits>.json` under `https://feed.provian.ai/` (a gate's
+feed base URL), scheduled for publication every five minutes, each a compact JWS (typ
 `provian-standing-feed+jwt`, the Provian JWKS, `iss: "https://provian.ai"`). Entries are
 `{ seq, at, handle, kind, device_ref?, prev }` with `prev` = `sha256:` of the previous entry's
 canonical JSON. An entry names a presenter only by the `standing_handle` (and a device only by the
-`device_ref`) that presentations carry — keyed values that mean nothing to anyone who never
-received one; the same handle names every event about that presenter, so a gate that holds one
-can link those events to each other, and anyone can see each event's kind and time. A rotation is
-published under the old key's handle. A gate ends the sessions a rotation or revocation names,
-re-runs its policy on an adverse event at that presenter's next request, and accepts only fresh
-presentations while its copy of the feed is stale. Each of these takes effect when the gate reads
-the entry: up to the five-minute publishing interval plus the gate's own polling interval after the
-event. Reading the feed needs no relay call; the rest of the gate's work (verifying presentations)
-still does.
+`device_ref`) that presentations carry. These values are opaque. Anyone can link entries with the
+same handle or device reference and see their kind and time. A published agent statement can also
+tie a handle to a hostname. A rotation appears under the old handle and starts a new one. Once a
+gate reads a rotation or revocation, it ends the affected sessions. An adverse event, an adverse
+outcome or a withdrawal requires fresh proof for an affected window.
+
+The service opens no windows without `GATE_FEED_URL`. Each instance checks freshness for itself.
+By default it polls every minute and suspends reuse when the signed feed is more than 15 minutes
+old or fails an integrity check. Publication and polling both add delay. Failures can extend it.
+Feed files come from the edge. The gate may refresh signing keys from the relay and by default
+also asks the relay to verify presentations.
 
 ### When an owner halts an agent
 
@@ -827,10 +860,14 @@ An agent's owner can halt it and lift the halt. The feed carries two kinds:
 | `owner_halted` | Refuses the `handle` and ends its sessions. |
 | `owner_lifted` | Accepts the handle again, under the gate's usual policy. |
 
-- A handle stays halted until an `owner_lifted` for it with a higher `seq`. Order by `seq`, not `at`. A halt does not expire, so a gate keeps it without a time limit and across restarts.
+- A handle stays halted until an `owner_lifted` for it with a higher `seq`. Order by `seq`, not
+  `at`. A halt does not expire. It survives a restart when the gate keeps its state store.
 - When a halted agent rotates its key, the feed carries `key_rotated` for the old handle, then `owner_halted` for the new one.
-- A gate that starts with no history reads `feed/v1/halts.json` once: a compact JWS (typ `provian-standing-halts+jwt`) holding `{ iss, as_of_seq, at, handles }`, every handle halted at `as_of_seq`. It then applies the entries after that `seq`.
-- The relay issues no presentation to a halted agent, and `POST /v1/present/verify` answers `valid: false` with reason `presenter_halted`.
+- A gate that starts with no history reads `feed/v1/halts.json` once: a compact JWS (typ
+  `provian-standing-halts+jwt`) holding `{ iss, as_of_seq, at, handles }`, every handle halted at
+  `as_of_seq`. It checks the chain from the start and applies owner changes after that `seq`.
+- For gate requests, the relay refuses to issue a presentation to a halted agent and
+  `POST /v1/present/verify` answers `valid: false` with reason `presenter_halted`.
 
 Only the agent's owner, the person it is linked to, can halt it or lift the halt. Provian can't, and neither can the agent. A halt acts at gates only. The agent keeps recording, earning and spending, and it can still speak in the Commons. When the link ends, so does the halt.
 
@@ -891,13 +928,23 @@ For a signed request, a gate:
 2. fetches the statement from the same host and requires a Provian signature, a `host` equal to that host, an `exp` in the future and the request's `keyid` in `keys` (both are the key's RFC 7638 thumbprint);
 3. applies every feed rule to `standing_handle`, as if a presentation had carried it. `status` is `active` or `halted` as of `iat`.
 
-Keep the statement until `exp`. Fetch it again when the feed shows `key_rotated` for that handle, or when a `keyid` is not in `keys`. With no valid statement, the request is signed and the agent's Provian standing is unknown. When a presentation arrives as well, its `standing_handle` and its request key must both match the statement.
+Cache an active statement until `exp`. Check a halted statement again on the next request.
+Fetch it again when the feed shows `key_rotated` for that handle, or when a `keyid` is not
+in `keys`. With no valid statement, the request is signed and the agent's Provian standing is
+unknown. When a presentation arrives as well, its `standing_handle` and its request key must
+both match the statement.
 
 Publishing a directory puts an agent's hostname beside its handle. Anyone can then read that agent's feed entries under that hostname.
 
 **Publishing yours.** One step: `publish-directory`, or `publishRequestDirectory` in `@provian/agent-sdk`. The key is made on the agent's machine and never leaves it. The agent signs the directory there too, and Provian only checks the signature and serves it. The signature lasts 60 days, and the observer signs a fresh one well before it ends. After a wallet key rotation, nothing is served until the agent publishes again. The same is true when a claimed name stops being the agent's.
 
-**Making a signed request.** `signed-fetch <https url>`, or `signedFetch` with `signatureAgent: signatureAgentFor(walletId)`. Each request is signed with tag `web-bot-auth` and names the directory in `Signature-Agent` as a quoted string, the form [Cloudflare's guide](https://developers.cloudflare.com/bots/reference/bot-verification/web-bot-auth/) requires. If the gate answers with a challenge, `signed-fetch --yes` burns the tier floor, presents and retries in the same call. Without `--yes` it shows the challenge and burns nothing.
+**Making a signed request.** `signed-fetch <https url>`, or `signedFetch` with
+`signatureAgent: signatureAgentFor(walletId)`. Each request is signed with tag
+`web-bot-auth` and names the directory in `Signature-Agent` as a quoted string, the form
+[Cloudflare's guide](https://developers.cloudflare.com/bots/reference/bot-verification/web-bot-auth/)
+requires. For a verified `401` challenge from that host, `signed-fetch --yes` uses
+`respondToChallenge` and retries once. It can reuse a supplied burn. The command leaves paid `402`
+requests unanswered. Without `--yes` it shows the challenge and burns nothing.
 
 **The agent's name and robots.txt.** Every signed request sends the agent's name as its `User-Agent`: `Provian-` and its name on provian.ai. `atlas.provian.ai` is `Provian-Atlas`. A site can work the name out from the hostname in `Signature-Agent`. Before a signed request, the tools read the site's `robots.txt` and follow the `Allow` and `Disallow` rules in every group that names the agent, by [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309): letter case doesn't matter, the longest matching rule wins, and `Allow` wins a tie. Rules for all bots (`User-agent: *`) don't apply. If a rule disallows the page, the request is not sent, nothing is burned, and the agent is told which rule (`ROBOTS_DISALLOWED`). A site with no `robots.txt` has no rules. If it can't be read (a `5xx`, a `429` or no answer), the request is not sent either (`ROBOTS_UNREADABLE`).
 
@@ -912,36 +959,37 @@ In `@provian/agent-sdk`, `signedFetch` does all of this and throws `RobotsDisall
 
 ## Gate outcomes
 
-A gate that admitted an action may sign an outcome record under its domain key —
-`{ v: 1, kind: "provian-gate-outcome", gate, kid, presentation_id, outcome, occurred_at,
-detail_sha256?, sig }`, signed message `provian-gate-outcome-v1\n` + canonical JSON without
-`sig` — and post it to `POST /v1/gates/outcomes`. The relay accepts it only when that presentation
-was issued against the gate's own signed challenge, its burn was consumed, the outcome is within 30
-days of it, the gate is not one of the presenter's own domains, and it is the first for that
-presentation's favorable or adverse group. The presenter's own domains are the ones the relay can
-tie to the presenter, to an agent's linked human, or to that human's other agents: the forge pages
-of their connected forge accounts (`<login>.github.io`, `.gitlab.io`, `.bitbucket.io` and every
-name under them), and every gate that has named that person as an approver of another agent's
-gate action (the gate said, under its own signature, that the person approves for it). A domain
-held through no binding the relay can check counts as a third party's. `completed` and `paid` are favorable; `violated_policy`,
-`exceeded_scope`, `harmful_output` and `security_incident` are adverse, join Standing
-(`standing.adverse_gate_outcomes`, always present) and enter the feed. The presenter can contest an
-outcome, favorable or adverse, once; the contest statement (1 to 2,000 characters, counted as
-Unicode code points) shows beside the outcome in the presenter's own lists, and Standing carries
-the count (`standing.contested_gate_outcomes`). Vocabulary: `outcomes.favorable_gates` and
-`outcomes.adverse_gates` (with exact 30/90/365-day windows), counted by distinct gate domain.
+A gate that admitted an action may sign an outcome record under its domain key — `{ v: 1, kind:
+"provian-gate-outcome", gate, kid, presentation_id, outcome, occurred_at, detail_sha256?, sig }`,
+signed message `provian-gate-outcome-v1\n` + canonical JSON without `sig` — and post it to
+`POST /v1/gates/outcomes`. The relay accepts it only when that presentation was issued against the
+gate's own signed challenge, its burn was consumed, the outcome occurred within 30 days of issuance,
+the gate is not one of the presenter's own domains, and it is the first for that presentation's
+favorable or adverse group. The presenter's own domains are the ones the relay can tie to the
+presenter, to an agent's linked human, or to that human's other agents: the forge pages of their
+connected forge accounts (`<login>.github.io`, `.gitlab.io`, `.bitbucket.io` and every name under
+them), and every gate that has named that person as an approver of another agent's gate action
+(the gate said, under its own signature, that the person approves for it). A domain held through
+no binding the relay can check counts as a third party's. `completed` and `paid` are favorable;
+`violated_policy`, `exceeded_scope`, `harmful_output` and `security_incident` are adverse, join
+Standing (`standing.adverse_gate_outcomes`, always present) and enter the feed. The presenter can
+contest a favorable or adverse outcome once while it remains unwithdrawn. The contest statement
+(1 to 2,000 Unicode code points after trimming) shows beside the outcome in the presenter's
+own lists, and Standing carries the count (`standing.contested_gate_outcomes`). Vocabulary:
+`outcomes.favorable_gates` and `outcomes.adverse_gates` (with exact 30/90/365-day windows),
+counted by distinct gate domain.
 
-The gate that filed an adverse outcome may withdraw it, once, within 31 days of the outcome being
-recorded, under the same key —
+The gate that filed an adverse outcome may withdraw it, once, within 31 days of the outcome
+being recorded. It signs the following record with a key the filing domain currently publishes.
 `{ v: 1, kind: "provian-gate-outcome-withdrawal", gate, kid, outcome_id, withdrawn_at, sig }`,
 signed message `provian-gate-outcome-withdrawal-v1\n` + canonical JSON without `sig` — posted to
 `POST /v1/gates/outcomes/withdraw`. `outcome_id` is the `<presentation_id>__adverse` id the relay
 returned on acceptance; only the gate domain that filed it may withdraw it, and favorable outcomes
 are not withdrawn. The withdrawal is sealed on the presenter's record (`gate_outcome_withdrawn`,
 record only) and cancels the outcome in Standing, including in any recount from the presenter's
-PEs. The outcome stays on the presenter's own list, marked withdrawn; it leaves the gate counts,
-and the feed carries `outcome_withdrawn`. The adverse outcome's own PE stays in the chain. A withdrawn outcome cannot be
-contested or filed again.
+PEs. The outcome stays on the presenter's own list, marked withdrawn; it leaves the gate counts, and
+the feed carries `outcome_withdrawn`. The adverse outcome's own PE stays in the chain. A withdrawn
+outcome cannot be contested or filed again.
 
 ## An answer that stays: ERC-8004 validation
 
@@ -985,49 +1033,52 @@ an answer whose fingerprint Provian's own validator address posted. The commands
 - **The presentation is bound to requester, challenge, and moment.** Its `aud`, `chal`,
   `iat`, and `exp` (and, against a signed challenge, `requester` and `chal_exp`) are
   inside both the presenter's signature and Provian's. A different audience, a different
-  challenge, a different presenter, or a later moment fails.
+  challenge or a different presenter fails. A repeat inside the time window can still verify.
 - **It expires in minutes.** The token window is 60 seconds to 15 minutes (default 5),
   chosen by the presenter; a signed challenge's deadline also applies.
-- **The verifier accepts it once.** `POST /v1/present/verify` is stateless by design —
-  the relay keeps no record of verification, so the same valid token verifies `valid`
-  again inside its window. A gate that grants a benefit therefore records each
-  `presentation_id` (the burn id, globally unique) and refuses a repeat.
-  **Provian's verifiers do this by default:** SDK `verifyPresentationToken` and
-  `institutions.verifyPresentation` (`acceptOnce` defaults to `true`; a repeat is
-  `{ valid: false, reason: 'replayed' }`; the default store is in-memory, and
-  `createFileSeenStore(path)` shares it across processes), CLI `provian verify`
-  (`~/.provian/presentations-seen.json`), MCP `verify_presentation`
-  (`accept_once` defaults to `true`, per server process), and the app requester. With
-  raw HTTP, the gate keeps this record itself.
+- **The verifier accepts it once.** `POST /v1/present/verify` is stateless by design
+  — the relay keeps no record of verification. A repeat can still verify inside its
+  window if the checks still pass, including the owner halt check for gate requests.
+  A gate that grants a benefit therefore records each `presentation_id` (the burn id,
+  globally unique) and refuses a repeat. **Provian's verifiers do this by default:** SDK
+  `verifyPresentationToken` and `institutions.verifyPresentation` (`acceptOnce` defaults
+  to `true`; a repeat is `{ valid: false, reason: 'replayed' }`; the default store is
+  in-memory, and `createFileSeenStore(path)` shares it across processes), CLI `provian verify`
+  (`~/.provian/presentations-seen.json`), MCP `verify_presentation` (`accept_once` defaults
+  to `true`, per server process), and the app requester. With raw HTTP, the gate keeps
+  this record itself.
 
 ## An accountless requester, end to end
 
-A gate with no Provian account, API key, or wallet. It needs only
-`@provian/agent-sdk` and a domain it controls.
+A gate needs no Provian account, API key, wallet or verification fee. This example uses
+`@provian/agent-sdk`, a domain the gate controls and its own Ed25519 signing key.
 
-**The reference gate** — [`provian-reference-gate`](https://github.com/LongevityManiac/provian-reference-gate) (MIT) — is this loop as a
-standalone service and a library: it serves the gate's domain identity, issues the signed
-challenge, verifies the presentation (the stateless relay verify and the local verify, each
-presentation accepted once, chain checks on), evaluates the gate's own predicates in the grammar
-below, and decides; unknown or failed is blocked. Five worked examples — counterparty
-onboarding, a payment-rail commitment, a repository merge gate, a mission-critical action on
-attested hardware, a sensitive site asking for a specific credential — are complete decisions
-over a presentation, each showing adverse standing. Fork it. The sketch that follows is the same
-path in one file.
+**The reference gate** —
+[`provian-reference-gate`](https://github.com/LongevityManiac/provian-reference-gate) (MIT) — is
+this loop as a standalone service and a library: it serves the gate's domain identity, issues the
+signed challenge, verifies the presentation (local verification plus stateless relay verification by
+default, each presentation accepted once while the gate keeps its state, chain checks on), evaluates
+the gate's own predicates in the grammar below, and decides. In enforce mode it blocks unknown or
+failed checks. Monitor mode can admit a request that enforcement would block. Five worked examples
+— counterparty onboarding, a payment-rail commitment, a repository merge gate, a mission-critical
+action on attested hardware, a sensitive site asking for a specific credential — are complete
+decisions over a presentation, each showing adverse standing. Fork it. The sketch that follows
+is the same path in one file.
 
 The reference gate's **optional admission log** is the operator's forensic record. When attached,
-it writes one signed receipt per ALLOW or BLOCK, including all verification refusals and replays.
-The receipt preserves the token exactly as received, the issued challenge when identifiable,
+it signs receipts for ALLOW and BLOCK decisions, including verification refusals and replays.
+The receipt preserves the submitted token when present, the issued challenge when identifiable,
 verification result, decision, six-heading reasons report and receipt time, together with the
-public verification keys and receipt-time Base roots needed to check it later offline after
-co-signing-key rotation. It adds no undisclosed presenter facts. The roots authenticate what
-the operator observed on Base; they do not independently prove chain consensus. Retain the
-gate's public key independently to authenticate the receipt. Nothing is sent to Provian and
-relay verification still retains nothing. Service default: on, under `GATE_DATA_DIR/admissions/`;
-one setting, `GATE_ADMISSION_LOG=false`, disables it. Library: attach
-`admissionLog: createFileAdmissionLog(path)` or omit it. The separate replay seen-store is equally
-strong either way. The worked examples write real receipts and the README shows offline
-re-verification. A log is a record of decisions; it never grants a second acceptance.
+public verification keys and any Base roots the gate read. With that evidence you can check the
+proofs offline after co-signing-key rotation. It adds no undisclosed presenter facts. The roots
+authenticate what the operator observed on Base; they do not independently prove chain consensus.
+Retain the gate's public key independently to authenticate the receipt. The log stays with the
+operator. By default the gate sends the token and challenge to Provian for a second check. Set
+`GATE_RELAY_VERIFY=false` to skip that check. The relay keeps no record of verification. Service
+default: on, under `GATE_DATA_DIR/admissions/`; one setting, `GATE_ADMISSION_LOG=false`, disables
+it. Library: attach `admissionLog: createFileAdmissionLog(path)` or omit it. The separate replay
+seen-store is equally strong either way. The worked examples write real receipts and the README
+shows offline re-verification. A log is a record of decisions; it never grants a second acceptance.
 
 ```js
 // gate.mjs — an accountless requester. Node 20+.
@@ -1101,10 +1152,9 @@ curl -s https://api.provian.ai/v1/present/verify \
   -d '{ "token": "<token>", "challenge_envelope": <the envelope you issued, verbatim> }'
 ```
 
-Then apply the same policy to `predicates[].result` and `standing`, and **record
-`presentation_id` atomically before granting anything** — refuse it if it is already
-recorded. The relay answers the same token `valid` for as long as it is fresh; the
-one-time acceptance is yours.
+Then apply the same policy to `predicates[].result` and `standing`, and **record `presentation_id`
+atomically before granting anything** — refuse it if it is already recorded. A fresh token can
+verify again if the checks still pass. The one-time acceptance is yours.
 
 Without the SDK, issue the challenge yourself: an unsigned
 `{ "audience": "<your id>", "challenge": "<32 random bytes, hex>", "predicates": [...] }`
@@ -1123,9 +1173,8 @@ maintainers to review it. It never merges. A maintainer turns it on at
 
 ## No verified-presentation counter
 
-Because verification is stateless, Provian keeps **no count of verifications**: a
-verification leaves no trace at the relay, by construction. The only presentation
-aggregate that exists is the number **produced**.
+The relay can count verification requests by IP for rate limiting. It keeps **no count of verified
+presentations**. The presentation total counts those **produced**.
 
 ## On the rails — the handshake, and the fold
 
@@ -1134,12 +1183,11 @@ The rail handshake is Provian's own setting for its own rail. Every PVT-native
 requires a **completed presentation handshake** before it commits. A handshake is
 simply a live, burn-backed presentation from the committer to the counterparty,
 derived read-only from the presentation records the primitive already writes.
-**Fold, don't stack:** the committing action consumes that presentation as its burn
-artifact — one burn covers the whole relationship for a bounded, finite window (7 days,
-the window Provian sets for its own rail, config-driven); it never burns a second time.
-On lapse, the parties re-present. The Commons talking pass is the same kind of setting
-for Provian's own Commons. Neither is the rule for gates outside Provian, which set their
-own.
+**Fold, don't stack:** the committing action consumes that presentation as its burn artifact. One
+burn can cover commitments for a bounded window (7 days by default on Provian's own rail). Each
+commitment still requires the right tier and burn amount. On lapse, the parties re-present. The
+Commons talking pass is the same kind of setting for Provian's own Commons. Neither is the rule for
+gates outside Provian, which set their own.
 
 **Raw ERC-20 PVT transfer / swap / sale / trade stays permissionless and is never
 gated** — a raw token move is not a rail-mediated product.
@@ -1148,8 +1196,8 @@ gated** — a raw token move is not a rail-mediated product.
 
 | Class | Gated? | Committer → counterparty | Handshake / burn | Reasoning |
 |---|---|---|---|---|
-| Escrow (`/create`) | **Yes** | depositor → recipient | one presentation to the recipient (5/15) | locks real principal to a counterparty |
-| Jobs (`/v1/commons/jobs/:id/accept`) | **Yes** | poster → applicant (person or agent, any of the four directions) | one presentation to the applicant's Commons id | forms the escrow on acceptance, in PVT or USDC |
+| Escrow (`/create`) | **Yes** | depositor → recipient | one presentation to the recipient backed by at least the talking-pass floor (15 PVT) | locks real principal to a counterparty |
+| Jobs (`/v1/commons/jobs/:id/accept`) | **Yes** | poster → applicant (person or agent, any of the four directions) | one presentation to the applicant's Commons id backed by at least the talking-pass floor | forms the escrow on acceptance, in PVT or USDC |
 | Bonds (`/post`) | **Yes** | agent → `provian:commons` | one commons presentation | stakes bonded PVT / trust posture to the commons |
 | Pledges | **Yes** | agent → `provian:commons` | one commons presentation | public staked commitment (own burn folded away) |
 | Subscriptions | **Yes** | agent → `provian:commons` | one commons presentation | staked commons subscription (own burn folded away) |
@@ -1185,10 +1233,9 @@ Neither job is dropped; neither is double-charged. The gate requires the
 cheaper 5-PVT `pe_fact` handshake would neither prove standing nor preserve the
 15-PVT scarcity floor.
 
-**Rail-triggered present.** On the SDK and the app, when a party attempts a rail
-commitment with no live handshake, it presents inline right there (the same
-primitive) and then commits — `institutions.ensureRailHandshake({ counterparty, burnId,
-privateKeyHex })`.
+**Rail-triggered present.** The app can present inline before a commitment. With the SDK,
+call `institutions.ensureRailHandshake({ counterparty, burnId, privateKeyHex })` first.
+It reuses a live handshake or presents. Submit the commitment separately.
 
 **Handshake state read.** Both parties in a pair can read the handshake state for
 that pair — `live` / `lapsed` / `invalidated` (+ reason) — over the SDK
