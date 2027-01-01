@@ -64,7 +64,7 @@ import { kickMailboxReceiver, startPhoneMeter } from '../core/meter/phoneMeterRu
 import { startReturnOutbox } from '../core/presentation/returnOutboxRuntime';
 import { legalAcceptanceCurrent } from '../core/legal/legalAcceptance';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { deepLinkValidator, matchesPath, isPromiseImportLink, isWebAppLink, isChallengeLink, isPairingLink } from '../core/navigation/deepLinkValidator';
+import { deepLinkValidator, matchesPath, isPromiseImportLink, isWebAppLink, isChallengeLink, isPairingLink, isReceiptRequestLink } from '../core/navigation/deepLinkValidator';
 import { challengeFromLinkFragment } from '../core/presentation/challengeLink';
 import type { ProtectedNavTarget } from './pendingProtectedNav';
 import PromiseService from '../core/promises/PromiseService';
@@ -125,7 +125,7 @@ import {
 
 // Provenance / PVT Dashboard
 import { MyProvenanceDashboardScreen, PVTDetailScreen, OwnProfileScreen, GateOutcomesScreen } from '../screens/Provenance';
-import { MakeReceiptScreen, WorkReceiptScreen, WorkReceiptsScreen } from '../screens/Receipts';
+import { MakeReceiptScreen, ReceiptRequestScreen, WorkReceiptScreen, WorkReceiptsScreen } from '../screens/Receipts';
 
 // human surface
 import AttentionCenterScreen from '../screens/Attention/AttentionCenterScreen';
@@ -336,10 +336,14 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
 
             // A gate's challenge (provian.ai/present#c=…) opens the present-and-burn screen with the
             // request filled in; a computer pairing code (provian.ai/pair/scan#code=…) opens pairing.
-            // Both need a wallet and sit behind the lock.
-            if (isChallengeLink(parsed) || isPairingLink(parsed)) {
+            // An app asking for a work receipt (app.provian.ai/receipt-request#r=…) opens its request; the
+            // screen itself says when a request can't be used.
+            // All need a wallet and sit behind the lock.
+            if (isChallengeLink(parsed) || isPairingLink(parsed) || isReceiptRequestLink(parsed)) {
                 let target: ProtectedNavTarget | null = null;
-                if (isChallengeLink(parsed)) {
+                if (isReceiptRequestLink(parsed)) {
+                    target = { screen: 'ReceiptRequest', params: { r: parsed.params.r } };
+                } else if (isChallengeLink(parsed)) {
                     const envelope = challengeFromLinkFragment(parsed.params.c ?? '');
                     if (envelope) target = { screen: 'HumanPresentment', params: { challengeEnvelope: envelope, source: 'link' } };
                 } else {
@@ -656,6 +660,7 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
                 <Stack.Screen name="GateOutcomes" component={GateOutcomesScreen} />
                 <Stack.Screen name="WorkReceipts" component={WorkReceiptsScreen} />
                 <Stack.Screen name="MakeReceipt" component={MakeReceiptScreen} />
+                <Stack.Screen name="ReceiptRequest" component={ReceiptRequestScreen} />
                 <Stack.Screen name="WorkReceipt" component={WorkReceiptScreen} />
                 <Stack.Screen name="AttentionCenter" component={AttentionCenterScreen} />
                 <Stack.Screen name="PresentationRequest" component={PresentationRequestScreen} />

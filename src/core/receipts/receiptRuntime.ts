@@ -4,7 +4,7 @@
  * modules' tests.
  */
 import { ethers } from 'ethers';
-import { Platform } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import { isBaseChainId, builderCodeGas } from '../protocol/builder-code';
 import { ActionWallet } from '../security/ActionWallet';
 import { withBiometricAction } from '../security/biometricAction';
@@ -20,7 +20,9 @@ import TransactionService from '../wallet/TransactionService';
 import RelayAPIService from '../../services/RelayAPIService';
 import { useWalletStore } from '../../store/walletStore';
 import { translate } from '../../i18n/translate';
-import { accountIn, draftReceipt, projectsIn, ReceiptBuildError, type DraftRequest, type OpenBatches, type ReceiptState } from './receiptBuild';
+import { withBrowserLock } from '../../platform/web/webMeterFiles';
+import { receiptReturnUrl, type ReceiptLinkRequest } from '../meter/receipt-request';
+import { accountIn, draftReceipt, projectsIn, ReceiptBuildError, type DraftRequest, type LeftOut, type OpenBatches, type ReceiptAsker, type ReceiptState } from './receiptBuild';
 import {
     adoptFreeBurn, openDraft as openStoredDraft, publishReceipt, pvtText, readReceipt, receiptRelay, RECEIPT_MIN_BURN_ATOMIC, type BurnFunds, type PublishedReceipt, type PublishedReceiptView, type PublishStage,
 } from './receiptPublish';
@@ -44,6 +46,11 @@ async function openBatches(hashes: readonly string[]): Promise<OpenBatches | nul
     if (call === undefined) return null;
     const answer = await lookupBatchProofs((h, roots) => call(h, roots), hashes);
     return answer.ok ? { missing: answer.missing, found: answer.found } : null;
+}
+
+/** Whether `readRecords` can run now without asking for Face ID or a passkey. */
+export async function recordsOpen(): Promise<boolean> {
+    return (await import('../commons/threadCrypto')).cachedMessageKeyPair() !== null;
 }
 
 /** The person's records in one stretch of time. Asks for Face ID only when the records can't be opened without it. */
@@ -75,6 +82,41 @@ export async function makeDraft(collected: CollectedPes, request: DraftRequest):
     if (draft.lines.length === 0) return draft; // the screen says why, and nothing is kept
     await store.save(draft);
     return adoptFreeBurn(draft, { store, address });
+}
+
+/** The receipt this device already made for another app's request, or null. */
+export function findAsked(asker: { readonly host: string; readonly state: string }): Promise<string | null> {
+    return receiptStore().findAsked(walletAddress(), asker);
+}
+
+/**
+ * Draft the receipt another app asked for, from everything in its dates or from `records` alone. One
+ * request makes one receipt: when this or another tab already drafted it, that draft is the answer.
+ */
+export function makeAskedDraft(
+    collected: CollectedPes, request: ReceiptLinkRequest, host: string, records: readonly string[] | undefined,
+): Promise<{ readonly receiptId: string | null; readonly leftOut: readonly LeftOut[] }> {
+    return withBrowserLock('provian-receipt-request', async () => {
+        const made = await findAsked({ host, state: request.state });
+        if (made !== null) return { receiptId: made, leftOut: [] };
+        const draft = await makeDraft(collected, { fromMs: request.from_ms, toMs: request.to_ms, asked: { request, host, ...(records !== undefined ? { records } : {}) } });
+        return { receiptId: draft.lines.length === 0 ? null : draft.receipt_id, leftOut: draft.left_out };
+    });
+}
+
+async function leaveTo(url: string): Promise<void> {
+    if (Platform.OS === 'web') window.location.assign(url);
+    else await Linking.openURL(url);
+}
+/** Go back to the app that asked, with its published receipt. */
+export async function returnToAsker(state: Pick<ReceiptState, 'receipt_id' | 'link_key' | 'asker' | 'published'>): Promise<void> {
+    const { asker, published } = state;
+    if (asker === undefined || published === undefined) throw new Error('receipt_not_ready_to_return');
+    await leaveTo(receiptReturnUrl(asker, { status: published.status, receipt_id: state.receipt_id, link_key: state.link_key, records: asker.records ?? null }));
+}
+/** Go back to the app that asked, without a receipt. */
+export async function declineAsker(asker: Pick<ReceiptAsker, 'return_url' | 'state'>): Promise<void> {
+    await leaveTo(receiptReturnUrl(asker, { status: 'declined' }));
 }
 
 /** A kept draft with its burn, or with one an earlier receipt left. Null when it is not on this device. */

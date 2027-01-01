@@ -6074,6 +6074,17 @@
     "tokensIn": "{{tokens}} token papasok",
     "tokensOut": "{{tokens}} token palabas",
     "earlier": "Naunang trabaho, bago nabuksan ang patunay",
+    "figures": "Mga naitalang bilang",
+    "figure": {
+      "model_responses": "Mga sagot ng modelo: {{value}}",
+      "commits": "Mga commit: {{value}}",
+      "files_changed": "Mga file na binago: {{value}}",
+      "lines_added": "Mga linyang idinagdag: {{value}}",
+      "lines_removed": "Mga linyang inalis: {{value}}",
+      "person_messages": "Mga mensahe mo: {{value}}",
+      "directed_share_bps": "Ginabayan mo: {{value}}%"
+    },
+    "nothingProven": "Walang napatunayan sa resibong ito. Naitala ang mga bilang nito, at sarili mong salita ang mga tala nito.",
     "witness": {
       "device": "Nakita ng device na nagtala nito",
       "hardware": "Nakita ng device na nagtala nito, na may ulat ng hardware",
@@ -6194,6 +6205,29 @@
     "evidenceTitle": "File ng ebidensya",
     "download": "I-download ang file ng ebidensya",
     "downloadNote": "Lahat ng kailangan para suriin ang resibong ito nang walang Provian.",
-    "downloadFailed": "Hindi ma-download ang file ng ebidensya. Subukan muli."
+    "downloadFailed": "Hindi ma-download ang file ng ebidensya. Subukan muli.",
+    "request": {
+      "title": "Kahilingan ng resibo",
+      "to": "Mapupunta ang resibo mo sa",
+      "claim": "Sabi ng link, galing ito sa “{{app}}”. Hindi pa ito nasuri ng Provian.",
+      "gets": "Kung maglalathala ka, makukuha ng {{host}} ang resibo at ang susi na nagbubukas sa mga pangalan at tala nito.",
+      "getsProjects": "Malalaman din nito kung aling mga proyekto ang pinili mo: {{names}}.",
+      "broughtNote": "Galing sa {{host}} ang ilang linya. Sabi nito, sarili mong computer ang nagtala ng mga bilang. Hindi napatunayan ang mga ito, at ikaw ang pumipirma para sa mga ito.",
+      "brought": "Mula sa {{host}}",
+      "otherLetters": "Kumakatawan ang address na ito sa pangalang nasa ibang alpabeto. Tiyaking kilala mo ito.",
+      "pickTitle": "Aling mga proyekto ang bahagi ng trabahong ito?",
+      "pickNote": "Malalaman ng {{host}} ang mga pangalan ng mga proyektong pipiliin mo. Susuriin mo ang bawat linya bago may mailathala.",
+      "everything": "Lahat sa mga petsang ito",
+      "onlyBrought": "Ang kasama lang ng kahilingan",
+      "missing": "Walang proyektong may pangalang {{names}} sa mga rekord mo sa mga petsang ito.",
+      "return": "Bumalik sa {{host}}",
+      "decline": "Tumanggi at bumalik sa {{host}}",
+      "declineShort": "Tumanggi",
+      "declineAsk": "Burahin ang draft na ito at bumalik nang walang resibo?",
+      "published": "Nailathala na. Mapupunta ang resibo mo sa {{host}} pagbalik mo.",
+      "refusedTitle": "Hindi magagamit ang kahilingang ito",
+      "refused": "Kulang ang link o may hinihingi itong hindi tinatanggap ng Provian. Walang ginawang resibo at walang ipinadala. Bumalik sa app at subukan muli.",
+      "refusedCode": "Para sa developer ng app: {{code}}"
+    }
   }
 }

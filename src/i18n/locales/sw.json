@@ -6074,6 +6074,17 @@
     "tokensIn": "Tokeni {{tokens}} zimeingia",
     "tokensOut": "Tokeni {{tokens}} zimetoka",
     "earlier": "Kazi ya awali, kabla uthibitisho haujawashwa",
+    "figures": "Takwimu zilizorekodiwa",
+    "figure": {
+      "model_responses": "Majibu ya modeli: {{value}}",
+      "commits": "Commit: {{value}}",
+      "files_changed": "Faili zilizobadilishwa: {{value}}",
+      "lines_added": "Mistari iliyoongezwa: {{value}}",
+      "lines_removed": "Mistari iliyoondolewa: {{value}}",
+      "person_messages": "Ujumbe wako: {{value}}",
+      "directed_share_bps": "Ilivyoelekezwa nawe: {{value}}%"
+    },
+    "nothingProven": "Hakuna kilichothibitishwa kwenye risiti hii. Takwimu zake zimerekodiwa, na maelezo yake ni maneno yako mwenyewe.",
     "witness": {
       "device": "Imeonwa na kifaa kilichoirekodi",
       "hardware": "Imeonwa na kifaa kilichoirekodi, pamoja na ripoti ya maunzi",
@@ -6194,6 +6205,29 @@
     "evidenceTitle": "Faili ya ushahidi",
     "download": "Pakua faili ya ushahidi",
     "downloadNote": "Kila kinachohitajika kukagua risiti hii bila Provian.",
-    "downloadFailed": "Faili ya ushahidi haikuweza kupakuliwa. Jaribu tena."
+    "downloadFailed": "Faili ya ushahidi haikuweza kupakuliwa. Jaribu tena.",
+    "request": {
+      "title": "Ombi la risiti",
+      "to": "Risiti yako inaenda kwa",
+      "claim": "Kiungo kinasema kimetoka kwa “{{app}}”. Provian haijakagua hilo.",
+      "gets": "Ukichapisha, {{host}} inapata risiti na ufunguo unaofungua majina na maelezo yake.",
+      "getsProjects": "Pia itajua miradi uliyochagua: {{names}}.",
+      "broughtNote": "Baadhi ya mistari imetoka kwa {{host}}. Inasema kompyuta yako mwenyewe ilirekodi takwimu hizo. Hazijathibitishwa, na wewe ndiye unayezitia saini.",
+      "brought": "Kutoka {{host}}",
+      "otherLetters": "Anwani hii inawakilisha jina la alfabeti nyingine. Hakikisha unaijua.",
+      "pickTitle": "Ni miradi gani iliyo sehemu ya kazi hii?",
+      "pickNote": "{{host}} itajua majina ya miradi unayochagua. Unakagua kila mstari kabla chochote hakijachapishwa.",
+      "everything": "Kila kitu cha tarehe hizi",
+      "onlyBrought": "Yaliyokuja na ombi tu",
+      "missing": "Rekodi zako hazitaji mradi unaoitwa {{names}} kwa tarehe hizi.",
+      "return": "Rudi kwa {{host}}",
+      "decline": "Kataa na urudi kwa {{host}}",
+      "declineShort": "Kataa",
+      "declineAsk": "Ufute rasimu hii na urudi bila risiti?",
+      "published": "Imechapishwa. Risiti yako inaenda kwa {{host}} utakaporudi.",
+      "refusedTitle": "Ombi hili haliwezi kutumika",
+      "refused": "Kiungo hakijakamilika au kinaomba kitu ambacho Provian haikubali. Hakuna risiti iliyotengenezwa na hakuna kilichotumwa. Rudi kwenye programu na ujaribu tena.",
+      "refusedCode": "Kwa msanidi wa programu: {{code}}"
+    }
   }
 }

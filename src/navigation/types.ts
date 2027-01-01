@@ -219,6 +219,7 @@ export type AppParamList = {
     // Work receipts
     WorkReceipts: undefined;
     MakeReceipt: undefined;
+    ReceiptRequest: { r: string }; // another app's request, as its link carried it
     WorkReceipt: { receiptId: string }; // a draft, or a published receipt with its client answers
 
     // human surface

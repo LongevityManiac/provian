@@ -17,12 +17,13 @@ import {
 import {
     burnPlan, publishStageOf, pvtText, ReceiptPublishError, watchPublish, type BurnFunds, type PublishedReceipt, type PublishStage,
 } from '../../core/receipts/receiptPublish';
-import { buyEthOnBase, openDraft, publishDraft, receiptFloor, receiptFunds } from '../../core/receipts/receiptRuntime';
+import { buyEthOnBase, declineAsker, openDraft, publishDraft, receiptFloor, receiptFunds } from '../../core/receipts/receiptRuntime';
 import { receiptStore } from '../../core/receipts/receiptStore';
 import { lineWords, spanText } from '../../core/receipts/receiptWords';
 import { errorDisplayCopy } from '../../i18n/displayCopy';
 import { BiometricAuthError } from '../../core/security/requireBiometric';
 import type { AppParamList } from '../../navigation/types';
+import AskerCard from './AskerCard';
 import LeftOutList from './LeftOutList';
 import { ReceiptFrame, receiptStyles as styles } from './receiptStyles';
 
@@ -31,7 +32,7 @@ const NAMES = ['title', 'client', 'project', 'milestone'] as const;
 const BURN_AGAIN: readonly string[] = ['FLOOR_CHANGED', 'NEEDS_ETH', 'NOT_ENOUGH_PVT'];
 
 export default function ReceiptDraft({ initial, onBack, onPublished }: {
-    initial: ReceiptState; onBack: () => void; onPublished: (state: ReceiptState) => void;
+    initial: ReceiptState; onBack: () => void; /** `finished`: this screen watched the publish end. */ onPublished: (state: ReceiptState, finished?: boolean) => void;
 }): React.ReactElement {
     const { t } = useTranslation();
     const navigation = useNavigation<NavigationProp<AppParamList>>();
@@ -117,7 +118,7 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
     const follow = async (run: () => Promise<PublishedReceipt | null>): Promise<void> => {
         try {
             const done = await run();
-            if (done !== null) onPublished(done.state);
+            if (done !== null) onPublished(done.state, true);
         } catch (error) {
             // Whatever happened, the saved draft knows about the burn; show that one.
             const kept = await reload(error instanceof ReceiptBuildError && error.code === 'DRAFT_CHANGED');
@@ -163,17 +164,27 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
         });
     };
 
+    const { asker } = state;
+    // Once its burn is made Provian may already hold the receipt, so the app is not told there is none.
+    const declines = asker !== undefined && (state.fixed !== true || state.burn_free === true);
+    const removeLabel = declines ? t('workReceipts.request.decline', { host: asker.host }) : t('workReceipts.deleteDraft');
     const discard = async (): Promise<void> => {
         const kept = await store.load(state.receipt_id);
         // Another tab may have published it since. Its link is only kept here.
         if (kept?.published !== undefined) return onPublished(kept);
+        // Or burned for it. Then it may be published yet, and the app is not told otherwise.
+        if (declines && kept?.fixed === true && kept.burn_free !== true) {
+            await reload(true);
+            return setProblem(t('workReceipts.problem.DRAFT_CHANGED'));
+        }
         await store.remove(state.receipt_id);
         onBack();
+        if (declines) await declineAsker(asker);
     };
     const remove = (): void => {
-        Alert.alert(t('workReceipts.deleteDraft'), t(state.burn === undefined ? 'workReceipts.deleteAsk' : 'workReceipts.deleteBurned'), [
+        Alert.alert(removeLabel, t(state.burn !== undefined ? 'workReceipts.deleteBurned' : declines ? 'workReceipts.request.declineAsk' : 'workReceipts.deleteAsk'), [
             { text: t('common.cancel'), style: 'cancel' },
-            { text: t('common.delete'), style: 'destructive', onPress: () => { void discard().catch(() => setProblem(t('workReceipts.saveFailed'))); } },
+            { text: t(declines ? 'workReceipts.request.declineShort' : 'common.delete'), style: 'destructive', onPress: () => { void discard().catch(() => setProblem(t('workReceipts.saveFailed'))); } },
         ]);
     };
     const copyAddress = async (): Promise<void> => {
@@ -199,13 +210,14 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
 
     return (
         <ReceiptFrame title={t('workReceipts.draftTitle')} onBack={onBack}>
+            {asker !== undefined && <AskerCard app={asker.app} host={asker.host} records={asker.records} brought={state.lines.some((l) => l.asked)} />}
             <Text style={styles.text}>{t('workReceipts.covers', { dates: spanText(state.scope.from_ms, state.scope.to_ms) })}</Text>
 
             <Text accessibilityRole="header" style={styles.section}>{t('workReceipts.linesTitle')}</Text>
             <Text style={styles.text} testID="hidden-count">{hidden === 0 ? t('workReceipts.noneHidden') : t('workReceipts.hiddenCount', { count: hidden })}</Text>
             {state.lines.map((line, i) => {
                 const n = i + 1;
-                const words = lineWords(lineOf(line, n, state.acts), t, line.kind === 'note' ? line.text : undefined);
+                const words = lineWords(lineOf(line, n, state.acts), t, line.kind === 'note' ? line.text : undefined, line.asked);
                 return (
                     <View key={line.salt} style={[styles.card, line.hidden && { opacity: 0.55 }]} testID={`line-${n}`}>
                         <View style={styles.pair}>
@@ -214,6 +226,7 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
                                 {words.detail !== '' && <Text style={styles.text}>{words.detail}</Text>}
                                 {words.extra !== null && <Text style={styles.small}>{words.extra}</Text>}
                                 <Text style={styles.small}>{words.witness}</Text>
+                                {line.asked && asker !== undefined && <Text style={styles.small}>{t('workReceipts.request.brought', { host: asker.host })}</Text>}
                             </View>
                             {!locked && <View>
                                 <ActionTouchable accessibilityLabel={`${t(line.hidden ? 'workReceipts.show' : 'workReceipts.hide')} ${n}`}
@@ -229,6 +242,7 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
                     </View>
                 );
             })}
+            {!state.lines.some((l) => l.kind === 'work' && !l.hidden) && <Text style={styles.text} testID="nothing-proven">{t('workReceipts.nothingProven')}</Text>}
             {waiting > 0 && <Text style={styles.small}>{t('workReceipts.notAnchored', { count: waiting })}</Text>}
             <LeftOutList items={state.left_out} />
 
@@ -280,12 +294,12 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
                     <ActivityIndicator color={COLORS.primaryLight} />
                     <Text style={[styles.text, styles.grow]}>{`${t(`workReceipts.stage.${stage}`)} ${t('workReceipts.keepOpen')}`}</Text>
                 </View>
-            ) : closed ? <PrimaryAction label={t('workReceipts.make')} stockIcon="add" onPress={() => navigation.navigate('MakeReceipt')} testID="make-another" />
+            ) : closed ? asker === undefined && <PrimaryAction label={t('workReceipts.make')} stockIcon="add" onPress={() => navigation.navigate('MakeReceipt')} testID="make-another" />
                 : plan.amount !== null && short === null && (
                 <PrimaryAction label={burned ? t('workReceipts.finishButton') : t('workReceipts.burnButton', { amount })} onPress={() => void publish()}
                     testID="publish-receipt" />
             )}
-            {!busy && <SecondaryAction label={t('workReceipts.deleteDraft')} onPress={remove} />}
+            {!busy && <SecondaryAction label={removeLabel} onPress={remove} />}
         </ReceiptFrame>
     );
 }

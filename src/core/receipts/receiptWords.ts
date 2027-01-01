@@ -10,6 +10,8 @@ export interface LineWords {
     readonly extra: string | null;
 }
 
+const COUNTS = ['model_responses', 'commits', 'files_changed', 'lines_added', 'lines_removed', 'person_messages'] as const;
+
 export function dayText(ms: number): string {
     return new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }
@@ -18,7 +20,8 @@ export function spanText(from: number, to: number): string {
     return dayText(from) === dayText(to) ? dayText(from) : `${dayText(from)} – ${dayText(to)}`;
 }
 
-export function lineWords(line: ReceiptLine, t: TFunction, note?: string): LineWords {
+/** `asked`: another app's request brought this line. */
+export function lineWords(line: ReceiptLine, t: TFunction, note?: string, asked = false): LineWords {
     const witness = t(`workReceipts.witness.${line.witness}`);
     if (line.kind === 'note') return { title: note ?? '', detail: '', witness, extra: null };
     const measures = (line.kind === 'measure' ? line.measures : line.detail?.measures) ?? {};
@@ -29,11 +32,13 @@ export function lineWords(line: ReceiptLine, t: TFunction, note?: string): LineW
         ...(models.length > 0 ? [t('workReceipts.models', { names: models.join(', ') })] : []),
         ...(measures.input_tokens !== undefined ? [t('workReceipts.tokensIn', { tokens: measures.input_tokens.toLocaleString() })] : []),
         ...(measures.output_tokens !== undefined ? [t('workReceipts.tokensOut', { tokens: measures.output_tokens.toLocaleString() })] : []),
+        ...COUNTS.flatMap((k) => (measures[k] !== undefined ? [t(`workReceipts.figure.${k}`, { value: measures[k].toLocaleString() })] : [])),
+        ...(measures.directed_share_bps !== undefined ? [t('workReceipts.figure.directed_share_bps', { value: (measures.directed_share_bps / 100).toLocaleString() })] : []),
     ];
     const extra = facts.length > 0 ? facts.join(' · ') : null;
     if (line.kind === 'measure') {
         const sessions = measures.sessions === undefined ? [] : [t('workReceipts.sessions', { count: measures.sessions })];
-        return { title: t('workReceipts.earlier'), detail: [...sessions, spanText(line.from_ms, line.to_ms)].join(' · '), witness, extra };
+        return { title: t(asked ? 'workReceipts.figures' : 'workReceipts.earlier'), detail: [...sessions, spanText(line.from_ms, line.to_ms)].join(' · '), witness, extra };
     }
     return {
         title: getActionTypeDisplay(line.action_type).label,

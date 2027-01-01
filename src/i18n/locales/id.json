@@ -6074,6 +6074,17 @@
     "tokensIn": "{{tokens}} token masuk",
     "tokensOut": "{{tokens}} token keluar",
     "earlier": "Pekerjaan terdahulu, sebelum bukti diaktifkan",
+    "figures": "Angka tercatat",
+    "figure": {
+      "model_responses": "Jawaban model: {{value}}",
+      "commits": "Commit: {{value}}",
+      "files_changed": "File diubah: {{value}}",
+      "lines_added": "Baris ditambahkan: {{value}}",
+      "lines_removed": "Baris dihapus: {{value}}",
+      "person_messages": "Pesan Anda: {{value}}",
+      "directed_share_bps": "Diarahkan oleh Anda: {{value}}%"
+    },
+    "nothingProven": "Tidak ada yang terbukti pada tanda terima ini. Angkanya tercatat, dan catatannya adalah kata-kata Anda sendiri.",
     "witness": {
       "device": "Dilihat oleh perangkat yang mencatatnya",
       "hardware": "Dilihat oleh perangkat yang mencatatnya, dengan laporan perangkat keras",
@@ -6194,6 +6205,29 @@
     "evidenceTitle": "Berkas bukti",
     "download": "Unduh berkas bukti",
     "downloadNote": "Semua yang diperlukan untuk memeriksa tanda terima ini tanpa Provian.",
-    "downloadFailed": "Berkas bukti tidak bisa diunduh. Coba lagi."
+    "downloadFailed": "Berkas bukti tidak bisa diunduh. Coba lagi.",
+    "request": {
+      "title": "Permintaan tanda terima",
+      "to": "Tanda terima Anda dikirim ke",
+      "claim": "Tautan ini mengaku berasal dari “{{app}}”. Provian belum memeriksanya.",
+      "gets": "Jika Anda menerbitkan, {{host}} mendapat tanda terima dan kunci yang membuka nama dan catatannya.",
+      "getsProjects": "Situs itu juga tahu proyek yang Anda pilih: {{names}}.",
+      "broughtNote": "Beberapa baris berasal dari {{host}}. Katanya komputer Anda sendiri yang mencatat angkanya. Angka itu tidak terbukti, dan Anda yang menandatanganinya.",
+      "brought": "Dari {{host}}",
+      "otherLetters": "Alamat ini mewakili nama dalam alfabet lain. Pastikan Anda mengenalnya.",
+      "pickTitle": "Proyek mana yang termasuk pekerjaan ini?",
+      "pickNote": "{{host}} akan tahu nama proyek yang Anda pilih. Anda memeriksa setiap baris sebelum apa pun diterbitkan.",
+      "everything": "Semua pada tanggal ini",
+      "onlyBrought": "Hanya yang datang bersama permintaan",
+      "missing": "Catatan Anda tidak menyebut proyek bernama {{names}} pada tanggal ini.",
+      "return": "Kembali ke {{host}}",
+      "decline": "Tolak dan kembali ke {{host}}",
+      "declineShort": "Tolak",
+      "declineAsk": "Hapus draf ini dan kembali tanpa tanda terima?",
+      "published": "Diterbitkan. Tanda terima Anda dikirim ke {{host}} saat Anda kembali.",
+      "refusedTitle": "Permintaan ini tidak bisa digunakan",
+      "refused": "Tautannya tidak lengkap atau meminta sesuatu yang tidak diterima Provian. Tidak ada tanda terima yang dibuat dan tidak ada yang dikirim. Kembali ke aplikasi dan coba lagi.",
+      "refusedCode": "Untuk pengembang aplikasi: {{code}}"
+    }
   }
 }

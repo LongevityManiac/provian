@@ -212,6 +212,33 @@ describe('app to relay to verifier', () => {
         expect((await verifyReceiptEvidence(forged, PINS, nodeReceiptCrypto, null)).verdict).toBe('failed');
     });
 
+    it('publishes a receipt with no acts, only figures and notes another app brought, and it verifies as proving nothing', async () => {
+        const made = await w.make({
+            asked: {
+                host: 'work.example.com', records: [], request: {
+                    v: 1, app: 'Example', return_url: 'https://work.example.com/back', state: 's1', from_ms: WINDOW.fromMs, to_ms: NOW,
+                    figures: [{ from_ms: START, to_ms: NOW, measures: { active_ms: 60_000 } }], notes: ['Both parts done.'],
+                },
+            },
+        });
+        expect([made.acts.length, made.batches.length, made.lines.map((l) => l.kind)]).toEqual([0, 0, ['measure', 'note']]);
+        const { state } = await w.publish(made.receipt_id);
+        // No act waits for Base, so there is nothing left to confirm.
+        expect(state.published?.status).toBe('confirmed');
+        expect(state.asker?.return_url).toBe('https://work.example.com/back');
+        expect([w.chain.prompts, w.chain.burns]).toEqual([1, 1]);
+        const file = JSON.parse(JSON.stringify(await w.evidence(made.receipt_id))) as ReceiptEvidence;
+        const report = await verifyReceiptEvidence(file, PINS, nodeReceiptCrypto, null);
+        expect(report.checks.filter((c) => c.result === 'fail')).toEqual([]);
+        expect(file.receipt.lines.map((l) => l.witness)).toEqual(['recorder', 'owner']);
+        // Opening it again neither burns nor publishes a second time.
+        await w.publish(made.receipt_id);
+        expect([w.chain.prompts, w.chain.burns]).toEqual([1, 1]);
+        // Control: a figure changed after signing fails.
+        const forged = { ...file, receipt: { ...file.receipt, lines: file.receipt.lines.map((l) => (l.kind === 'measure' ? { ...l, measures: { active_ms: 90_000 } } : l)) } };
+        expect((await verifyReceiptEvidence(forged, PINS, nodeReceiptCrypto, null)).verdict).toBe('failed');
+    });
+
     it('keeps every upload within the relay\'s limits, each act whole', async () => {
         const s = await w.make();
         const many = Array.from({ length: 900 }, () => 0);

@@ -6074,6 +6074,17 @@
     "tokensIn": "{{tokens}} tokens in",
     "tokensOut": "{{tokens}} tokens out",
     "earlier": "Earlier work, before proof was on",
+    "figures": "Recorded figures",
+    "figure": {
+      "model_responses": "Model responses: {{value}}",
+      "commits": "Commits: {{value}}",
+      "files_changed": "Files changed: {{value}}",
+      "lines_added": "Lines added: {{value}}",
+      "lines_removed": "Lines removed: {{value}}",
+      "person_messages": "Your messages: {{value}}",
+      "directed_share_bps": "Directed by you: {{value}}%"
+    },
+    "nothingProven": "Nothing on this receipt is proven. Its figures are recorded, and its notes are your own words.",
     "witness": {
       "device": "Seen by the device that recorded it",
       "hardware": "Seen by the device that recorded it, with a hardware report",
@@ -6194,6 +6205,29 @@
     "evidenceTitle": "Evidence file",
     "download": "Download evidence file",
     "downloadNote": "Everything needed to check this receipt without Provian.",
-    "downloadFailed": "The evidence file could not be downloaded. Try again."
+    "downloadFailed": "The evidence file could not be downloaded. Try again.",
+    "request": {
+      "title": "Receipt request",
+      "to": "Your receipt goes to",
+      "claim": "The link says it is from “{{app}}”. Provian has not checked that.",
+      "gets": "If you publish, {{host}} gets the receipt and the key that opens its names and notes.",
+      "getsProjects": "It also learns which projects you chose: {{names}}.",
+      "broughtNote": "Some lines came from {{host}}. It says your own computer recorded the figures. They are not proven, and you sign for them.",
+      "brought": "From {{host}}",
+      "otherLetters": "This address stands for a name in another alphabet. Make sure you know it.",
+      "pickTitle": "Which projects are part of this work?",
+      "pickNote": "{{host}} learns the names of the projects you choose. You check every line before anything is published.",
+      "everything": "Everything in these dates",
+      "onlyBrought": "Only what came with the request",
+      "missing": "Your records name no project called {{names}} for these dates.",
+      "return": "Return to {{host}}",
+      "decline": "Decline and return to {{host}}",
+      "declineShort": "Decline",
+      "declineAsk": "Delete this draft and go back without a receipt?",
+      "published": "Published. Your receipt goes to {{host}} when you return.",
+      "refusedTitle": "This request can't be used",
+      "refused": "The link is incomplete or asks for something Provian does not accept. No receipt was made and nothing was sent. Go back to the app and try again.",
+      "refusedCode": "For the app's developer: {{code}}"
+    }
   }
 }

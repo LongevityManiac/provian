@@ -17,6 +17,7 @@
  * identically on device and under the Node test runner, so the tests are
  * faithful to runtime.
  */
+import { RECEIPT_REQUEST_MAX_CHARS } from '../meter/receipt-request';
 import { CHALLENGE_LINK_MAX_LEN } from '../presentation/gateWire';
 
 export interface ParsedDeepLink {
@@ -74,6 +75,14 @@ const WEB_APP_FORMS: Record<string, Record<string, RegExp>> = {
     [CHALLENGE_LINK_PATH]: CHALLENGE_LINK_FORM,
     [PAIRING_LINK_PATH]: PAIRING_LINK_FORM,
 };
+/**
+ * Another app's request for a work receipt: `https://app.provian.ai/receipt-request#r=…`, or
+ * `provian://receipt-request#r=…` straight to the phone app. A link to this path that carries
+ * anything else still opens the request screen, with an empty `r`, so the person is told why
+ * nothing happens.
+ */
+const RECEIPT_REQUEST_HOST = 'receipt-request';
+const RECEIPT_REQUEST_PATH = `/${RECEIPT_REQUEST_HOST}`;
 /** The camera-openable provian.ai links whose payload rides only the fragment. */
 const SITE_FRAGMENT_FORMS: Record<string, Record<string, RegExp>> = {
     [CHALLENGE_LINK_PATH]: CHALLENGE_LINK_FORM,
@@ -203,6 +212,12 @@ export function deepLinkValidator(url: string): ParsedDeepLink | null {
         return null;
     }
     const { scheme, host, pathname, query, fragment: rawFragment } = parts;
+    if (scheme === HTTPS_SCHEME ? host === WEB_APP_HTTPS_HOST && isExactPath(pathname, RECEIPT_REQUEST_PATH)
+        : scheme === PROVIAN_SCHEME && host === RECEIPT_REQUEST_HOST && isExactPath(pathname, '')) {
+        const r = query === '' && rawFragment.length <= RECEIPT_REQUEST_MAX_CHARS + 2 ? /^r=([A-Za-z0-9_-]+)$/.exec(rawFragment)?.[1] ?? '' : '';
+        const path = scheme === HTTPS_SCHEME ? RECEIPT_REQUEST_PATH : '';
+        return { scheme, host, pathname: path, params: { r }, fragment: '', rawUrl: `${scheme}://${host}${path}` };
+    }
     let isPromiseImport = false;
 
     if (scheme === PROVIAN_SCHEME) {
@@ -316,6 +331,12 @@ export function isChallengeLink(deepLink: ParsedDeepLink): boolean {
 export function isPairingLink(deepLink: ParsedDeepLink): boolean {
     return deepLink.scheme === HTTPS_SCHEME && (deepLink.host === PROMISE_IMPORT_HTTPS_HOST || deepLink.host === WEB_APP_HTTPS_HOST)
         && deepLink.pathname === PAIRING_LINK_PATH && typeof deepLink.params.code === 'string';
+}
+
+/** Another app's request for a work receipt; the encoded request is `params.r`, empty when the link is broken. */
+export function isReceiptRequestLink(deepLink: ParsedDeepLink): boolean {
+    return (deepLink.scheme === HTTPS_SCHEME && deepLink.host === WEB_APP_HTTPS_HOST && deepLink.pathname === RECEIPT_REQUEST_PATH)
+        || (deepLink.scheme === PROVIAN_SCHEME && deepLink.host === RECEIPT_REQUEST_HOST);
 }
 
 /** True iff this parsed link is the web app's own form (app.provian.ai/p or /link). */

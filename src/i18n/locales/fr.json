@@ -6074,6 +6074,17 @@
     "tokensIn": "{{tokens}} jetons en entrée",
     "tokensOut": "{{tokens}} jetons en sortie",
     "earlier": "Travail antérieur, avant l’activation des preuves",
+    "figures": "Chiffres enregistrés",
+    "figure": {
+      "model_responses": "Réponses du modèle : {{value}}",
+      "commits": "Commits : {{value}}",
+      "files_changed": "Fichiers modifiés : {{value}}",
+      "lines_added": "Lignes ajoutées : {{value}}",
+      "lines_removed": "Lignes supprimées : {{value}}",
+      "person_messages": "Vos messages : {{value}}",
+      "directed_share_bps": "Dirigé par vous : {{value}} %"
+    },
+    "nothingProven": "Rien sur ce reçu n’est prouvé. Ses chiffres sont enregistrés, et ses notes sont vos propres mots.",
     "witness": {
       "device": "Vu par l’appareil qui l’a enregistré",
       "hardware": "Vu par l’appareil qui l’a enregistré, avec un rapport matériel",
@@ -6194,6 +6205,29 @@
     "evidenceTitle": "Fichier de preuves",
     "download": "Télécharger le fichier de preuves",
     "downloadNote": "Tout ce qu’il faut pour vérifier ce reçu sans Provian.",
-    "downloadFailed": "Impossible de télécharger le fichier de preuves. Réessayez."
+    "downloadFailed": "Impossible de télécharger le fichier de preuves. Réessayez.",
+    "request": {
+      "title": "Demande de reçu",
+      "to": "Votre reçu va à",
+      "claim": "Le lien dit venir de « {{app}} ». Provian ne l’a pas vérifié.",
+      "gets": "Si vous publiez, {{host}} reçoit le reçu et la clé qui ouvre ses noms et ses notes.",
+      "getsProjects": "Il saura aussi quels projets vous avez choisis : {{names}}.",
+      "broughtNote": "Certaines lignes viennent de {{host}}. Il indique que votre propre ordinateur a enregistré les chiffres. Ils ne sont pas prouvés, et vous les signez.",
+      "brought": "De {{host}}",
+      "otherLetters": "Cette adresse représente un nom dans un autre alphabet. Assurez-vous de la connaître.",
+      "pickTitle": "Quels projets font partie de ce travail ?",
+      "pickNote": "{{host}} saura les noms des projets que vous choisissez. Vous vérifiez chaque ligne avant toute publication.",
+      "everything": "Tout ce qui est dans ces dates",
+      "onlyBrought": "Seulement ce qui vient avec la demande",
+      "missing": "Vos enregistrements ne nomment aucun projet appelé {{names}} pour ces dates.",
+      "return": "Retourner à {{host}}",
+      "decline": "Refuser et retourner à {{host}}",
+      "declineShort": "Refuser",
+      "declineAsk": "Supprimer ce brouillon et revenir sans reçu ?",
+      "published": "Publié. Votre reçu va à {{host}} à votre retour.",
+      "refusedTitle": "Cette demande ne peut pas être utilisée",
+      "refused": "Le lien est incomplet ou demande quelque chose que Provian n’accepte pas. Aucun reçu n’a été créé et rien n’a été envoyé. Revenez à l’application et réessayez.",
+      "refusedCode": "Pour le développeur de l’application : {{code}}"
+    }
   }
 }

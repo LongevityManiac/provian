@@ -1,5 +1,5 @@
 /** A published receipt: its status, the link for a client, the evidence file and the client's answers. */
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Share, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useFocusEffect } from '@react-navigation/native';
@@ -8,13 +8,13 @@ import { PrimaryAction, SecondaryAction } from '../../components/ScreenActions';
 import { COLORS } from '../../constants/theme';
 import { hiddenCount, lineOf, receiptLink, type ReceiptState } from '../../core/receipts/receiptBuild';
 import type { PublishedReceiptView } from '../../core/receipts/receiptPublish';
-import { downloadEvidence, refreshReceipt } from '../../core/receipts/receiptRuntime';
+import { downloadEvidence, refreshReceipt, returnToAsker } from '../../core/receipts/receiptRuntime';
 import { dayText, lineWords, spanText } from '../../core/receipts/receiptWords';
 import { ReceiptFrame, receiptStyles as styles } from './receiptStyles';
 
 const canShare = (): boolean => Platform.OS !== 'web' || (typeof navigator !== 'undefined' && typeof navigator.share === 'function');
 
-export default function PublishedReceipt({ state, onBack }: { state: ReceiptState; onBack: () => void }): React.ReactElement {
+export default function PublishedReceipt({ state, onBack, returning = false }: { state: ReceiptState; onBack: () => void; /** It was published a moment ago. */ returning?: boolean }): React.ReactElement {
     const { t } = useTranslation();
     const [view, setView] = useState<PublishedReceiptView | null | 'loading'>('loading');
     const [copied, setCopied] = useState(false);
@@ -33,6 +33,19 @@ export default function PublishedReceipt({ state, onBack }: { state: ReceiptStat
         void refresh();
         return () => { here.current = false; };
     }, [refresh]));
+
+    const goBackToAsker = useCallback(async (): Promise<void> => {
+        try {
+            await returnToAsker(state);
+        } catch {
+            setProblem(t('common.error'));
+        }
+    }, [state, t]);
+    useEffect(() => {
+        if (returning && state.asker !== undefined) void goBackToAsker();
+        // Once, right after publishing. Later the button is the only way back.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     const copy = async (): Promise<void> => {
         await Clipboard.setStringAsync(link);
@@ -59,6 +72,11 @@ export default function PublishedReceipt({ state, onBack }: { state: ReceiptStat
                 {t(`workReceipts.status.${status}`)}
             </Text>
             {status === 'confirming' && <Text style={styles.small}>{t('workReceipts.confirmingNote')}</Text>}
+
+            {state.asker !== undefined && <View style={styles.card}>
+                <Text style={styles.text}>{t('workReceipts.request.published', { host: state.asker.host })}</Text>
+                <PrimaryAction label={t('workReceipts.request.return', { host: state.asker.host })} onPress={() => void goBackToAsker()} testID="return-to-asker" />
+            </View>}
 
             <Text accessibilityRole="header" style={styles.section}>{t('workReceipts.linkTitle')}</Text>
             <Text selectable style={[styles.input, styles.mono]} testID="receipt-link">{link}</Text>
@@ -89,7 +107,7 @@ export default function PublishedReceipt({ state, onBack }: { state: ReceiptStat
             <Text style={styles.small}>{`${spanText(state.scope.from_ms, state.scope.to_ms)} · ${hidden === 0 ? t('workReceipts.noneHidden') : t('workReceipts.hiddenCount', { count: hidden })}`}</Text>
             {state.lines.map((line, i) => {
                 if (line.hidden) return null;
-                const words = lineWords(lineOf(line, i + 1, state.acts), t, line.kind === 'note' ? line.text : undefined);
+                const words = lineWords(lineOf(line, i + 1, state.acts), t, line.kind === 'note' ? line.text : undefined, line.asked);
                 return (
                     <View key={line.salt} style={styles.card}>
                         <Text style={{ color: COLORS.text, fontSize: 15, fontWeight: '600' }}>{`${i + 1}. ${words.title}`}</Text>

@@ -1,3 +1,7 @@
+## Unreleased
+
+Ask a person to publish a work receipt. `receiptRequestLink` builds a link that opens a prepared receipt in the person's own Provian app. They check every line, approve once and come back to your app, and `readReceiptReturn` reads the receipt's id, its link key and the projects they chose. Any app can use it, with no registration. See "Ask a person to publish one" in `docs/WORK_RECEIPTS.md`.
+
 ## 1.33.0
 
 Make a work receipt from your own PEs. `receipt-draft` previews it in plain words: what each line says, who saw it, and what is left out and why. `receipt-publish --yes` burns 5 PVT once, signs it and prints the link for a client. If publishing stops at any point, running it again continues with the same burn. Titles, client names and notes are encrypted on the machine before anything is sent. `receipt-show` reads a published receipt with its answers, and `receipt-evidence` downloads its evidence and checks it. The functions are `draftReceipt`, `hideLines`, `receiptPreview`, `publishReceipt`, `getReceipt` and `downloadEvidence`.

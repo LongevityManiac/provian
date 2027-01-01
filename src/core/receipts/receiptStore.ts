@@ -38,6 +38,8 @@ export interface ReceiptSummary {
     readonly burned: boolean;
     readonly burn_free: boolean;
     readonly published?: ReceiptState['published'];
+    /** The request another app made for it. */
+    readonly asker?: { readonly host: string; readonly state: string };
 }
 
 export function summaryOf(state: ReceiptState): ReceiptSummary {
@@ -46,6 +48,7 @@ export function summaryOf(state: ReceiptState): ReceiptSummary {
         link_key: state.link_key, line_count: state.lines.length, hidden_count: hiddenCount(state),
         burned: state.burn !== undefined, burn_free: state.burn_free === true,
         ...(state.published !== undefined ? { published: state.published } : {}),
+        ...(state.asker !== undefined ? { asker: { host: state.asker.host, state: state.asker.state } } : {}),
     };
 }
 
@@ -124,6 +127,15 @@ export class ReceiptStore {
         const all = await Promise.all(names.map((n) => this.get(n).catch(() => null) as Promise<ReceiptSummary | null>));
         return all.filter((s): s is ReceiptSummary => s !== null && s.address === address.toLowerCase())
             .sort((a, b) => b.created_at_ms - a.created_at_ms);
+    }
+
+    /**
+     * The receipt already made here for this request, published or not. One that can never be
+     * published doesn't count, so the app can ask again.
+     */
+    async findAsked(address: string, asker: { readonly host: string; readonly state: string }): Promise<string | null> {
+        const made = (await this.list(address)).filter((s) => s.asker?.host === asker.host && s.asker.state === asker.state);
+        return (made.find((s) => s.published !== undefined) ?? made.find((s) => !s.burn_free))?.receipt_id ?? null;
     }
 
     async remove(receiptId: string): Promise<void> {

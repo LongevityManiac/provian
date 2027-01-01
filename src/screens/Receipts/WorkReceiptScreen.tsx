@@ -15,6 +15,7 @@ import { ReceiptFrame, receiptStyles as styles } from './receiptStyles';
 export default function WorkReceiptScreen(): React.ReactElement {
     const { t } = useTranslation();
     const navigation = useNavigation();
+    const [returning, setReturning] = useState(false);
     const { receiptId } = useRoute<RouteProp<AppParamList, 'WorkReceipt'>>().params;
     const [state, setState] = useState<ReceiptState | 'missing' | null>(null);
     const [failed, setFailed] = useState(false);
@@ -29,11 +30,17 @@ export default function WorkReceiptScreen(): React.ReactElement {
     // The draft is read once. Coming back from Receive finds it as it was left.
     useFocusEffect(useCallback(() => { if (state === null) void load(); }, [state, load]));
 
+    /** Only a publish this person just watched end here takes them back to the app that asked. */
+    const published = useCallback((done: ReceiptState, finished = false): void => {
+        setReturning(finished && done.asker !== undefined && navigation.isFocused());
+        setState(done);
+    }, [navigation]);
+
     const back = (): void => navigation.goBack();
     if (state !== null && state !== 'missing') {
         return state.published === undefined
-            ? <ReceiptDraft initial={state} onBack={back} onPublished={setState} />
-            : <PublishedReceipt state={state} onBack={back} />;
+            ? <ReceiptDraft initial={state} onBack={back} onPublished={published} />
+            : <PublishedReceipt state={state} onBack={back} returning={returning} />;
     }
     return (
         <ReceiptFrame title={t('workReceipts.title')} onBack={back}>

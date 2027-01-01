@@ -6075,6 +6075,17 @@
     "tokensIn": "输入 {{tokens}} 个 token",
     "tokensOut": "输出 {{tokens}} 个 token",
     "earlier": "开启证明之前的工作",
+    "figures": "已记录的数据",
+    "figure": {
+      "model_responses": "模型回复：{{value}}",
+      "commits": "提交：{{value}}",
+      "files_changed": "更改的文件：{{value}}",
+      "lines_added": "新增行数：{{value}}",
+      "lines_removed": "删除行数：{{value}}",
+      "person_messages": "你的消息：{{value}}",
+      "directed_share_bps": "由你指示的比例：{{value}}%"
+    },
+    "nothingProven": "这份凭据上没有任何经过证明的内容。其中的数据只是记录，备注是你自己的话。",
     "witness": {
       "device": "由记录它的设备见证",
       "hardware": "由记录它的设备见证，并附有硬件报告",
@@ -6195,6 +6206,29 @@
     "evidenceTitle": "证据文件",
     "download": "下载证据文件",
     "downloadNote": "不依靠 Provian 核对这份凭据所需的全部内容。",
-    "downloadFailed": "无法下载证据文件。请重试。"
+    "downloadFailed": "无法下载证据文件。请重试。",
+    "request": {
+      "title": "凭据请求",
+      "to": "你的凭据将发往",
+      "claim": "该链接自称来自“{{app}}”。Provian 尚未核实。",
+      "gets": "如果你发布，{{host}} 会得到这份凭据，以及打开其中名称和备注的密钥。",
+      "getsProjects": "它还会知道你选择了哪些项目：{{names}}。",
+      "broughtNote": "部分行来自 {{host}}。它称这些数据由你自己的电脑记录。它们未经证明，而签名的人是你。",
+      "brought": "来自 {{host}}",
+      "otherLetters": "这个地址代表用另一种文字书写的名称。请确认你认识它。",
+      "pickTitle": "哪些项目属于这项工作？",
+      "pickNote": "{{host}} 会知道你选择的项目名称。在发布任何内容之前，你会核对每一行。",
+      "everything": "这段日期的全部内容",
+      "onlyBrought": "仅随请求附带的内容",
+      "missing": "你的记录在这段日期中没有名为 {{names}} 的项目。",
+      "return": "返回 {{host}}",
+      "decline": "拒绝并返回 {{host}}",
+      "declineShort": "拒绝",
+      "declineAsk": "要删除这份草稿并在没有凭据的情况下返回吗？",
+      "published": "已发布。你返回时，凭据会交给 {{host}}。",
+      "refusedTitle": "无法使用此请求",
+      "refused": "链接不完整，或要求了 Provian 不接受的内容。没有生成凭据，也没有发送任何内容。请返回该应用重试。",
+      "refusedCode": "供应用开发者参考：{{code}}"
+    }
   }
 }

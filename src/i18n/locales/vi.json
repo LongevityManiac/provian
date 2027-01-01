@@ -6074,6 +6074,17 @@
     "tokensIn": "{{tokens}} token vào",
     "tokensOut": "{{tokens}} token ra",
     "earlier": "Công việc trước đây, trước khi bật bằng chứng",
+    "figures": "Số liệu đã ghi",
+    "figure": {
+      "model_responses": "Phản hồi của mô hình: {{value}}",
+      "commits": "Commit: {{value}}",
+      "files_changed": "Tệp đã thay đổi: {{value}}",
+      "lines_added": "Dòng đã thêm: {{value}}",
+      "lines_removed": "Dòng đã xóa: {{value}}",
+      "person_messages": "Tin nhắn của bạn: {{value}}",
+      "directed_share_bps": "Do bạn chỉ đạo: {{value}}%"
+    },
+    "nothingProven": "Không có gì trên biên nhận này được chứng minh. Số liệu chỉ được ghi lại, và ghi chú là lời của chính bạn.",
     "witness": {
       "device": "Do thiết bị đã ghi lại chứng kiến",
       "hardware": "Do thiết bị đã ghi lại chứng kiến, kèm báo cáo phần cứng",
@@ -6194,6 +6205,29 @@
     "evidenceTitle": "Tệp bằng chứng",
     "download": "Tải tệp bằng chứng",
     "downloadNote": "Mọi thứ cần thiết để kiểm tra biên nhận này mà không cần Provian.",
-    "downloadFailed": "Không tải được tệp bằng chứng. Hãy thử lại."
+    "downloadFailed": "Không tải được tệp bằng chứng. Hãy thử lại.",
+    "request": {
+      "title": "Yêu cầu biên nhận",
+      "to": "Biên nhận của bạn sẽ đến",
+      "claim": "Liên kết nói rằng nó đến từ “{{app}}”. Provian chưa kiểm tra điều đó.",
+      "gets": "Nếu bạn xuất bản, {{host}} nhận được biên nhận và khóa mở tên và ghi chú trong đó.",
+      "getsProjects": "Trang này cũng biết những dự án bạn đã chọn: {{names}}.",
+      "broughtNote": "Một số dòng đến từ {{host}}. Trang này nói rằng chính máy tính của bạn đã ghi các số liệu. Chúng chưa được chứng minh, và bạn là người ký xác nhận.",
+      "brought": "Từ {{host}}",
+      "otherLetters": "Địa chỉ này là một tên viết bằng bảng chữ cái khác. Hãy chắc chắn rằng bạn biết nó.",
+      "pickTitle": "Những dự án nào thuộc công việc này?",
+      "pickNote": "{{host}} sẽ biết tên các dự án bạn chọn. Bạn kiểm tra từng dòng trước khi xuất bản bất cứ điều gì.",
+      "everything": "Mọi thứ trong những ngày này",
+      "onlyBrought": "Chỉ những gì đi kèm yêu cầu",
+      "missing": "Hồ sơ của bạn không nêu dự án nào tên {{names}} trong những ngày này.",
+      "return": "Quay lại {{host}}",
+      "decline": "Từ chối và quay lại {{host}}",
+      "declineShort": "Từ chối",
+      "declineAsk": "Xóa bản nháp này và quay lại mà không có biên nhận?",
+      "published": "Đã xuất bản. Biên nhận của bạn sẽ đến {{host}} khi bạn quay lại.",
+      "refusedTitle": "Không thể dùng yêu cầu này",
+      "refused": "Liên kết không đầy đủ hoặc yêu cầu điều mà Provian không chấp nhận. Không có biên nhận nào được tạo và không có gì được gửi đi. Hãy quay lại ứng dụng và thử lại.",
+      "refusedCode": "Dành cho nhà phát triển ứng dụng: {{code}}"
+    }
   }
 }

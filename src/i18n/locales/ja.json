@@ -6075,6 +6075,17 @@
     "tokensIn": "入力 {{tokens}} トークン",
     "tokensOut": "出力 {{tokens}} トークン",
     "earlier": "証明を有効にする前の作業",
+    "figures": "記録された数値",
+    "figure": {
+      "model_responses": "モデルの応答：{{value}}",
+      "commits": "コミット：{{value}}",
+      "files_changed": "変更したファイル：{{value}}",
+      "lines_added": "追加した行：{{value}}",
+      "lines_removed": "削除した行：{{value}}",
+      "person_messages": "あなたのメッセージ：{{value}}",
+      "directed_share_bps": "あなたの指示による割合：{{value}}%"
+    },
+    "nothingProven": "このレシートに証明されたものはありません。数値は記録されたもので、メモはあなた自身の言葉です。",
     "witness": {
       "device": "記録した端末が確認",
       "hardware": "記録した端末が確認（ハードウェアの報告付き）",
@@ -6195,6 +6206,29 @@
     "evidenceTitle": "証拠ファイル",
     "download": "証拠ファイルをダウンロード",
     "downloadNote": "Provian を使わずにこのレシートを確認するために必要なものがすべて入っています。",
-    "downloadFailed": "証拠ファイルをダウンロードできませんでした。もう一度お試しください。"
+    "downloadFailed": "証拠ファイルをダウンロードできませんでした。もう一度お試しください。",
+    "request": {
+      "title": "レシートの依頼",
+      "to": "レシートの送り先",
+      "claim": "リンクには「{{app}}」からと書かれています。Provian は確認していません。",
+      "gets": "公開すると、{{host}} はレシートと、名前とメモを開く鍵を受け取ります。",
+      "getsProjects": "選んだプロジェクトも伝わります：{{names}}",
+      "broughtNote": "一部の行は {{host}} から届きました。数値はあなた自身のパソコンが記録したものとされています。証明はなく、署名するのはあなたです。",
+      "brought": "{{host}} から",
+      "otherLetters": "このアドレスは別の文字で書かれた名前を表します。知っている相手か確かめてください。",
+      "pickTitle": "この作業に含まれるプロジェクトはどれですか？",
+      "pickNote": "選んだプロジェクトの名前は {{host}} に伝わります。公開の前に、すべての行を確認できます。",
+      "everything": "この期間のすべて",
+      "onlyBrought": "依頼に付いてきたものだけ",
+      "missing": "この期間の記録に {{names}} という名前のプロジェクトはありません。",
+      "return": "{{host}} に戻る",
+      "decline": "断って {{host}} に戻る",
+      "declineShort": "断る",
+      "declineAsk": "この下書きを削除し、レシートなしで戻りますか？",
+      "published": "公開しました。戻ると、レシートが {{host}} に渡ります。",
+      "refusedTitle": "この依頼は使えません",
+      "refused": "リンクが不完全か、Provian が受け付けない内容が含まれています。レシートは作られず、何も送信されていません。アプリに戻ってもう一度お試しください。",
+      "refusedCode": "アプリの開発者向け：{{code}}"
+    }
   }
 }

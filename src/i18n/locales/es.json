@@ -6074,6 +6074,17 @@
     "tokensIn": "{{tokens}} tokens de entrada",
     "tokensOut": "{{tokens}} tokens de salida",
     "earlier": "Trabajo anterior, antes de activar las pruebas",
+    "figures": "Cifras registradas",
+    "figure": {
+      "model_responses": "Respuestas del modelo: {{value}}",
+      "commits": "Commits: {{value}}",
+      "files_changed": "Archivos modificados: {{value}}",
+      "lines_added": "Líneas añadidas: {{value}}",
+      "lines_removed": "Líneas eliminadas: {{value}}",
+      "person_messages": "Tus mensajes: {{value}}",
+      "directed_share_bps": "Dirigido por ti: {{value}} %"
+    },
+    "nothingProven": "Nada en este recibo está probado. Sus cifras están registradas y sus notas son tus propias palabras.",
     "witness": {
       "device": "Visto por el dispositivo que lo registró",
       "hardware": "Visto por el dispositivo que lo registró, con un informe de hardware",
@@ -6194,6 +6205,29 @@
     "evidenceTitle": "Archivo de pruebas",
     "download": "Descargar archivo de pruebas",
     "downloadNote": "Todo lo necesario para comprobar este recibo sin Provian.",
-    "downloadFailed": "No se pudo descargar el archivo de pruebas. Inténtalo de nuevo."
+    "downloadFailed": "No se pudo descargar el archivo de pruebas. Inténtalo de nuevo.",
+    "request": {
+      "title": "Solicitud de recibo",
+      "to": "Tu recibo va a",
+      "claim": "El enlace dice que es de «{{app}}». Provian no lo ha comprobado.",
+      "gets": "Si publicas, {{host}} recibe el recibo y la clave que abre sus nombres y notas.",
+      "getsProjects": "También sabrá qué proyectos elegiste: {{names}}.",
+      "broughtNote": "Algunas líneas vienen de {{host}}. Dice que tu propio ordenador registró las cifras. No están probadas, y tú firmas por ellas.",
+      "brought": "De {{host}}",
+      "otherLetters": "Esta dirección representa un nombre en otro alfabeto. Asegúrate de conocerla.",
+      "pickTitle": "¿Qué proyectos forman parte de este trabajo?",
+      "pickNote": "{{host}} sabrá los nombres de los proyectos que elijas. Revisas cada línea antes de que se publique nada.",
+      "everything": "Todo lo de estas fechas",
+      "onlyBrought": "Solo lo que vino con la solicitud",
+      "missing": "Tus registros no nombran ningún proyecto llamado {{names}} en estas fechas.",
+      "return": "Volver a {{host}}",
+      "decline": "Rechazar y volver a {{host}}",
+      "declineShort": "Rechazar",
+      "declineAsk": "¿Eliminar este borrador y volver sin un recibo?",
+      "published": "Publicado. Tu recibo va a {{host}} cuando vuelvas.",
+      "refusedTitle": "Esta solicitud no se puede usar",
+      "refused": "El enlace está incompleto o pide algo que Provian no acepta. No se creó ningún recibo ni se envió nada. Vuelve a la aplicación e inténtalo de nuevo.",
+      "refusedCode": "Para quien desarrolla la aplicación: {{code}}"
+    }
   }
 }
