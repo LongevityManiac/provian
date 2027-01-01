@@ -1,6 +1,6 @@
 import { readSettlementTransaction } from '../../recourse/settlement-transaction-evidence';
 import { finalizeSettlementIssuance, prepareSettlementIssuanceCancellation, reconcileSettlementIssuance } from '../../recourse/settlement-issuance-lifecycle';
-import { preparePrivateIssuanceProbe, preparePrivateIssuanceExecution, issuancePayeeHold, IssuanceRecipientWithheld } from '../../recourse/settlement-issuance-runtime';
+import { alignedIssuanceDeployment, preparePrivateIssuanceProbe, preparePrivateIssuanceExecution, issuancePayeeHold, IssuanceRecipientWithheld } from '../../recourse/settlement-issuance-runtime';
 import { createRecourseChainPort } from '../../recourse/chain-ledger';
 import { simulatePrivateIssuanceProbe } from '../../recourse/settlement-issuance-probe';
 import { assertServerNonceWriterActive } from '../../onchain/server-writer-cutover';
@@ -668,6 +668,14 @@ export async function runSettlement(
     throw new OperatorRefusal('payout_request_id_invalid', 'an on-demand payout carries its request id');
   }
   const lane: SettlementLaneScope = payee !== undefined ? 'standard' : (options.lane ?? 'both');
+  // Avoid repeating inlet scans or holding a signer while finality crosses midnight.
+  // Keep the dry run and the existing unarmed / missing-key diagnostics intact.
+  if (!options.dryRun && isArmed(env) && env[MINTER_KEY_ENV]?.trim() && env[APPROVER_KEY_ENV]?.trim()) {
+    const { deployment } = await alignedIssuanceDeployment();
+    if (deployment.addresses.kernel.toLowerCase() !== target.kernelAddress.toLowerCase()) {
+      throw new Error('recourse_settlement_execution_stale');
+    }
+  }
   const standardPayeeDue = payee === undefined
     ? payeeSettlementDue(db as unknown as Firestore, standardSettlementIntervalDays(env), now()) : undefined;
   if (lane !== 'both') log(`LANE SCOPE: this run settles the ${lane} lane only.`);

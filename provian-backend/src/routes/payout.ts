@@ -30,6 +30,7 @@ import {
   type PayoutResponse,
 } from '../core/payout/on-demand-payout';
 import { encodeHeaderJson, PAYOUT_NETWORK, payoutPaymentRequired } from '../core/payout/payout-terms';
+import { retryScheduledMonths } from '../core/pvt/settlement/month-retry';
 import { resolveHumanPayee } from '../core/payout/human-payee';
 import { enqueueRelayTask, type RelayTask } from '../core/witnesses/github-task-queue';
 
@@ -222,13 +223,14 @@ export function createPayoutRouter(deps: PayoutRouterDeps): Router {
       res.status(403).json({ error: 'Unauthorized' });
       return;
     }
-    const payout = deps.payoutDeps();
-    if (payout === null) {
-      res.json({ skipped: 'payout_not_configured' });
-      return;
-    }
     try {
-      res.json(await sweepPayouts(payout));
+      // Advance already-paid requests first. Scheduled month waits are independent
+      // of the fee service and cannot originate from an individual payout request.
+      const summary = await (async () => {
+        const payout = deps.payoutDeps();
+        return payout === null ? { skipped: 'payout_not_configured' } : sweepPayouts(payout);
+      })().finally(() => retryScheduledMonths(deps.db));
+      res.json(summary);
     } catch (error) {
       console.error('[payout-sweep] FAILED', error instanceof Error ? error.message : error);
       res.status(500).json({ error: 'payout_sweep_failed' });

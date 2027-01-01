@@ -6,3 +6,9 @@ export function utcCalendarMonth(timestamp: number): number {
   if (!Number.isSafeInteger(month)) throw new Error('recourse_timestamp_invalid');
   return month;
 }
+
+/** Only a verified lag between canonical heads can defer a new settlement.
+ * Stale retained tickets and deployment changes keep their own refusal paths. */
+export class SettlementMonthPending extends Error {
+  constructor() { super('settlement_month_pending'); }
+}
