@@ -66,10 +66,18 @@ const isRec = (v: unknown): v is Rec => v !== null && typeof v === 'object' && !
 const onlyKeys = (v: Rec, keys: readonly string[]): boolean => Object.keys(v).every((k) => keys.includes(k));
 const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
 
-/** Characters that can't be seen or that reorder the text around them, and halves of a character. */
-const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u200b\u2028\u2029\u202a-\u202e\u2060-\u2069\ufeff]/;
-const HALF = /[\ud800-\udfff]/u;
-const isText = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max && !UNSEEN.test(v) && !HALF.test(v);
+/**
+ * Characters that can't be seen or that reorder the text around them, and halves of a character:
+ * control characters, Unicode's Default_Ignorable_Code_Point, the direction marks and the blank
+ * Braille cell. Written out, so every JavaScript engine refuses the same ones.
+ */
+const UNSEEN = new RegExp(`[${[
+  '\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\u2800\\u3164',
+  '\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb\\u{1bca0}-\\u{1bca3}\\u{1d173}-\\u{1d17a}\\u{e0000}-\\u{e0fff}\\ud800-\\udfff',
+].join('')}]`, 'u');
+/** Joiners and variation selectors that belong to the character before them: Persian and Indic words and emoji are spelled with them. */
+const SPELLED = /([^\s\u200c\u200d\ufe00-\ufe0f])(?:[\ufe00-\ufe0f]?[\u200c\u200d](?=[^\s\u200c\u200d\ufe00-\ufe0f])|[\ufe00-\ufe0f])/gu;
+const isText = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max && !UNSEEN.test(v.replace(SPELLED, '$1'));
 const isNote = (v: unknown): v is string => typeof v === 'string' && v.length <= NOTE_MAX && v.trim() !== '' && isText(v.replace(/[\n\r\t]/g, ' '), NOTE_MAX);
 
 // ─── the return address ─────────────────────────────────────────────────────────
@@ -100,8 +108,8 @@ export function receiptReturnHost(url: unknown): string | null {
   if (typeof url !== 'string' || url.length > RETURN_URL_MAX || !/^[\x21-\x7e]+$/.test(url) || /[\\#"<>]/.test(url)) return null;
   const parts = RETURN_URL.exec(url);
   if (parts === null || !HOST.test(parts[1])) return null;
-  // The Provian app asks nobody for a receipt, so a link that names it is somebody else's.
-  if (parts[1] === 'app.provian.ai') return null;
+  // Provian's own site, app, API and feed ask nobody for a receipt, so a link that names one is somebody else's.
+  if (['provian.ai', 'app.provian.ai', 'api.provian.ai', 'feed.provian.ai'].includes(parts[1])) return null;
   const fields = queryFields(parts[2] ?? '');
   if (fields === null || fields.some(([name]) => (ANSWER_FIELDS as readonly string[]).includes(name))) return null;
   return parts[1];
@@ -199,7 +207,8 @@ export function receiptReturnUrl(request: Pick<ReceiptLinkRequest, 'return_url' 
   else {
     fields.push(['receipt_id', answer.receipt_id], ['status', answer.status]);
     // Each name is encoded before the comma joins them, so a comma inside a name is not a separator.
-    const records = answer.records?.map(encodeURIComponent).join(',');
+    // Half a character can't be encoded, and a recorded name may hold one.
+    const records = answer.records?.map((name) => encodeURIComponent(name.replace(/[\ud800-\udfff]/gu, '\ufffd'))).join(',');
     if (records !== undefined && encodeURIComponent(records).length <= RETURN_RECORDS_MAX) fields.push(['records', records]);
     if (answer.link_key !== null) key = `#k=${answer.link_key}`;
   }

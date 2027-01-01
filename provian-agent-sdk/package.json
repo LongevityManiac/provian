@@ -8,6 +8,9 @@
     "*": {
       "observer": [
         "dist/observer/index.d.ts"
+      ],
+      "receipt-request": [
+        "dist/receipt-request.d.ts"
       ]
     }
   },
@@ -21,6 +24,11 @@
       "types": "./dist/observer/index.d.ts",
       "require": "./dist/observer/index.js",
       "default": "./dist/observer/index.js"
+    },
+    "./receipt-request": {
+      "types": "./dist/receipt-request.d.ts",
+      "require": "./dist/receipt-request.js",
+      "default": "./dist/receipt-request.js"
     },
     "./schema/pe": "./schema/pe-schema.json"
   },

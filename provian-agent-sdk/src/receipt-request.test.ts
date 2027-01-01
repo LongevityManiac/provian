@@ -94,12 +94,44 @@ describe('what a request may hold', () => {
   });
 });
 
+describe('characters nobody can see', () => {
+  const names = (text: string): string[] => [problem({ app: text }), problem({ title: text }), problem({ records: [text] }), problem({ notes: [text] })];
+  const refused = ['app', 'names', 'records', 'notes'];
+
+  it('RED: a name or note that holds one is refused, alone and inside a word', () => {
+    for (const c of [
+      '\u00ad', '\u034f', '\u061c', '\u115f', '\u17b4', '\u180e', '\u200b', '\u200e', '\u200f', '\u202e', '\u2060', '\u2066', '\u2800', '\u3164', '\ufeff', '\uffa0', '\ufff9', '\u{1d173}', '\u{e0041}', '\u{e0100}',
+    ]) {
+      expect([c.codePointAt(0)?.toString(16), names(c)]).toEqual([c.codePointAt(0)?.toString(16), refused]);
+      expect(names(`a${c}b`)).toEqual(refused);
+    }
+  });
+
+  it('RED: a joiner or a variation selector alone, doubled, or at an edge is refused', () => {
+    for (const bad of ['\u200c', '\u200d', '\ufe0f', 'a\u200d', '\u200da', 'a \u200db', 'a\u200c\u200cb', 'a\ufe0f\ufe0f']) expect(names(bad)).toEqual(refused);
+  });
+
+  it('control: Persian, Hindi and emoji are written with joiners and pass', () => {
+    for (const good of ['می\u200cخواهم', 'क्\u200dष', '👩\u200d💻', '❤\ufe0f\u200d🔥', '1\ufe0f\u20e3', 'é', '日本', 'Dana & Co']) expect(names(good)).toEqual(Array(4).fill('accepted'));
+  });
+
+  it('refuses every code point Unicode says to ignore', () => {
+    const ignorable = /\p{Default_Ignorable_Code_Point}/u;
+    const missed: string[] = [];
+    for (let c = 0; c < 0x110000; c += 1) {
+      const text = String.fromCodePoint(c);
+      if (ignorable.test(text) && checkReceiptRequest({ ...base, app: text }, NOW).ok) missed.push(c.toString(16));
+    }
+    expect(missed).toEqual([]);
+  });
+});
+
 describe('the return address', () => {
   it.each([
     'javascript:alert(1)', 'data:text/html,x', 'http://work.example.com/', 'HTTPS://work.example.com/', '//work.example.com/', 'intent://work.example.com/#Intent;end',
     'https://user@work.example.com/', 'https://app.provian.ai@evil.example/', 'https://work.example.com:8443/', 'https://work.example.com/#x', 'https://work.example.com\\@evil.example/',
     'https://Work.example.com/', 'https://wörk.example/', 'https://work.example.com/a b', 'https://work.example.com/\n', 'https://localhost/', 'https://127.0.0.1/', 'https://0x7f.1/',
-    'https://[::1]/', 'https://work.example.com./', 'https://-a.example/', 'https://a..example/', 'https://app.provian.ai/receipt-request', 'https:/work.example.com/', 'https:///x', 'https://',
+    'https://[::1]/', 'https://work.example.com./', 'https://-a.example/', 'https://a..example/', 'https://app.provian.ai/receipt-request', 'https://provian.ai/', 'https://api.provian.ai/x', 'https://feed.provian.ai/', 'https:/work.example.com/', 'https:///x', 'https://',
     'https://work.example.com/?state=1', 'https://work.example.com/?a=1&receipt_id=x', 'https://work.example.com/?%73tate=1', 'https://work.example.com/?error', 'https://work.example.com/?a=%E0%A4%A',
     `https://work.example.com/${'a'.repeat(2_000)}`,
   ])('RED: refuses %s', (url) => {
@@ -108,7 +140,7 @@ describe('the return address', () => {
   });
 
   it('control: takes a plain https address, and a browser reads the same host from it', () => {
-    for (const url of ['https://work.example.com', 'https://work.example.com/', 'https://a.co/x/y?b=1&c=%20', 'https://work.example.com?b=1', 'https://xn--pypal-4ve.com/x', 'https://provian.ai/x/../y?u=https://z.example/@']) {
+    for (const url of ['https://work.example.com', 'https://work.example.com/', 'https://a.co/x/y?b=1&c=%20', 'https://work.example.com?b=1', 'https://xn--pypal-4ve.com/x', 'https://work.provian.ai/x/../y?u=https://z.example/@', 'https://security.provian.ai/', 'https://atlas.provian.ai/', 'https://notprovian.ai/']) {
       expect(receiptReturnHost(url)).toBe(new URL(url).hostname);
     }
   });
@@ -132,6 +164,11 @@ describe('coming back', () => {
     expect(back(null)).toMatchObject({ records: null });
     expect(back([])).toMatchObject({ records: [] });
     expect(back(Array(20).fill('漢'.repeat(200)))).toMatchObject({ receipt_id: done.receipt_id, records: null });
+  });
+
+  it('RED: half a character in a project\'s name does not stop the person from going back', () => {
+    const url = receiptReturnUrl(base, { ...done, records: ['acme/\ud800site', 'ok 👩\u200d💻'] });
+    expect(readReceiptReturn(url, base.state)).toMatchObject({ receipt_id: done.receipt_id, records: ['acme/\ufffdsite', 'ok 👩\u200d💻'] });
   });
 
   it('a no carries nothing but the state', () => {
