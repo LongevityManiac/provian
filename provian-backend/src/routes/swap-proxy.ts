@@ -13,6 +13,7 @@
  */
 
 import { Router, Request, Response, NextFunction } from 'express';
+import { fetchLifiQuote } from '../core/swap/lifi-quote';
 import { recordRpcCalls } from '../core/onchain/rpc-usage-meter';
 import { ResponseTooLargeError } from '../core/net/bounded-fetch';
 import {
@@ -370,9 +371,7 @@ export function createSwapProxyRouter(deps: SwapProxyDeps): Router {
         return;
       }
       const query = buildLifiQuoteQuery(req.query as Record<string, unknown>);
-      const upstream = await deps.fetch(`https://li.quest/v1/quote?${query.toString()}`, {
-        headers: { 'x-lifi-api-key': apiKey },
-      });
+      const upstream = await fetchLifiQuote(req, query, apiKey, deps.fetch);
       const body = (await upstream.json()) as LifiQuoteView & Record<string, unknown>;
       if (!upstream.ok) {
         deps.forwardUpstreamResponse(res, upstream, body);

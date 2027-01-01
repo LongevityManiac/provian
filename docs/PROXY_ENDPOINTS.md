@@ -170,6 +170,22 @@ Client fields kept: `fromChain`, `toChain` (8453 / 42161 / 10 / 1151111081099710
 `toToken`, `fromAmount`, `fromAddress`, `toAddress`, `slippage`. Same-chain requests are refused
 (`400 same_chain_not_lifi`); same-chain EVM is 0x and same-chain Solana is Jupiter. The relay adds
 `integrator=provian&fee=0.0025` and forwards to `https://li.quest/v1/quote` with `x-lifi-api-key`.
+
+After the rate limit, API key check and query validation, each request must pass these checks before
+the relay contacts LI.FI or makes a Solana RPC call. Refusals return an English `error` and a `code`.
+
+- A sanctioned location returns `451 swap_location_refused`. The relay looks up the current request IP
+  offline and applies the minting jurisdiction policy. It ignores client country fields and stored
+  sessions. A minting deferral alone (China) allows the quote.
+- A sanctions match returns `403 swap_wallet_refused`. The relay checks the rebuilt `fromAddress` and
+  `toAddress` and the person's registered EVM and Solana addresses against the minting SDN list.
+- An unknown location (including Ukraine or Russia without a region), unreadable policy or wallet,
+  missing, unreadable or stale list (over 48 hours), or failed record write returns `503 swap_check_unavailable`.
+
+Only after screening passes, the relay writes the IP address and request time to an encrypted
+`lifi_requests_v1` record with a 30-day Firestore TTL on `expire_at`. It stores no account, wallet or
+swap details in this record. The quote goes out only after the write succeeds.
+
 The answer's fee split must pay `provian` exactly 25 bps of `fromAmount` and pay nobody but
 `provian` and `lifi`. The executable transaction must itself move exactly that fee to the
 treasury. On an EVM source, the calldata must carry the FeeForwarder recipient pair (treasury

@@ -35,7 +35,7 @@ export function swapRouteKind(fromAsset: Pick<Asset, 'chain'>, toAsset: Pick<Ass
     return CrossChainSwapEngine.handlesPair(fromAsset, toAsset) ? 'crosschain' : 'zerox';
 }
 
-/** A live quote for exactly the pair picked, or null (no route, refused, or unreachable). */
+/** LI.FI screening errors reach the screen. Other failures and missing routes return null. */
 export async function quoteSwap(req: SwapQuoteRequest): Promise<SwapQuote | null> {
     const { fromAsset, toAsset, amount, slippage, evmAddress, solanaAddress } = req;
     const quote: SwapQuote | null = swapRouteKind(fromAsset, toAsset) === 'crosschain'

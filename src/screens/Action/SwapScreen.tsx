@@ -10,7 +10,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useWalletStore, Asset } from '../../store/walletStore';
 import SwapService, { SwapQuote } from '../../core/swap/SwapService';
 import type { SwapCost } from '../../core/swap/SwapEngine';
-import CrossChainSwapEngine from '../../core/swap/CrossChainSwapEngine';
+import CrossChainSwapEngine, { SwapCheckError } from '../../core/swap/CrossChainSwapEngine';
 import { quoteSwap, swapRouteKind } from '../../core/swap/swapQuoteRouter';
 import { beginSubmission, requoteApplies } from '../../core/swap/swapSubmission';
 import { solanaCostRows, lamportsToSol, type SolanaCostSummary } from '../../core/swap/solanaCosts';
@@ -217,10 +217,10 @@ const SwapScreen = ({ navigation, route }: any) => {
                     setToUsdValue(parseFloat(newQuote.netToAmount) * (toPrice?.usd || (hasKnownPrice(toAsset) ? toAsset.price : 0)));
                 }
             } catch (error) {
-                console.error('[SwapScreen] Quote error:', error);
+                if (!(error instanceof SwapCheckError)) console.error('[SwapScreen] Quote error:', error);
                 if (!current()) return;
                 setQuote(null);
-                setQuoteError(t('swap.quoteRetry'));
+                setQuoteError(t(error instanceof SwapCheckError ? error.messageKey : 'swap.quoteRetry'));
             } finally {
                 if (current()) setQuoteLoading(false);
             }

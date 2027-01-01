@@ -1,6 +1,6 @@
 # Provian Privacy Policy
 
-**Last Updated: December 7, 2026**
+**Last Updated: January 1, 2027**
 
 Provian Technologies LLC ("Provian," "Company," "we," "us," or "our") is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use the Provian application on iPhone, Android and the web at app.provian.ai, and related services (the "Service").
 
@@ -109,7 +109,7 @@ Devices and encrypted backups keep the recent 30 days. A confirmed older day can
 
 The relay keeps one latest location observation per wallet, not a history of sessions. A newer authenticated observation replaces it; repeated observations of the same location are coalesced. **Delete All Data erases the stored IP-derived location observation, except for a wallet that had a mint held or denied for jurisdiction or sanctions compliance. For that wallet, we keep the record for 10 years from the hold or denial (OFAC 31 CFR 501.601), then delete it.** Routine requests and retries of the same hold or denial do not restart the ten-year period. A later hold or denial for another mint starts its own ten-year period. You can contact hello@provian.ai about access or deletion of retained server-side data, subject to applicable legal obligations.
 
-Unknown location, unresolved regional evidence or unavailable screening holds minting for automatic re-evaluation without changing the act's sealed value. Jurisdiction-blocked acts remain held until the original jurisdiction's policy permits release, then enter normal settlement automatically at that sealed value; deferred jurisdictions follow their graduated release path. An SDN address match is a terminal minting denial. Provenance recording remains available.
+Unknown location, unresolved regional evidence or unavailable screening holds minting for automatic re-evaluation without changing the act's sealed value. Jurisdiction-blocked acts remain held until the original jurisdiction's policy permits release, then enter normal settlement automatically at that sealed value; deferred jurisdictions follow their graduated release path. An SDN address match is a terminal minting denial. Provenance recording remains available. Before a swap between networks, we check the location of your current IP address, the wallet addresses in the swap and your registered wallet addresses against the sanctions rules we use for minting. We refuse the swap if the location or an address is sanctioned or cannot be checked. A delay that applies only to minting does not prevent a swap.
 
 We may retain historical or prospective PVT-related processing fields derived from the acts the relay prices. These fields are accounting and settlement metadata, not evidence that settlement occurred or that a particular PVT amount, settlement time, or market value is guaranteed. Depending on the event, this may include:
 
@@ -284,7 +284,7 @@ The relay runs on Google Cloud and stores its data in Firestore; push notificati
 
 ### 7.3 Swap Aggregators
 
-When you perform token swaps, quote and transaction data is shared, through the relay, with third-party decentralized exchange aggregators and bridges (0x, Jupiter, LI.FI, and Mayan) to obtain pricing and execute trades. This includes token types, amounts, and wallet addresses.
+When you perform token swaps, quote and transaction data is shared, through the relay, with third-party decentralized exchange aggregators and bridges (0x, Jupiter, LI.FI, and Mayan) to obtain pricing and execute trades. This includes token types, amounts, and wallet addresses. We request a quote from LI.FI only after these checks pass and we have recorded your IP address and the request time. We do not send your IP address to LI.FI.
 
 ### 7.4 Blockchain Networks
 
@@ -383,6 +383,7 @@ While we strive to protect your information, no method of transmission or storag
 - **Human promise relay data:** Subject to 30-day expiry and purge rules, rather than deletion immediately after delivery
 - **Leaderboard and directory data:** Retained while the agent wallet is active; cached data expires automatically
 - **Support communications:** Email is handled outside the app and relay data stores; contact hello@provian.ai for access or deletion requests
+- **LI.FI quotes.** For each quote we request from LI.FI, we keep only your IP address and the request time in an encrypted record for 30 days. The record contains no wallet, account or swap details, so Delete All Data cannot find it earlier. It expires automatically and we delete it.
 
 Because most sensitive data is stored locally on your device, data retention is largely under your control. Uninstalling removes app-container data, but iOS Keychain items, including the wallet seed, can survive uninstall. Encrypted cloud backups and relay records also persist under their own retention rules. Use the in-app deletion controls to remove the local data they cover. On-chain data is permanent.
 

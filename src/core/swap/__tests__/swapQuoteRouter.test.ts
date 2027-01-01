@@ -71,6 +71,17 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('a pick across EVM chains is never a same-chain 0x swap', () => {
+    it('passes a cross-chain refusal to the screen without affecting the next same-chain quote', async () => {
+        mocks.proxyFetch.mockResolvedValue({ ok: false, status: 451, json: async () => ({ code: 'swap_location_refused' }) });
+        mocks.fetch.mockResolvedValue(zeroxAnswer(ethToUsdcBase));
+        const req = { fromAsset: evm('Base', 'ETH'), toAsset: evm('Arbitrum', 'USDC'), amount: '0.01',
+            slippage: 0.5, evmAddress: TAKER, solanaAddress: SOL_ADDR };
+        await expect(quoteSwap(req)).rejects.toMatchObject({ code: 'swap_location_refused' });
+        expect(zeroxCalls()).toHaveLength(0);
+        expect(await quoteSwap({ ...req, toAsset: evm('Base', 'USDC') })).toMatchObject({ provider: '0x' });
+        expect(mocks.proxyFetch).toHaveBeenCalledTimes(1);
+    });
+
     it('RED: USDC on Base → ETH on Arbitrum is asked of LI.FI for Arbitrum; 0x (which would quote Base USDC → Base ETH) is never called', async () => {
         mocks.fetch.mockResolvedValue(zeroxAnswer(usdcToWethBase)); // what the old path got back
         mocks.proxyFetch.mockResolvedValue(lifiNoRoute);

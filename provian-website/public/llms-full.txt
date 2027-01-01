@@ -2253,6 +2253,8 @@ registry and duplicate gates or as operational holds:
 
 **Location observations and deletion.** Authenticated sessions resolve country and, where needed, subdivision from the connection IP using the relay’s bundled offline database; the relay does not accept a client-declared country. It keeps one encrypted latest observation per wallet, with the database version and observation time, without storing the raw IP in that observation. Delete All Data erases the session and mutable geographic copies in retained earnings records. The exception is a jurisdiction- or sanctions-held or denied mint: the required compliance record is retained for ten calendar years from that mint’s original hold or denial, then deleted. Retries, reason changes and later sessions do not restart the clock. The hourly erasure process and session TTL enforce deletion while preserving sealed economics and mint-once ownership (`core/jurisdiction/location-retention.ts`, `location-copy-erasure.ts`, `mint-compliance.ts`; Privacy Policy §§4.4, 9 and 11.2).
 
+For each quote we request from LI.FI, we separately keep only the IP address and request time in an encrypted record for 30 days. This record names no account or wallet and contains no swap details. Delete All Data cannot find it earlier. It expires automatically and is deleted.
+
 Record-time gate order (`monetary-accounting.ts:991-1090`): evidence state → canonical event →
 **session lineage when the named policy requires it (the five completion types have optional lineage)** → applicable registry disposition → self/shared
 beneficial ownership (`record_only`) → **exact duplicate
@@ -3421,7 +3423,9 @@ Tokens per chain are listed in [§9.6](#96-supported-assets). Solana's address d
 same single BIP-39 seed via ed25519 SLIP-0010 (`m/44'/501'/0'/0'`), so one seed restores every
 chain. There is no PVT and no minting on Solana — both stay on Base.
 
-**Swaps.** Same-chain EVM swaps route through 0x and same-chain Solana swaps through Jupiter (any
+**Swaps.** Before requesting a quote between networks, the relay checks the location of the current IP address, both wallet addresses in the swap and your registered wallet addresses against the sanctions rules used for minting. A sanctioned location or address stops the swap. If a check or the encrypted record write fails, the swap also stops. A minting deferral alone does not stop it.
+
+Same-chain EVM swaps route through 0x and same-chain Solana swaps through Jupiter (any
 two Solana tokens, Token-2022 included; BONK, JUP, WIF and PYUSD are offered as destinations and
 show once held). Any pair across chains — Solana⇄EVM, and Base⇄Arbitrum⇄Optimism — goes
 through LI.FI on Mayan Swift v2; the route is chosen by chain inequality. Ethereum mainnet is not

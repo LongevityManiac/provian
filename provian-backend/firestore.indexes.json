@@ -4357,6 +4357,17 @@
       ]
     },
     {
+      "collectionGroup": "lifi_requests_v1",
+      "fieldPath": "*",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "lifi_requests_v1",
+      "fieldPath": "expire_at",
+      "ttl": true,
+      "indexes": []
+    },
+    {
       "collectionGroup": "wallet_jurisdiction_sessions_v1",
       "fieldPath": "expire_at",
       "ttl": true,

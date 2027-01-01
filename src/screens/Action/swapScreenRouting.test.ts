@@ -219,3 +219,10 @@ describe('SwapScreen — review gate (source scan)', () => {
         expect(found).toContain('a new quote must close an open review');
     });
 });
+
+it('shows a check refusal only for the current quote and translates its key', () => {
+    const src = readFileSync(SWAP_SCREEN, 'utf8');
+    const banner = /if \(!current\(\)\) return;\s*setQuote\(null\);\s*setQuoteError\(t\(error instanceof SwapCheckError \? error.messageKey/;
+    expect(src).toMatch(banner);
+    expect(src.replace('error.messageKey', "'swap.noRoute'")).not.toMatch(banner);
+});

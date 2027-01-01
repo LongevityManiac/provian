@@ -18,9 +18,8 @@ import { withBiometricAction, assertBiometricAction, type BiometricAction } from
  * same seed). Funds are never custodied by Provian or the relay.
  *
  * Money-safety: assertWalletEnabled + biometric-gated keys, and the quote's amounts are what the
- * SendScreen-style review shows before signing. If no route exists (e.g. an illiquid token like
- * PVT), or the relay refuses the quote, the quote is null and the swap fails closed — never a
- * fabricated/mock execution.
+ * SendScreen-style review shows before signing. LI.FI screening refusals raise SwapCheckError
+ * for the screen. Other failures and missing routes return null.
  */
 
 import { ethers } from 'ethers';
@@ -66,6 +65,18 @@ import {
 } from './solanaSwapGuard';
 import { translate } from '../../i18n/translate';
 
+
+const refusals = {
+    451: { code: 'swap_location_refused', messageKey: 'swap.locationRefused' },
+    403: { code: 'swap_wallet_refused', messageKey: 'swap.walletRefused' },
+    503: { code: 'swap_check_unavailable', messageKey: 'swap.checkUnavailable' },
+} as const;
+
+export class SwapCheckError extends Error {
+    constructor(readonly code: string, readonly messageKey: string) {
+        super(code);
+    }
+}
 
 /** SwapQuote-compatible object (matches SwapService.SwapQuote). */
 export interface CrossChainSwapQuote {
@@ -424,11 +435,16 @@ class CrossChainSwapEngine {
         try {
             const res = await ProxyConfig.proxyFetch('lifi', `quote?${query.toString()}`, { method: 'GET' });
             if (!res.ok) {
-                // 404 = no route (illiquid pair), 502 = relay refused an unverifiable fee. Fail closed.
+                if (res.status === 451 || res.status === 403 || res.status === 503) {
+                    const { code } = await res.json() as { code?: unknown };
+                    const refusal = refusals[res.status];
+                    if (code === refusal.code) throw new SwapCheckError(code, refusal.messageKey);
+                }
                 return null;
             }
             quote = (await res.json()) as LifiQuote;
-        } catch {
+        } catch (error) {
+            if (error instanceof SwapCheckError) throw error;
             return null;
         }
 

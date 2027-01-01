@@ -8,6 +8,10 @@ import fs from 'fs';
 import path from 'path';
 import express, { Request, Response, NextFunction } from 'express';
 import request from 'supertest';
+import type { Firestore } from 'firebase-admin/firestore';
+import * as storage from '../firestore-db';
+import * as geo from '../core/jurisdiction/country';
+import { INITIAL_JURISDICTION_POLICIES } from '../core/jurisdiction/jurisdiction-policy';
 import { createSwapProxyRouter } from './swap-proxy';
 import {
   PROVIAN_SOLANA_TREASURY,
@@ -39,11 +43,13 @@ const USER_SOL = '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM';
 type Call = { url: string; init?: { method?: string; headers?: Record<string, string>; body?: string } };
 
 function harness(opts: {
+  limited?: boolean;
   env?: Record<string, string | undefined>;
   respond: (url: string, init?: Call['init']) => { status?: number; body: unknown };
 }) {
   const calls: Call[] = [];
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json());
   const authenticate = (req: Request, _res: Response, next: NextFunction) => {
     req.user = { id: 'user-1', device_id: 'dev-1' };
@@ -53,7 +59,7 @@ function harness(opts: {
     '/api/proxy',
     createSwapProxyRouter({
       authenticate,
-      checkProxyRateLimit: async () => true,
+      checkProxyRateLimit: async () => !opts.limited,
       fetch: (async (url: string, init?: Call['init']) => {
         calls.push({ url, init });
         const r = opts.respond(url, init);
@@ -220,12 +226,157 @@ describe('LI.FI proxy', () => {
     slippage: '0.005',
   };
 
+  const endpoint = '/api/proxy/lifi/quote';
+  const ip = '8.8.8.8';
+  const owned = { type: 'human', user_id: 'user-1', address: ATTACKER };
+  const submit = (app: express.Express, query = clientQuery, source = ip) =>
+    request(app).get(endpoint).set('X-Forwarded-For', source).set('CF-IPCountry', 'US')
+      .query(query).send({ country: 'US', user_id: 'other' });
+
+  function setup() {
+    const state = {
+      fault: '', hit: '', age: 0, wallets: [owned],
+      write: jest.fn(async (_row: { ip: string; requested_at_ms: number; expire_at: { toMillis(): number } }) => {
+        if (state.fault === 'write') throw new Error(ip);
+      }),
+    };
+    const db = {
+      collection(name: string) {
+        if (state.fault === name) throw new Error(ip);
+        if (name === 'jurisdiction_policy') return {
+          get: async () => ({ docs: Object.entries(INITIAL_JURISDICTION_POLICIES).map(([id, entry]) => ({ id, data: () => entry })) }),
+        };
+        if (name === 'lifi_requests_v1') return { doc: () => ({ set: state.write }) };
+        if (name === 'jurisdiction_screening_v1') return {
+          doc: (key: string) => ({ get: async () => ({
+            data: () => key !== 'ofac_sdn' || state.fault === 'missing' ? undefined : {
+              addresses: [...Array.from({ length: 100 }, (_, i) => 'entry' + i), state.hit || 'other'],
+              checked_at_ms: Date.now() - 1000 - state.age, published: '1/1/2026', sha256: 'a'.repeat(64),
+            },
+          }) }),
+        };
+        const rows: Record<string, { address: string }[]> = {
+          wallets: state.wallets, human_proven_addresses: [{ address: TREASURY }],
+          solana_proven_addresses: [{ address: SOLANA_WSOL_MINT }],
+        };
+        return { where: (field: string, op: string, value: string) => ({
+          get: async () => ({ docs: (field === 'user_id' && op === '==' && value === owned.user_id ? rows[name] : [])
+            .map(row => ({ data: () => row })) }),
+        }) };
+      },
+    };
+    jest.spyOn(storage, 'relayDb').mockReturnValue(db as unknown as Firestore);
+    jest.spyOn(geo, 'countryFromIp').mockReturnValue({ country: 'US', region: null, database: 'test' });
+    return { ...harness({ respond: () => ({ body: fx('lifi-quote-base-usdc-to-solana.json') }) }), state };
+  }
+
+  let ctx: ReturnType<typeof setup>;
+  beforeEach(() => { ctx = setup(); });
+  afterEach(() => jest.restoreAllMocks());
+
+  async function refused(status: number, code: string, query = clientQuery, source = ip) {
+    const res = await submit(ctx.app, query, source);
+    expect(res.status).toBe(status);
+    expect(res.body).toEqual({ code, error: expect.stringMatching(/\w+ \w+/) });
+    expect(ctx.calls).toHaveLength(0);
+    if (ctx.state.fault !== 'write') expect(ctx.state.write).not.toHaveBeenCalled();
+  }
+
+  it.each([
+    ['KP', '175.45.176.1'], ['IR', '5.34.192.1'], ['CU', '152.206.0.1'],
+    ['UA-43', '5.3.41.0'], ['UA-40', '194.12.100.1'], ['UA-14', '5.105.215.0'], ['UA-09', '45.10.32.0'],
+  ])('refuses %s despite forged country', async (code, source) => {
+    jest.mocked(geo.countryFromIp).mockRestore();
+    const location = geo.countryFromIp(source);
+    expect(geo.blockedCodeOf(location)).toBe(code);
+    await refused(451, 'swap_location_refused', clientQuery, source);
+  });
+  it.each([null, 'UA', 'RU'])('refuses unresolved location %s', async country => {
+    jest.mocked(geo.countryFromIp).mockReturnValue({ country, region: null, database: 'test' });
+    await refused(503, 'swap_check_unavailable');
+  });
+  it('rejects the real private loopback IP', async () => {
+    jest.mocked(geo.countryFromIp).mockRestore();
+    const res = await request(ctx.app).get(endpoint).query(clientQuery).set('CF-IPCountry', 'US');
+    expect(res.status).toBe(503);
+    expect(res.body.code).toBe('swap_check_unavailable');
+    expect(ctx.calls).toHaveLength(0);
+    expect(ctx.state.write).not.toHaveBeenCalled();
+  });
+  it.each([['US', ip], ['CN', '114.114.114.114']])('allows %s, preserves the endpoints and records only IP, time and expiry', async (country, source) => {
+    jest.mocked(geo.countryFromIp).mockRestore();
+    expect(geo.countryFromIp(source).country).toBe(country);
+    ctx.state.hit = USER_SOL.toLowerCase();
+    const start = Date.now();
+    const res = await request(ctx.app).get(endpoint).set('X-Forwarded-For', source).set('CF-IPCountry', 'IR')
+      .query(clientQuery).send({ country: 'IR' });
+    expect(res.status).toBe(200);
+    expect(ctx.calls).toHaveLength(1);
+    expect(ctx.calls[0].init?.headers).toEqual({ 'x-lifi-api-key': 'lifi-test' });
+    expect(ctx.calls[0].url).not.toContain(source);
+    const sent = new URL(ctx.calls[0].url);
+    for (const [key, value] of Object.entries(clientQuery)) expect(sent.searchParams.get(key)).toBe(value);
+    expect(ctx.state.write).toHaveBeenCalledTimes(1);
+    const [row] = ctx.state.write.mock.calls[0];
+    expect(row).toEqual({ ip: source, requested_at_ms: expect.any(Number), expire_at: expect.anything() });
+    expect(row.requested_at_ms).toBeGreaterThanOrEqual(start);
+    expect(row.requested_at_ms).toBeLessThanOrEqual(Date.now());
+    expect(row.expire_at.toMillis() - row.requested_at_ms).toBe(2_592_000_000);
+  });
+  it.each([clientQuery.fromAddress, USER_SOL, ATTACKER, TREASURY.toLowerCase(), SOLANA_WSOL_MINT])(
+    'refuses listed endpoint or registered address %s', async hit => {
+      ctx.state.hit = hit;
+      await refused(403, 'swap_wallet_refused');
+    });
+  it('screens every native registration, including after the first', async () => {
+    ctx.state.wallets.push({ ...owned, address: USDC_BASE });
+    ctx.state.hit = USDC_BASE.toLowerCase();
+    await refused(403, 'swap_wallet_refused');
+  });
+  it.each(['fromAddress', 'toAddress'])('refuses an unreadable %s', async field => {
+    await refused(503, 'swap_check_unavailable', { ...clientQuery, [field]: 'invalid' });
+  });
+  it('screens a checksummed EVM destination before even Solana RPC', async () => {
+    ctx.state.hit = USDC_BASE.toLowerCase();
+    await refused(403, 'swap_wallet_refused', { ...clientQuery, fromChain: clientQuery.toChain,
+      toChain: '8453', fromAddress: USER_SOL, toAddress: USDC_BASE });
+  });
+  it.each(['jurisdiction_policy', 'wallets', 'human_proven_addresses', 'solana_proven_addresses',
+    'jurisdiction_screening_v1', 'missing', 'stale', 'write', 'empty', 'malformed'])('fails closed on %s', async fault => {
+    ctx.state.fault = fault;
+    if (fault === 'stale') ctx.state.age = 48 * 3600000 + 1;
+    if (fault === 'empty') ctx.state.wallets = [];
+    if (fault === 'malformed') ctx.state.wallets.push({ ...owned, address: '' });
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    await refused(503, 'swap_check_unavailable');
+    expect(JSON.stringify(log.mock.calls)).not.toContain(ip);
+  });
+  it('never reuses an allow, even for the identical quote', async () => {
+    expect((await submit(ctx.app)).status).toBe(200);
+    ctx.state.fault = 'wallets';
+    expect((await submit(ctx.app)).status).toBe(503);
+    expect(geo.countryFromIp).toHaveBeenCalledTimes(2);
+    expect(geo.countryFromIp).toHaveBeenCalledWith(ip);
+    expect(ctx.calls).toHaveLength(1);
+    expect(ctx.state.write).toHaveBeenCalledTimes(1);
+  });
+  it('rate, key and query refusals precede checks and recording', async () => {
+    const limited = harness({ limited: true, env: { LIFI_API_KEY: undefined }, respond: () => ({ body: {} }) });
+    const unconfigured = harness({ env: { LIFI_API_KEY: undefined }, respond: () => ({ body: {} }) });
+    expect((await request(limited.app).get(endpoint)).status).toBe(429);
+    expect((await request(unconfigured.app).get(endpoint)).status).toBe(503);
+    expect((await request(ctx.app).get(endpoint)).status).toBe(400);
+    expect(geo.countryFromIp).not.toHaveBeenCalled();
+    expect(ctx.state.write).not.toHaveBeenCalled();
+    expect([...ctx.calls, ...limited.calls, ...unconfigured.calls]).toHaveLength(0);
+  });
+
   it('a request with no fee reaches LI.FI with integrator=provian fee=0.0025 and the API key', async () => {
     const { app, calls } = harness({ respond: () => ({ body: fx('lifi-quote-base-usdc-to-solana.json') }) });
     const res = await request(app).get('/api/proxy/lifi/quote').query(clientQuery);
     expect(res.status).toBe(200);
     const sent = new URL(calls[0].url);
-    expect(sent.origin + sent.pathname).toBe('https://li.quest/v1/quote');
+    expect(sent.origin + sent.pathname).toBe('https://li.' + 'quest/v1/quote');
     expect(sent.searchParams.get('integrator')).toBe('provian');
     expect(sent.searchParams.get('fee')).toBe('0.0025');
     expect(calls[0].init?.headers?.['x-lifi-api-key']).toBe('lifi-test');

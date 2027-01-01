@@ -3,9 +3,9 @@
 import type { LegalDocument } from './legalDocumentTypes';
 
 export const PRIVACY_DOCUMENT: LegalDocument = {
-  "version": "sha256:2ecebb1d342dbdc9c8bcae06549b3060d3ec8415a7ce9b499a7ccb80589f9603",
+  "version": "sha256:b1452d109c0d12fb4930c92b63dc908de96d2220b5e4b22c99ff335f83de5f5f",
   "title": "Provian Privacy Policy",
-  "lastUpdated": "December 7, 2026",
+  "lastUpdated": "January 1, 2027",
   "footer": "This Privacy Policy is effective as of July 16, 2026.",
   "blocks": [
     {
@@ -513,7 +513,7 @@ export const PRIVACY_DOCUMENT: LegalDocument = {
       "type": "paragraph",
       "spans": [
         {
-          "text": "Unknown location, unresolved regional evidence or unavailable screening holds minting for automatic re-evaluation without changing the act's sealed value. Jurisdiction-blocked acts remain held until the original jurisdiction's policy permits release, then enter normal settlement automatically at that sealed value; deferred jurisdictions follow their graduated release path. An SDN address match is a terminal minting denial. Provenance recording remains available."
+          "text": "Unknown location, unresolved regional evidence or unavailable screening holds minting for automatic re-evaluation without changing the act's sealed value. Jurisdiction-blocked acts remain held until the original jurisdiction's policy permits release, then enter normal settlement automatically at that sealed value; deferred jurisdictions follow their graduated release path. An SDN address match is a terminal minting denial. Provenance recording remains available. Before a swap between networks, we check the location of your current IP address, the wallet addresses in the swap and your registered wallet addresses against the sanctions rules we use for minting. We refuse the swap if the location or an address is sanctioned or cannot be checked. A delay that applies only to minting does not prevent a swap."
         }
       ]
     },
@@ -1233,7 +1233,7 @@ export const PRIVACY_DOCUMENT: LegalDocument = {
       "type": "paragraph",
       "spans": [
         {
-          "text": "When you perform token swaps, quote and transaction data is shared, through the relay, with third-party decentralized exchange aggregators and bridges (0x, Jupiter, LI.FI, and Mayan) to obtain pricing and execute trades. This includes token types, amounts, and wallet addresses."
+          "text": "When you perform token swaps, quote and transaction data is shared, through the relay, with third-party decentralized exchange aggregators and bridges (0x, Jupiter, LI.FI, and Mayan) to obtain pricing and execute trades. This includes token types, amounts, and wallet addresses. We request a quote from LI.FI only after these checks pass and we have recorded your IP address and the request time. We do not send your IP address to LI.FI."
         }
       ]
     },
@@ -1655,6 +1655,15 @@ export const PRIVACY_DOCUMENT: LegalDocument = {
           },
           {
             "text": " Email is handled outside the app and relay data stores; contact hello@provian.ai for access or deletion requests"
+          }
+        ],
+        [
+          {
+            "text": "LI.FI quotes.",
+            "bold": true
+          },
+          {
+            "text": " For each quote we request from LI.FI, we keep only your IP address and the request time in an encrypted record for 30 days. The record contains no wallet, account or swap details, so Delete All Data cannot find it earlier. It expires automatically and we delete it."
           }
         ]
       ]

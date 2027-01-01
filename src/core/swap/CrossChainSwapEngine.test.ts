@@ -25,7 +25,8 @@ vi.mock('../wallet/SeedManager', () => ({ default: {} }));
 vi.mock('../chains/solana/SolanaRpc', () => ({ default: { getAccountInfoDirect: vi.fn(async () => null) } }));
 vi.mock('../AppModeManager', () => ({ assertWalletEnabled: vi.fn() }));
 
-import engine from './CrossChainSwapEngine';
+import engine, { SwapCheckError } from './CrossChainSwapEngine';
+import en from '../../i18n/locales/en.json';
 import { jupiterSwapTxBase64 } from './__tests__/jupiterRouteIx';
 import { evmWord, lifiSwiftTxBase64 } from './__tests__/swiftOrderIx';
 import { EVM_EVM, REQUIRED, assetOf, relayAnswer, type EvmEvmCapture } from './__tests__/evmEvmFixtures';
@@ -226,6 +227,30 @@ describe('CrossChainSwapEngine — LI.FI (Solana ⇄ EVM) through the relay', ()
             evmAddress: EVM_ADDR, solanaAddress: SOL_ADDR,
         });
         expect(q).toBeNull();
+    });
+
+    it.each([
+        [451, 'swap_location_refused', "Swaps between networks aren't available where you are."],
+        [403, 'swap_wallet_refused', "This swap can't go ahead. One of the wallet addresses we checked is on a US sanctions list."],
+        [503, 'swap_check_unavailable', "We couldn't check your location or wallet, so this swap was stopped. Turn off any VPN and try again."],
+    ] as const)('carries %s to the localized swap banner', async (status, code, message) => {
+        mocks.proxyFetch.mockResolvedValue({ ok: false, status, json: async () => ({ code, error: 'untrusted text' }) });
+        const result = await engine.getQuote({
+            fromAsset: SOL, toAsset: USDC_BASE, amount: '1', slippage: 0.5,
+            evmAddress: EVM_ADDR, solanaAddress: SOL_ADDR,
+        }).catch((error: unknown) => error);
+        if (!(result instanceof SwapCheckError)) throw new Error('expected a swap check refusal');
+        expect(result.code).toBe(code);
+        const messages: Record<string, string> = en.swap;
+        expect(messages[result.messageKey.slice('swap.'.length)]).toBe(message);
+    });
+
+    it.each([[404, 'swap_wallet_refused'], [503, 'SERVICE_UNAVAILABLE'], [403, 'swap_location_refused']])('keeps ordinary %s failures as no route', async (status, code) => {
+        mocks.proxyFetch.mockResolvedValue({ ok: false, status, json: async () => ({ code }) });
+        expect(await engine.getQuote({
+            fromAsset: SOL, toAsset: USDC_BASE, amount: '1', slippage: 0.5,
+            evmAddress: EVM_ADDR, solanaAddress: SOL_ADDR,
+        })).toBeNull();
     });
 
     it('FAIL CLOSED: returns null on no route / relay refusal', async () => {

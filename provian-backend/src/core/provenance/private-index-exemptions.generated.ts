@@ -164,6 +164,10 @@ export const PRIVATE_LOOKUP_EXEMPTIONS: Readonly<Record<string, readonly string[
   "jobs": [
     "body"
   ],
+  "lifi_requests_v1": [
+    "*",
+    "expire_at"
+  ],
   "meter_act_keys_v1": [
     "_meter_key_page",
     "batch_hash",
