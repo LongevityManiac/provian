@@ -16,7 +16,7 @@ export interface HardwareNotChecked {
 
 export type HardwarePartKind = 'tpm2_quote' | 'gcp_confidential_token' | 'amd_sev_snp';
 
-/** The machine, as the signer's certificate or token names it. Absent where it names none. */
+/** The machine, as the signer's certificate or token names it. */
 export interface HardwareMachine {
   readonly project_id?: string;
   readonly project_number?: string;
@@ -79,7 +79,7 @@ export interface TokenFields {
   readonly image_digest: string | null;
 }
 
-/** One signed report, checked. */
+/** One signed report, checked. What the report claims (`machine` and below) is there only when every check passed. */
 export interface HardwarePartResult {
   readonly kind: HardwarePartKind;
   /** Every check below passed. */
@@ -91,7 +91,7 @@ export interface HardwarePartResult {
   readonly checks: readonly HardwareCheck[];
   readonly not_checked: readonly HardwareNotChecked[];
   readonly machine?: HardwareMachine;
-  /** sha256 fingerprint of the pinned root the signer's certificate reached. */
+  /** sha256 fingerprint of the root the signer's certificate reached. */
   readonly root_fingerprint?: string;
   /** sha256 over the signing key (SubjectPublicKeyInfo). */
   readonly signer_key_sha256?: string;
@@ -128,6 +128,14 @@ export class Checks {
     return ok;
   }
   get ok(): boolean { return this.list.length > 0 && this.list.every((c) => c.ok); }
+}
+
+/** What a report claims about its machine and its signer. */
+export type PartFacts = Pick<HardwarePartResult, 'machine' | 'root_fingerprint' | 'signer_key_sha256' | 'pcrs' | 'snp' | 'token'>;
+
+/** A part's result. A failed part claims nothing: its facts are left out, so none is taken for a checked one. */
+export function partResult(about: Pick<HardwarePartResult, 'kind' | 'platform' | 'signed_by'>, checks: Checks, notChecked: readonly HardwareNotChecked[], facts: PartFacts): HardwarePartResult {
+  return { ...about, ...(checks.ok ? facts : {}), verified: checks.ok, checks: checks.list, not_checked: notChecked };
 }
 
 /** Strict base64 (or base64url): null for anything `Buffer.from` would quietly cut short. */

@@ -11,7 +11,7 @@
  */
 import crypto from 'crypto';
 import { AMD_TRUST_ANCHORS, parseAmdAnchors, type AmdProduct, type AmdTrustAnchor } from './amd-roots';
-import { Checks, type HardwareNotChecked, type HardwarePartResult, type SnpFields, type SnpTcb } from './evidence';
+import { Checks, partResult, type HardwareNotChecked, type HardwarePartResult, type PartFacts, type SnpFields, type SnpTcb } from './evidence';
 import { findExtensionValue, parseCertificate, readTlv, spkiSha256, verifyChainToPinnedRoot } from './x509';
 
 export const SNP_REPORT_BYTES = 0x4a0;
@@ -141,19 +141,20 @@ export function vcekUrl(report: SnpReport, product: AmdProduct): string {
 
 const NOT_CHECKED: readonly HardwareNotChecked[] = [
   { item: 'certificate_revocation', why: 'AMD\'s revocation list was not fetched' },
-  { item: 'firmware_freshness', why: 'the firmware versions are given under snp.tcb; whether they are the newest, or new enough, was not judged' },
-  { item: 'measurement_policy', why: 'the launch measurement is given under snp.measurement; it was not compared with an expected value' },
+  { item: 'firmware_freshness', why: 'whether the firmware versions (snp.tcb) are the newest, or new enough, was not judged' },
+  { item: 'measurement_policy', why: 'the launch measurement (snp.measurement) was not compared with an expected value' },
 ];
 
 export function verifySnpReport(
   input: { readonly report: Buffer | null; readonly vcek: unknown },
   ctx: { readonly nonce: Buffer; readonly nowMs: number; readonly anchors?: readonly AmdTrustAnchor[] },
 ): HardwarePartResult {
-  const checks = new Checks();
-  const done = (extra: Partial<HardwarePartResult> = {}): HardwarePartResult => ({
-    kind: 'amd_sev_snp', platform: 'AMD SEV-SNP virtual machine', signed_by: 'AMD: the processor\'s own key (VCEK)',
-    ...extra, verified: checks.ok, checks: checks.list, not_checked: NOT_CHECKED,
-  });
+  const checks = new Checks(), own = ctx.anchors !== undefined;
+  const notChecked: HardwareNotChecked[] = [...NOT_CHECKED];
+  const done = (facts: PartFacts = {}): HardwarePartResult => partResult({
+    kind: 'amd_sev_snp', platform: 'AMD SEV-SNP virtual machine',
+    signed_by: own ? 'the processor\'s own key (VCEK), certified by the root you named' : 'AMD: the processor\'s own key (VCEK)',
+  }, checks, notChecked, facts);
 
   const r = input.report && parseSnpReport(input.report);
   if (!r) { checks.add('report_format', false, `not a SEV-SNP report of ${SNP_REPORT_BYTES} bytes`); return done(); }
@@ -167,15 +168,16 @@ export function verifySnpReport(
   let root: string | undefined;
   if (!vcek) checks.add('certificate_chain', false, 'the chip\'s certificate (VCEK) is missing or unreadable');
   else {
-    let why = 'no AMD root is pinned';
+    const none = 'no AMD root is given';
+    let why = none;
     for (const a of parseAmdAnchors(ctx.anchors ?? AMD_TRUST_ANCHORS)) {
       const chain = verifyChainToPinnedRoot(vcek, [a.ask], [a.ark], ctx.nowMs);
       // Exactly VCEK, ASK, ARK. A certificate the root signed directly is another kind of key.
       if (chain.ok && chain.depth === 2) { product = a.product; root = chain.rootFingerprint ?? undefined; break; }
       // The generation that did issue it says why it fails; the others only say it is not theirs.
-      if (why === 'no AMD root is pinned' || vcek.checkIssued(a.ask)) why = chain.ok ? 'not issued by the intermediate' : chain.reason;
+      if (why === none || vcek.checkIssued(a.ask)) why = chain.ok ? 'not issued by the intermediate' : chain.reason;
     }
-    checks.add('certificate_chain', product !== null, product ? `VCEK, ASK, ARK-${product}: reaches the pinned AMD root` : why);
+    checks.add('certificate_chain', product !== null, product ? `VCEK, ASK, ARK-${product}: reaches ${own ? 'the root you named' : 'the pinned AMD root'}` : why);
   }
 
   if (vcek && product) {
@@ -204,6 +206,8 @@ export function verifySnpReport(
   const bit = (n: bigint): boolean => ((r.policy >> n) & 1n) === 1n;
   const debug = bit(19n);
   checks.add('debug_disabled', !debug, debug ? 'the guest policy lets the host read this machine\'s memory (debug)' : 'the guest policy forbids debugging');
+  if (bit(18n)) notChecked.push({ item: 'migration_agent', why: 'the guest policy lets a migration agent move this machine and its keys to another host. Whether one is attached, and which, was not judged' });
+  notChecked.push({ item: 'privilege_level', why: `the report was asked for at privilege level (VMPL) ${r.vmpl} of 0 to 3; 0 is the most trusted. Which one should ask is your policy to apply` });
 
   // Without a certificate to name the generation, the processor's own family and model say how to read the versions.
   const layout = product ?? (r.cpuid && amdProductOf(r.cpuid.family, r.cpuid.model));

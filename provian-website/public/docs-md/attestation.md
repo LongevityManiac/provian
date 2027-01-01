@@ -78,7 +78,7 @@ sudo env TPM2TOOLS_TCTI=device:/dev/tpmrm0 provian attest --nonce <nonce> --out 
 
 The SEV-SNP report is read through the kernel (`/sys/kernel/config/tsm/report`, Linux 6.7 or newer). On an older kernel, install AMD's [`snpguest`](https://github.com/virtee/snpguest) and it is used instead.
 
-`attest` makes up to two requests to other servers. It fetches the certificate of the key's issuer from the address in Google's certificate. If the host did not supply the processor's certificate, it fetches that from AMD, and the address names the processor's id and firmware versions.
+`attest` makes up to two requests to other servers. It fetches the certificate of the key's issuer from the address in Google's certificate, over https. If it can't, a note says so and whether the report can still be checked: the checker carries the issuers Google uses now. If the host did not supply the processor's certificate, it fetches that from AMD, and the address names the processor's id and firmware versions.
 
 If you write your own collector, these cost us time:
 
@@ -106,7 +106,9 @@ If you write your own collector, these cost us time:
 }
 ```
 
-At least one of `tpm`, `snp` and `token` is there. `nonce` and `collected_at_ms` are notes from the machine and are not checked or trusted. The checker also takes the `hardware_witness` of a Provenance Envelope; the nonce is then the one that envelope binds.
+At least one of `tpm`, `snp` and `token` is there. `nonce` and `collected_at_ms` are notes from the machine and are not checked or trusted. A report longer than 1 MB (1,048,576 characters) is refused.
+
+The checker also takes the `hardware_witness` of a Provenance Envelope, which has a `scheme` in place of `format`. The nonce is then the one that envelope binds. It holds one report, so one that holds parts of another kind too is refused.
 
 ## The answer
 
@@ -134,19 +136,21 @@ At least one of `tpm`, `snp` and `token` is there. `nonce` and `collected_at_ms`
 
 `verified` is true only when every check of every part passed. One bad part fails the whole report. Anything missing or unreadable is a failure. `not_checked` is part of the answer: read it.
 
+What a report claims is given only when its part passed: `machine`, `pcrs`, `snp`, `token`, `root_fingerprint` and `signer_key_sha256` are missing from a part that failed.
+
 ## What each check proves
 
 **TPM quote**
 
 | Check | If it passes |
 |---|---|
-| `certificate_chain` | The key's certificate leads to Google's EK/AK root, which is pinned by fingerprint in the package. |
+| `certificate_chain` | The key's certificate leads to Google's EK/AK root, which is pinned by fingerprint in the package. Every certificate on the way belongs to a certificate authority, and the key may sign. |
 | `key_match` | The key that signed is the key in the certificate. |
 | `signature` | The quote was not changed. A SHA-1 signature is refused. |
 | `nonce` | The quote was made after you chose the nonce. |
-| `pcr_selection` | At least one boot register is covered. |
+| `pcr_selection` | At least one of registers 0 to 7 is covered. Any program can reset registers 16 and 23, so they are not enough. |
 | `pcr_values` | The raw register values hash to the quoted digest. Compare them with the values you expect. |
-| `machine_identity` | Google's certificate names this project, zone and instance as a production machine. |
+| `machine_identity` | Google's certificate names this project, zone and instance, and says that it is a production machine. |
 
 It does not prove that memory is encrypted, or what started on the machine unless you compare the registers. Registers 0 to 7 cover the firmware and the boot settings.
 
@@ -164,20 +168,26 @@ It does not prove that memory is encrypted, or what started on the machine unles
 
 `snp.measurement` is a hash of what the machine started with, and `snp.tcb` holds the firmware versions. Neither is judged. Compare them with the values you accept.
 
+Two more things are listed in `not_checked` for you to judge. `privilege_level` is the level (VMPL) the report was asked for at, where 0 is the most trusted. `migration_agent` is there when the policy lets another machine move this one and its keys to another host.
+
 AMD's roots were fetched from `kdsintf.amd.com` and are pinned by fingerprint.
 
 **Attestation token**
 
 | Check | If it passes |
 |---|---|
-| `issuer`, `signature` | Google's attestation service signed it, with a key Google publishes now. |
+| `issuer`, `signature` | Google's attestation service signed it, with a key Google publishes. Keys are fetched again after an hour. If Google can't be reached, those from up to six hours ago still count. |
 | `validity` | It has not run out. |
 | `nonce` | It was made after you chose the nonce. |
 | `audience` | It was made for you, not for someone else who passed it on. The default is `provian-attest`. Use `--audience` on both sides to set your own. |
 | `debug_disabled` | It is not a debug image, whose operator can change what runs. |
 | `hardware` | Google names confidential hardware. |
 
-`token.image_digest` says which container ran. It is not compared with anything.
+`token.image_digest` says which container ran. It is not compared with anything. If Google says that secure boot was off, or does not say, `secure_boot` is in `not_checked`.
+
+## Your own roots
+
+From code, `trust: { tpmRoots }` or `trust: { amdRoots }` replaces the pinned roots with yours. The answer then says that the signer leads to a root you named. Under your own TPM root a certificate that names no machine passes, with `machine_identity` in `not_checked`.
 
 ## What is never checked
 
@@ -188,4 +198,17 @@ AMD's roots were fetched from `kdsintf.amd.com` and are pinned by fingerprint.
 
 ## Provian's own check
 
-The relay checks the same TPM quotes and tokens when a Provenance Envelope carries one, with the same code. Two things differ for tokens. The relay does not compare the audience, and it records a debug image instead of refusing it. The relay does not read SEV-SNP reports.
+The relay checks the same TPM quotes and tokens when a Provenance Envelope carries one. The code that reads certificates, signatures and tokens is the same. The relay accepts more than this checker does:
+
+| | This checker | The relay |
+|---|---|---|
+| Token: audience | Must be yours | Not compared |
+| Token: debug image | Refused | Accepted and recorded |
+| Token: hardware | Must be confidential | Any model Google names, and recorded |
+| Token: past its end | Refused | Accepted for 5 more minutes |
+| Quote: signed over SHA-1 | Refused | Accepted |
+| Quote: registers | At least one of 0 to 7 | Any, or none |
+| Quote: raw register values | Must hash to the quoted digest | Not read |
+| Quote: the machine in the certificate | Must be a production machine | Not read |
+
+The relay does not read SEV-SNP reports.

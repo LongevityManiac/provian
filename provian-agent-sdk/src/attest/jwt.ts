@@ -70,22 +70,32 @@ export function jwtTimeValid(payload: Record<string, unknown>, nowMs: number, sk
 
 export type JwksFetch = (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
-const jwksCache = new Map<string, { keys: Jwk[]; fetchedAtMs: number }>();
+const jwksCache = new Map<string, { keys: Jwk[]; fetchedAtMs: number; askedAtMs: number }>();
 const JWKS_TTL_MS = 60 * 60 * 1000;
+/** While the key endpoint fails, keys read up to this long ago still count. After that none do: one may have been withdrawn. */
+const JWKS_STALE_MAX_MS = 6 * 60 * 60 * 1000;
+/** A token naming a key not in a fresh set may make one new request this often, whoever sent it. */
+const JWKS_NEW_KEY_MS = 60 * 1000;
 
-export async function fetchJwks(url: string, fetchImpl: JwksFetch, nowMs: number): Promise<Jwk[] | null> {
+/** The keys published at `url`, cached for an hour. `kid`: the key wanted, asked for again when it is new. */
+export async function fetchJwks(url: string, fetchImpl: JwksFetch, nowMs: number, kid?: unknown): Promise<Jwk[] | null> {
   const cached = jwksCache.get(url);
-  if (cached && nowMs - cached.fetchedAtMs < JWKS_TTL_MS) return cached.keys;
+  const age = cached ? nowMs - cached.fetchedAtMs : Infinity;
+  if (cached && age < JWKS_TTL_MS) {
+    if (selectJwk(cached.keys, kid) || typeof kid !== 'string' || nowMs - cached.askedAtMs < JWKS_NEW_KEY_MS) return cached.keys;
+    cached.askedAtMs = nowMs;
+  }
+  const kept = cached && age < JWKS_STALE_MAX_MS ? cached.keys : null;
   try {
     const res = await fetchImpl(url);
-    if (!res.ok) return cached?.keys ?? null;
+    if (!res.ok) return kept;
     const body = await res.json() as { keys?: unknown };
-    if (!Array.isArray(body.keys)) return null;
+    if (!Array.isArray(body.keys)) return kept;
     const keys = body.keys.filter((k): k is Jwk => typeof k === 'object' && k !== null && typeof (k as Jwk).kty === 'string');
-    jwksCache.set(url, { keys, fetchedAtMs: nowMs });
+    jwksCache.set(url, { keys, fetchedAtMs: nowMs, askedAtMs: nowMs });
     return keys;
   } catch {
-    return cached?.keys ?? null;
+    return kept;
   }
 }
 

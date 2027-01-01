@@ -2,6 +2,7 @@
 import crypto from 'crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { collectHardwareReport, verifyHardwareReport, type HardwareSources } from './index';
+import { GCE_CVM_AK_LEAF_PEM, GCE_CVM_AK_PUBLIC_TPMT_B64, GCE_CVM_QUOTE_B64, GCE_CVM_SIGNATURE_B64 } from './gce-cvm-ak-sample.test-support';
 import { readTsmReport, vcekFromTable, type TsmFs } from './collect';
 import { makeCert, snpReport, snpWorld, tpmQuote, withTempDir, type SnpWorld, type TestCert } from './synthetic.test-support';
 import { parseCertificate } from './x509';
@@ -45,6 +46,20 @@ describe('collectHardwareReport', () => {
     expect(never.report?.tpm).toBeDefined();
     expect(never.report?.tpm?.pcrs).toBeUndefined();
     expect(never.notes.join('\n')).toContain('kept changing');
+  });
+
+  it('fetches the issuer\'s certificate once, and says so when it is missing', async () => {
+    const inter = makeCert(tmp.dir, 'inter', 'secp384r1', root), low = makeCert(tmp.dir, 'low', 'prime256v1', inter);
+    const asked: Array<readonly string[] | undefined> = [];
+    const from = (chain: string[]): HardwareSources['quote'] => async (nonceHex, _selection, issuers) => { asked.push(issuers); return { scheme: 'tpm2_quote', nonce_binding: 'body_sha256', ...tpmQuote(low.key, Buffer.from(nonceHex, 'hex'), values()), ak_cert_chain: chain }; };
+    const whole = await collectHardwareReport({ nonce: NONCE, sources: { ...none, quote: from([low.pem, inter.pem]), pcrs: () => bytes(values(9)) } });
+    expect(asked).toEqual([undefined, [inter.pem], [inter.pem]]);
+    expect(whole.notes.join('\n')).not.toContain('issuer');
+    const bare = await collectHardwareReport({ nonce: NONCE, sources: { ...none, quote: from([low.pem]), pcrs: () => bytes(values()) } });
+    expect(bare.notes.join('\n')).toContain('cannot be verified until it is added to tpm.ak_cert_chain');
+    // The one Google uses now comes with the checker.
+    const google: HardwareSources['quote'] = async () => ({ scheme: 'tpm2_quote', nonce_binding: 'body_sha256', quote: GCE_CVM_QUOTE_B64, signature: GCE_CVM_SIGNATURE_B64, ak_public: GCE_CVM_AK_PUBLIC_TPMT_B64, ak_cert_chain: [GCE_CVM_AK_LEAF_PEM] });
+    expect((await collectHardwareReport({ nonce: NONCE, sources: { ...none, quote: google } })).notes.join('\n')).toContain('can still be verified');
   });
 
   it('asks AMD for a certificate the host did not give, by the report\'s own processor or this machine\'s', async () => {

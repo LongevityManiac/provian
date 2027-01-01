@@ -9,8 +9,10 @@
  * The TPM and token verifiers are the relay's own files, kept byte-identical
  * (`scripts/check-attest-parity.sh`). This module asks them for the verdict and adds what a reader needs:
  * every check with its reason, the machine named in the certificate, and a list of what was not checked.
- * It also refuses more than the relay does: a token for another audience or from a debug image, a quote
- * signed over SHA-1, raw PCR values that do not hash to the quoted digest.
+ * It also refuses more than the relay does. Tokens: another audience, a debug image, hardware that is not
+ * confidential, or any time past the expiry (the relay allows 5 minutes). Quotes: a SHA-1 signature, no
+ * boot register, a machine Google does not call a production one, or raw PCR values that do not hash to
+ * the quoted digest.
  *
  * It fails closed: anything missing, unreadable or unknown is a failed check, never a pass. It proves what
  * the machine is and that it answered your nonce. It says nothing about the work done on it.
@@ -18,7 +20,7 @@
 import crypto from 'crypto';
 import { guardedFetcher } from '../guarded-fetch';
 import type { HostResolver } from '../egress-guard';
-import { Checks, isRecord, strictBase64, type HardwareMachine, type HardwareNotChecked, type HardwarePartResult, type HardwareReportVerification, type HardwareTrust, type TokenFields } from './evidence';
+import { Checks, isRecord, partResult, strictBase64, type HardwareMachine, type HardwareNotChecked, type HardwarePartKind, type HardwarePartResult, type HardwareReportVerification, type HardwareTrust, type PartFacts, type TokenFields } from './evidence';
 import { verifyGcpConfidential } from './gcp-confidential';
 import { gceIdentityOf } from './gce-identity';
 import { decodeJwt, str } from './jwt';
@@ -26,7 +28,7 @@ import { GCP_CONFIDENTIAL_ISSUER, rootsForScheme, shippedIntermediatesFor } from
 import { verifySnpReport } from './snp';
 import { parseTpmsAttestQuote, parseTpmtPublic, parseTpmtSignature, verifyTpm2Quote } from './tpm2';
 import type { HardwareVerifyContext, HardwareWitnessInput } from './types';
-import { parseCertificate, spkiSha256, spkiSha256OfKey, verifyChainToPinnedRoot } from './x509';
+import { findExtensionValue, parseCertificate, readTlv, spkiSha256, spkiSha256OfKey, verifyChainToPinnedRoot } from './x509';
 
 export const HARDWARE_REPORT_FORMAT = 'provian.hardware-report.v1';
 /** The audience `provian attest` asks Google's token for, and the one expected here unless you name another. */
@@ -73,7 +75,11 @@ export interface VerifyHardwareReportOptions {
   readonly resolveHost?: HostResolver;
 }
 
+/** The longest report read, as JSON text. */
+export const MAX_REPORT_CHARS = 1 << 20;
 const FETCH_TIMEOUT_MS = 10_000;
+/** The registers a PC's firmware and boot measure into. 16 and 23 can be reset by any program. */
+const BOOT_REGISTERS: ReadonlySet<string> = new Set(['0', '1', '2', '3', '4', '5', '6', '7']);
 const PCR_BYTES: Readonly<Record<string, number>> = { sha1: 20, sha256: 32, sha384: 48, sha512: 64 };
 const CONFIDENTIAL_HARDWARE: ReadonlySet<string> = new Set(['GCP_AMD_SEV', 'GCP_AMD_SEV_ES', 'GCP_AMD_SEV_SNP', 'GCP_INTEL_TDX']);
 
@@ -119,6 +125,23 @@ export function pcrDigestMatches(tpm: { readonly quote: string; readonly signatu
   return quote !== null && got !== null && 'digest' in got && got.digest.equals(quote.pcrDigest);
 }
 
+/** Whether the certificate names a machine that counts. Null: nothing to judge, under a root of the caller's own. */
+export function machineIdentityCheck(identity: HardwareMachine | null | 'malformed', ownRoot: boolean): { ok: boolean; detail: string } | null {
+  if (identity === 'malformed') return { ok: false, detail: 'the machine named in the certificate could not be read' };
+  if (identity === null) return ownRoot ? null : { ok: false, detail: 'the certificate does not name a machine' };
+  if (identity.production === false) return { ok: false, detail: 'Google marks this machine as not production' };
+  if (identity.production === undefined && !ownRoot) return { ok: false, detail: 'the certificate does not say that this is a production machine' };
+  return { ok: true, detail: `${identity.instance_name}, project ${identity.project_id}, ${identity.zone}` };
+}
+
+/** Whether a certificate's key may sign data: key usage, where the certificate names any, must include digitalSignature. */
+function maySign(der: Buffer): boolean {
+  const value = findExtensionValue(der, '2.5.29.15');
+  if (!value) return true;
+  const bits = readTlv(value, 0);
+  return bits !== null && bits.tag === 0x03 && bits.length >= 2 && (value[bits.start + 1] & 0x80) !== 0;
+}
+
 function verifyTpm(input: Record<string, unknown>, nonce: Buffer, nowMs: number, trust: HardwareTrust): HardwarePartResult {
   const checks = new Checks();
   const notChecked: HardwareNotChecked[] = [
@@ -133,7 +156,7 @@ function verifyTpm(input: Record<string, unknown>, nonce: Buffer, nowMs: number,
     platform: own ? 'TPM 2.0' : 'Google Compute Engine virtual machine (vTPM)',
     signed_by: own ? 'the certificate authority you named' : 'Google: a virtual TPM key certified by Google\'s EK/AK CA, not by the chip maker',
   };
-  const done = (extra: Partial<HardwarePartResult> = {}): HardwarePartResult => ({ ...base, ...extra, verified: checks.ok, checks: checks.list, not_checked: notChecked });
+  const done = (facts: PartFacts = {}): HardwarePartResult => partResult(base, checks, notChecked, facts);
 
   const quoteRaw = strictBase64(input.quote), sigRaw = strictBase64(input.signature), akRaw = strictBase64(input.ak_public);
   const chain = Array.isArray(input.ak_cert_chain) && input.ak_cert_chain.length > 0 && input.ak_cert_chain.length <= 8 ? input.ak_cert_chain : null;
@@ -146,7 +169,8 @@ function verifyTpm(input: Record<string, unknown>, nonce: Buffer, nowMs: number,
   const roots = own ? (trust.tpmRoots ?? []).map((p) => parseCertificate(p)).filter((c): c is crypto.X509Certificate => c !== null) : rootsForScheme('tpm2_quote', {});
   const intermediates = [...certs.slice(1).filter((c): c is crypto.X509Certificate => c !== null), ...(own ? [] : shippedIntermediatesFor('tpm2_quote'))];
   const path = verifyChainToPinnedRoot(leaf, intermediates, roots, nowMs);
-  checks.add('certificate_chain', path.ok, path.ok ? `reaches the ${own ? 'root you named' : 'pinned Google EK/AK CA Root'} in ${path.depth} step${path.depth === 1 ? '' : 's'}` : path.reason);
+  const signer = maySign(leaf.raw);
+  checks.add('certificate_chain', path.ok && signer, path.ok && !signer ? 'the certificate is for a key that may not sign' : path.ok ? `reaches the ${own ? 'root you named' : 'pinned Google EK/AK CA Root'} in ${path.depth} step${path.depth === 1 ? '' : 's'}` : path.reason);
   const match = spkiSha256OfKey(ak.key) === spkiSha256(leaf);
   checks.add('key_match', match, match ? 'the quoting key is the certified key' : 'the quoting key is not the key in the certificate');
 
@@ -162,8 +186,9 @@ function verifyTpm(input: Record<string, unknown>, nonce: Buffer, nowMs: number,
   const fresh = quote.extraData.equals(nonce);
   checks.add('nonce', fresh, fresh ? 'the quote carries your nonce' : 'the quote carries another nonce');
 
-  const registers = quotedRegisters(quote.pcrSelection).reduce((n, q) => n + q.registers.length, 0);
-  checks.add('pcr_selection', registers > 0, registers > 0 ? `quotes ${quote.pcrSelection}` : 'quotes no PCR');
+  const quoted = quotedRegisters(quote.pcrSelection).flatMap((q) => q.registers);
+  const boot = quoted.some((r) => BOOT_REGISTERS.has(r));
+  checks.add('pcr_selection', boot, boot ? `quotes ${quote.pcrSelection}` : quoted.length ? 'quotes none of the boot registers, 0 to 7' : 'quotes no PCR');
   let values: PcrValues | undefined;
   if (input.pcrs === undefined) notChecked.push({ item: 'pcr_values', why: 'the raw PCR values were not given, so only their digest is known' });
   else {
@@ -173,12 +198,12 @@ function verifyTpm(input: Record<string, unknown>, nonce: Buffer, nowMs: number,
     if (same && 'values' in got) values = got.values;
   }
 
-  const identity = gceIdentityOf(leaf.raw);
-  if (identity === null) notChecked.push({ item: 'machine_identity', why: 'the certificate does not name a machine' });
-  else {
-    const named = identity !== 'malformed' && identity.production !== false;
-    checks.add('machine_identity', named, identity === 'malformed' ? 'the machine named in the certificate could not be read'
-      : named ? `${identity.instance_name}, project ${identity.project_id}, ${identity.zone}` : 'Google marks this machine as not production');
+  // What a certificate says counts only once its chain holds.
+  const identity = path.ok ? gceIdentityOf(leaf.raw) : null;
+  if (path.ok) {
+    const named = machineIdentityCheck(identity, own);
+    if (named) checks.add('machine_identity', named.ok, named.detail);
+    else notChecked.push({ item: 'machine_identity', why: 'the certificate does not name a machine' });
   }
 
   // The relay's own verifier, over the same bytes. It must agree.
@@ -194,17 +219,18 @@ function verifyTpm(input: Record<string, unknown>, nonce: Buffer, nowMs: number,
   });
 }
 
-const seconds = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v * 1000 : null);
+/** A token's time in ms, or null when it is not one a date can hold. */
+const seconds = (v: unknown): number | null => (typeof v === 'number' && Math.abs(v * 1000) <= 8.64e15 ? v * 1000 : null);
 
 async function verifyToken(raw: unknown, nonce: Buffer, nowMs: number, audience: string, fetchImpl: HardwareVerifyContext['fetch']): Promise<HardwarePartResult> {
   const checks = new Checks();
-  const notChecked: readonly HardwareNotChecked[] = [
+  const notChecked: HardwareNotChecked[] = [
     { item: 'hardware_evidence', why: 'Google checked the machine\'s own evidence and says so in the token; the evidence itself is not in it' },
-    { item: 'image_policy', why: 'the container image digest is given under token.image_digest; it was not compared with an expected value' },
+    { item: 'image_policy', why: 'the container image digest (token.image_digest) was not compared with an expected value' },
     { item: 'support_status', why: 'whether Google still supports this image version was not judged' },
   ];
   const base = { kind: 'gcp_confidential_token' as const, signed_by: 'Google: its Confidential Computing attestation service' };
-  const done = (platform: string, extra: Partial<HardwarePartResult> = {}): HardwarePartResult => ({ ...base, platform, ...extra, verified: checks.ok, checks: checks.list, not_checked: notChecked });
+  const done = (platform: string, facts: PartFacts = {}): HardwarePartResult => partResult({ ...base, platform }, checks, notChecked, facts);
   const token = typeof raw === 'string' && raw.length <= 64 * 1024 ? raw.trim() : '';
   const jwt = token ? decodeJwt(token) : null;
   if (!checks.add('report_format', jwt !== null, jwt ? 'a signed token' : 'not a token') || !jwt) return done('Google Confidential Computing');
@@ -233,6 +259,8 @@ async function verifyToken(raw: unknown, nonce: Buffer, nowMs: number, audience:
   const confidential = model !== null && CONFIDENTIAL_HARDWARE.has(model);
   checks.add('hardware', confidential, confidential ? model : model ? `${model.slice(0, 60)} is not confidential hardware known here` : 'the token names no hardware');
 
+  if (p.secboot !== true) notChecked.push({ item: 'secure_boot', why: p.secboot === false ? 'the token says that secure boot was off. That is not refused: it is your policy to apply' : 'the token does not say whether secure boot was on' });
+
   const sub = (v: unknown, k: string): Record<string, unknown> => (isRecord(v) && isRecord(v[k]) ? v[k] : {});
   const gce = sub(p.submods, 'gce'), software = str(p.swname);
   const named: Array<[keyof HardwareMachine, string | null]> = [['project_id', str(gce.project_id)], ['project_number', str(gce.project_number)], ['zone', str(gce.zone)], ['instance_id', str(gce.instance_id)], ['instance_name', str(gce.instance_name)]];
@@ -247,23 +275,50 @@ async function verifyToken(raw: unknown, nonce: Buffer, nowMs: number, audience:
   });
 }
 
+/** The fields of a `hardware_witness` slot, by its scheme. */
+const WITNESS_FIELDS: ReadonlyMap<string, readonly string[]> = new Map([
+  ['tpm2_quote', ['scheme', 'nonce_binding', 'quote', 'signature', 'ak_public', 'ak_cert_chain', 'pcrs']],
+  ['gcp_confidential_space', ['scheme', 'nonce_binding', 'token']],
+]);
+/** What a slot of one scheme must not hold: a part that would go unchecked. */
+const SIGNED_PARTS = ['format', 'tpm', 'snp', 'token', 'quote'];
+const keysOutside = (report: Record<string, unknown>, known: readonly string[]): string[] => Object.keys(report).filter((k) => !known.includes(k)).map((k) => k.slice(0, 40));
+
 /** A file's parts, or why it holds none. */
 function partsOf(report: unknown): { tpm?: Record<string, unknown>; snp?: Record<string, unknown>; token?: unknown; unread: string[] } | { error: string } {
   if (!isRecord(report)) return { error: 'the report is not a JSON object' };
   if (report.scheme !== undefined) {
-    if (report.scheme === 'tpm2_quote') return { tpm: report, unread: [] };
-    if (report.scheme === 'gcp_confidential_space') return { token: report.token ?? null, unread: [] };
-    return { error: `reports of the kind ${String(report.scheme).slice(0, 40)} are not verified here` };
+    if (typeof report.scheme !== 'string') return { error: 'the scheme is not text' };
+    const fields = WITNESS_FIELDS.get(report.scheme);
+    if (!fields) return { error: `reports of the kind ${report.scheme.slice(0, 40)} are not verified here` };
+    const other = SIGNED_PARTS.find((k) => k in report && !fields.includes(k));
+    if (other) return { error: `a report with the scheme ${report.scheme} can't hold ${other} too` };
+    const unread = keysOutside(report, fields);
+    return report.scheme === 'tpm2_quote' ? { tpm: report, unread } : { token: report.token ?? null, unread };
   }
   if (report.format !== HARDWARE_REPORT_FORMAT) return { error: `the format is not ${HARDWARE_REPORT_FORMAT}` };
-  const known = ['format', 'nonce', 'collected_at_ms', 'tpm', 'snp', 'token'];
-  const unread = Object.keys(report).filter((k) => !known.includes(k)).map((k) => k.slice(0, 40));
+  const unread = keysOutside(report, ['format', 'nonce', 'collected_at_ms', 'tpm', 'snp', 'token']);
   if (report.tpm === undefined && report.snp === undefined && report.token === undefined) return { error: 'the report holds nothing signed' };
   return {
     ...(report.tpm === undefined ? {} : { tpm: isRecord(report.tpm) ? report.tpm : {} }),
     ...(report.snp === undefined ? {} : { snp: isRecord(report.snp) ? report.snp : {} }),
     ...(report.token === undefined ? {} : { token: report.token }), unread,
   };
+}
+
+/** The report as the plain JSON a file would hold, or why it can't be read. */
+function plainJson(report: unknown): { value: unknown } | { error: string } {
+  let text: string | undefined;
+  try { text = JSON.stringify(report); } catch { text = undefined; }
+  if (text === undefined) return { error: 'the report is not JSON' };
+  return text.length > MAX_REPORT_CHARS ? { error: 'the report is too large to be a hardware report' } : { value: JSON.parse(text) as unknown };
+}
+
+/** One part's result. A part no verifier could get through (a key of an unknown kind, say) is a failed part. */
+async function partOrFailed(kind: HardwarePartKind, platform: string, check: () => HardwarePartResult | Promise<HardwarePartResult>): Promise<HardwarePartResult> {
+  try { return await check(); } catch {
+    return { kind, platform, signed_by: 'nobody: the report could not be read', verified: false, checks: [{ check: 'report_format', ok: false, detail: 'the report holds something that could not be read' }], not_checked: [] };
+  }
 }
 
 /**
@@ -276,14 +331,16 @@ export async function verifyHardwareReport(report: HardwareReportInput | unknown
   const result = (reason: string, parts: readonly HardwarePartResult[], notChecked: readonly HardwareNotChecked[]): HardwareReportVerification => ({
     verified: parts.length > 0 && parts.every((p) => p.verified), reason, nonce: nonce.toString('hex'), checked_at_ms: nowMs, parts, not_checked: notChecked,
   });
-  const given = partsOf(report);
+  const plain = plainJson(report);
+  const given = 'error' in plain ? plain : partsOf(plain.value);
   if ('error' in given) return result(given.error, [], []);
 
   const get = guardedFetcher(options.fetch, options.resolveHost);
   const parts: HardwarePartResult[] = [];
-  if (given.tpm) parts.push(verifyTpm(given.tpm, nonce, nowMs, trust));
-  if (given.snp) parts.push(verifySnpReport({ report: strictBase64(given.snp.report), vcek: given.snp.vcek }, { nonce, nowMs, anchors: trust.amdRoots }));
-  if (given.token !== undefined) parts.push(await verifyToken(given.token, nonce, nowMs, options.audience ?? DEFAULT_ATTEST_AUDIENCE, (url) => get(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })));
+  const { tpm, snp, token } = given;
+  if (tpm) parts.push(await partOrFailed('tpm2_quote', 'TPM 2.0', () => verifyTpm(tpm, nonce, nowMs, trust)));
+  if (snp) parts.push(await partOrFailed('amd_sev_snp', 'AMD SEV-SNP virtual machine', () => verifySnpReport({ report: strictBase64(snp.report), vcek: snp.vcek }, { nonce, nowMs, anchors: trust.amdRoots })));
+  if (token !== undefined) parts.push(await partOrFailed('gcp_confidential_token', 'Google Confidential Computing', () => verifyToken(token, nonce, nowMs, options.audience ?? DEFAULT_ATTEST_AUDIENCE, (url) => get(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }))));
 
   const notChecked: HardwareNotChecked[] = [
     { item: 'work', why: 'a report says what the machine is. It does not say what ran on it, or that any work was good' },

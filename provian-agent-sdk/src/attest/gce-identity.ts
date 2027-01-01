@@ -25,8 +25,8 @@ function items(buf: Buffer): Item[] | null {
 }
 
 const text = (i: Item | undefined): string | null => (i?.tag === 0x0c && i.value.length > 0 ? i.value.toString('utf8') : null);
-/** A non-negative INTEGER as decimal: an instance id does not fit a JavaScript number. */
-const decimal = (i: Item | undefined): string | null => (i?.tag === 0x02 && i.value.length > 0 && !(i.value[0] & 0x80) ? BigInt(`0x${i.value.toString('hex')}`).toString() : null);
+/** A non-negative INTEGER of at most 64 bits as decimal: an instance id does not fit a JavaScript number. */
+const decimal = (i: Item | undefined): string | null => (i?.tag === 0x02 && i.value.length > 0 && i.value.length <= 9 && !(i.value[0] & 0x80) ? BigInt(`0x${i.value.toString('hex')}`).toString() : null);
 
 /** The machine, null when the certificate names none, or `malformed`. */
 export function gceIdentityOf(certificate: Buffer): HardwareMachine | null | 'malformed' {

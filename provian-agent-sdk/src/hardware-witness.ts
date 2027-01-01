@@ -19,7 +19,7 @@ import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from 'fs
 import { tmpdir } from 'os';
 import { join } from 'path';
 import http from 'http';
-import { validateEgressTarget } from './egress-guard';
+import { validateEgressTarget, type HostResolver } from './egress-guard';
 
 export type HardwareScheme =
   | 'tpm2_quote'
@@ -171,17 +171,32 @@ export function parseRsaAkTemplate(tmpl: Buffer): { attrs: string; keyBits: numb
   }
 }
 
-async function fetchAiaIssuer(leafPem: string): Promise<string | null> {
+/**
+ * Where to fetch the certificate of `leaf`'s issuer. Google names it with an http address in its own
+ * storage, which serves the same file over https; any other address stays as written, and the egress
+ * guard refuses one that is not https.
+ */
+export function issuerAddress(leaf: X509Certificate): string | null {
+  const named = leaf.infoAccess?.match(/CA Issuers - URI:(\S+)/)?.[1];
+  if (!named) return null;
+  try {
+    const url = new URL(named);
+    if (url.protocol === 'http:' && url.port === '' && url.hostname.endsWith('.storage.googleapis.com')) url.protocol = 'https:';
+    return url.toString();
+  } catch { return null; }
+}
+
+export async function fetchAiaIssuer(leafPem: string, net: { fetchFn?: typeof globalThis.fetch; resolveHost?: HostResolver } = {}): Promise<string | null> {
   try {
     const cert = new X509Certificate(leafPem);
-    const uri = cert.infoAccess?.match(/CA Issuers - URI:(\S+)/)?.[1];
+    const uri = issuerAddress(cert);
     if (!uri) return null;
     // Security Invariant #6: every SDK fetch site goes through the egress guard — HTTPS only,
     // private/loopback/link-local/metadata hosts blocked, resolve-and-re-check. The URI comes
     // from bytes in an NV index, i.e. from the host, so it is never trusted as a destination.
-    const egress = await validateEgressTarget(uri, { resolveHost: egressResolver(uri) });
+    const egress = await validateEgressTarget(uri, { resolveHost: net.resolveHost ?? egressResolver(uri) });
     if (!egress.ok) return null;
-    const res = await fetch(uri, { signal: AbortSignal.timeout(5_000), redirect: 'error' });
+    const res = await (net.fetchFn ?? fetch)(uri, { signal: AbortSignal.timeout(5_000), redirect: 'error' });
     if (!res.ok) return null;
     const body = Buffer.from(await res.arrayBuffer());
     const pem = body.subarray(0, 10).toString('utf8').includes('BEGIN') ? body.toString('utf8') : derToPem(body);

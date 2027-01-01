@@ -114,7 +114,7 @@
       "group": "build",
       "description": "How to ask a confidential machine’s hardware to sign a nonce, how anyone can check the answer without an account, and what each check does and does not prove.",
       "sourcePath": "docs/ATTESTATION.md",
-      "sizeKB": 9
+      "sizeKB": 11
     },
     {
       "slug": "contributing",

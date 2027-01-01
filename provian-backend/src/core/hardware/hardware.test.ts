@@ -7,8 +7,8 @@
 import { describe, it, expect, beforeAll } from '@jest/globals';
 import crypto, { X509Certificate, type webcrypto } from 'crypto';
 import * as x509 from '@peculiar/x509';
-import { PINNED_ROOT_FINGERPRINTS, pinnedRootsFor, GCP_CONFIDENTIAL_ISSUER, GCP_CONFIDENTIAL_OIDC_DISCOVERY } from './roots';
-import { certFingerprintSha256, parseCertificate, findExtensionValue, oidToDer, spkiSha256, verifyChainToPinnedRoot } from './x509';
+import { PINNED_ROOT_FINGERPRINTS, pinnedRootsFor, shippedIntermediatesFor, GCP_CONFIDENTIAL_ISSUER, GCP_CONFIDENTIAL_OIDC_DISCOVERY } from './roots';
+import { certFingerprintSha256, parseCertificate, parsePemBundle, findExtensionValue, oidToDer, spkiSha256, verifyChainToPinnedRoot } from './x509';
 import { decodeCbor, encodeCbor } from './cbor';
 import { hardwareBindingNonce, canonicalJson } from './binding';
 import { admitHardwareWitness, sealedHardwareWitness, actorKeyFingerprints } from './admit';
@@ -16,7 +16,7 @@ import { parseNvidiaReport, verifyNvidiaCc } from './nvidia-cc';
 import { NVIDIA_HOPPER_SAMPLE_REPORT_HEX, NVIDIA_HOPPER_SAMPLE_CERT_CHAIN_PEM } from './__fixtures__/nvidia-hopper-sample';
 import { GCE_CVM_BINDING_NONCE_HEX, GCE_CVM_QUOTE_B64, GCE_CVM_SIGNATURE_B64, GCE_CVM_AK_PUBLIC_TPMT_B64, GCE_CVM_AK_LEAF_PEM, GCE_CVM_AK_ISSUER_PEM, GCE_CVM_SAMPLE_NOW_MS } from './__fixtures__/gce-cvm-ak-sample';
 import { verifyTpm2Quote } from './tpm2';
-import { resetJwksCacheForTests } from './jwt';
+import { fetchJwks, resetJwksCacheForTests } from './jwt';
 import { resetGcpDiscoveryForTests } from './gcp-confidential';
 import { registerAppAttestKey, appAttestRegistrationNonce, appleAssertionDepsFor } from './app-attest-register';
 import {
@@ -392,6 +392,59 @@ describe('admission + sealing', () => {
     expect(verifyChainToPinnedRoot(leaf, [root], [], NOW).reason).toBe('no_pinned_root');
     expect(findExtensionValue(Buffer.from(leaf.raw), '2.5.29.19')).not.toBeNull(); // basicConstraints present
     expect(decodeCbor(encodeCbor(['a', 1, Buffer.from([1, 2])]))).toEqual(['a', 1, Buffer.from([1, 2])]);
+  });
+});
+
+describe('x509 chain — only a CA issues (the path every scheme takes)', () => {
+  const real = (pems: readonly string[]): X509Certificate[] => pems.map((p) => parseCertificate(p)!);
+  it('GREEN: the real chains this relay admits still reach their pinned roots, and every pinned or shipped issuer is a CA', () => {
+    const nv = parsePemBundle(NVIDIA_HOPPER_SAMPLE_CERT_CHAIN_PEM);
+    expect(verifyChainToPinnedRoot(nv[0], nv.slice(1), pinnedRootsFor('nvidia_cc'), NOW)).toMatchObject({ ok: true });
+    const [leaf, issuer] = real([GCE_CVM_AK_LEAF_PEM, GCE_CVM_AK_ISSUER_PEM]);
+    expect(verifyChainToPinnedRoot(leaf, [issuer], pinnedRootsFor('tpm2_quote'), GCE_CVM_SAMPLE_NOW_MS)).toMatchObject({ ok: true, depth: 2 });
+    expect(verifyChainToPinnedRoot(leaf, shippedIntermediatesFor('tpm2_quote'), pinnedRootsFor('tpm2_quote'), GCE_CVM_SAMPLE_NOW_MS)).toMatchObject({ ok: true, depth: 2 });
+    for (const c of [...PINNED_ROOT_FINGERPRINTS.map((r) => parseCertificate(r.pem)!), ...shippedIntermediatesFor('tpm2_quote'), ...nv.slice(1)]) expect(c.ca).toBe(true);
+  });
+  it('RED: a certified signing key, or a CA past its path length, issues nothing', async () => {
+    const rootKey = await genKey('p384'), aKey = await genKey('p256'), bKey = await genKey('p256'), cKey = await genKey('p256');
+    const root = await mkRoot('r', rootKey);
+    const signer = await mkLeaf('signer', aKey, root, rootKey), forged = await mkLeaf('forged', bKey, signer, aKey);
+    expect(verifyChainToPinnedRoot(signer, [], [root], NOW).ok).toBe(true);
+    expect(verifyChainToPinnedRoot(forged, [signer], [root], NOW)).toMatchObject({ ok: false, reason: 'issuer_is_not_a_ca' });
+    const limited = async (pathLength: number) => {
+      const alg = { name: 'ECDSA', hash: 'SHA-384' };
+      const made = await x509.X509CertificateGenerator.create({
+        serialNumber: '07', subject: 'CN=top', issuer: root.subject, notBefore: new Date(NOW - 86_400_000), notAfter: new Date(NOW + 86_400_000),
+        signingAlgorithm: alg, publicKey: aKey.pair.publicKey, signingKey: rootKey.pair.privateKey, extensions: [new x509.BasicConstraintsExtension(true, pathLength, true)],
+      });
+      const top = new X509Certificate(made.toString('pem')), mid = await mkLeaf('mid', bKey, top, aKey, [], true), leaf = await mkLeaf('leaf', cKey, mid, bKey);
+      return verifyChainToPinnedRoot(leaf, [top, mid], [root], NOW);
+    };
+    expect(await limited(0)).toMatchObject({ ok: false, reason: 'issuer_path_length_exceeded' });
+    expect(await limited(1)).toMatchObject({ ok: true, depth: 3 });
+  });
+});
+
+describe('signing keys read over the network', () => {
+  const URL_ = 'https://keys.example/jwks', HOUR = 3_600_000;
+  const set = (...kids: string[]) => okJson({ keys: kids.map((kid) => ({ kty: 'RSA', kid })) });
+  it('are kept an hour, and six at most while the endpoint fails', async () => {
+    resetJwksCacheForTests();
+    const down = async (): Promise<never> => { throw new Error('offline'); };
+    expect(await fetchJwks(URL_, async () => set('a'), NOW, 'a')).toHaveLength(1);
+    expect(await fetchJwks(URL_, down, NOW + 5 * HOUR, 'a')).toHaveLength(1);
+    expect(await fetchJwks(URL_, down, NOW + 7 * HOUR, 'a')).toBeNull();
+    expect(await fetchJwks(URL_, async () => ({ ok: false, status: 503, json: async () => ({}) }), NOW + 7 * HOUR, 'a')).toBeNull();
+  });
+  it('are asked for again when a token names a new one, once a minute at most', async () => {
+    resetJwksCacheForTests();
+    let asked = 0;
+    const from = (...kids: string[]) => async () => { asked += 1; return set(...kids); };
+    await fetchJwks(URL_, from('a'), NOW, 'a');
+    expect(await fetchJwks(URL_, from('a', 'b'), NOW + 61_000, 'b')).toHaveLength(2);
+    for (let n = 0; n < 5; n += 1) await fetchJwks(URL_, from('a', 'b'), NOW + 62_000, `made-up-${n}`);
+    expect(asked).toBe(2);
+    resetJwksCacheForTests();
   });
 });
 

@@ -64,11 +64,27 @@ export interface ChainVerdict {
   readonly depth: number;
 }
 
+/** The most CA certificates that may follow this one on a path (`pathLen`), or null when it sets no limit. Unreadable: none. */
+function pathLimit(cert: X509Certificate): number | null {
+  const value = findExtensionValue(Buffer.from(cert.raw), '2.5.29.19');
+  const outer = value && readTlv(value, 0);
+  if (!value || !outer || outer.tag !== 0x30) return 0;
+  for (let at = outer.start; at < outer.end;) {
+    const item = readTlv(value, at);
+    if (!item || item.end > outer.end) return 0;
+    if (item.tag === 0x02) return item.length === 1 && value[item.start] < 0x80 ? value[item.start] : 0;
+    at = item.end;
+  }
+  return null;
+}
+
 /**
  * Verify leaf → intermediates → one of the PINNED roots. Every link is checked by signature
  * (`verify(issuer.publicKey)`) and issuer/subject name (`checkIssued`), every certificate must be
  * inside its validity window at `nowMs`, and the path must END at a pinned root (a self-signed
- * certificate that is not pinned terminates nothing). Order of `intermediates` is not assumed.
+ * certificate that is not pinned terminates nothing). An intermediate must be a CA (basicConstraints,
+ * and keyCertSign when it names key usages) and keep to its `pathLen`: a certified signing key is not
+ * an issuer. A pinned root is trusted for what it is. Order of `intermediates` is not assumed.
  */
 export function verifyChainToPinnedRoot(
   leaf: X509Certificate,
@@ -82,6 +98,8 @@ export function verifyChainToPinnedRoot(
   const pool = [...intermediates];
   let current = leaf;
   let depth = 0;
+  /** CA certificates already on the path, those issued to themselves aside (RFC 5280, 6.1.4). */
+  let below = 0;
   const seen = new Set<string>([certFingerprintSha256(leaf)]);
   for (;;) {
     // Does a pinned root issue `current`?
@@ -94,15 +112,21 @@ export function verifyChainToPinnedRoot(
     if (depth >= maxDepth) return { ok: false, reason: 'chain_too_deep', rootFingerprint: null, depth };
     // Otherwise find an intermediate that issues it.
     let next: X509Certificate | null = null;
+    let refused: string | null = null;
     for (const c of pool) {
       const fp = certFingerprintSha256(c);
       if (seen.has(fp)) continue;
-      if (current.checkIssued(c) && current.verify(c.publicKey)) { next = c; seen.add(fp); break; }
+      if (!current.checkIssued(c) || !current.verify(c.publicKey)) continue;
+      if (!c.ca) { refused = 'issuer_is_not_a_ca'; continue; }
+      const limit = pathLimit(c);
+      if (limit !== null && below > limit) { refused = 'issuer_path_length_exceeded'; continue; }
+      next = c; seen.add(fp); break;
     }
-    if (next === null) return { ok: false, reason: 'chain_does_not_reach_pinned_root', rootFingerprint: null, depth };
+    if (next === null) return { ok: false, reason: refused ?? 'chain_does_not_reach_pinned_root', rootFingerprint: null, depth };
     if (!validAt(next, nowMs)) return { ok: false, reason: 'intermediate_not_valid_now', rootFingerprint: null, depth };
     current = next;
     depth += 1;
+    if (next.subject !== next.issuer) below += 1;
   }
 }
 

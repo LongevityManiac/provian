@@ -21,6 +21,7 @@ import { guardedFetcher } from '../guarded-fetch';
 import { gcpConfidentialSpaceProvider, tpm2QuoteProvider, type HardwareWitnessInput } from '../hardware-witness';
 import { execFileSync } from '../quiet-child';
 import { parseCertificate } from './x509';
+import { shippedIntermediatesFor } from './roots';
 import { parseTpmsAttestQuote } from './tpm2';
 import { amdProductOf, parseSnpReport, SNP_REPORT_BYTES, vcekUrl } from './snp';
 import { attestationNonce, DEFAULT_ATTEST_AUDIENCE, HARDWARE_REPORT_FORMAT, pcrDigestMatches, type HardwareReport, type PcrValues } from './verify';
@@ -29,7 +30,8 @@ export interface SnpAnswer { readonly report: Buffer; /** The host's certificate
 
 /** Where the collector gets each thing (tests replace them). Null: this machine has none, or it failed. */
 export interface HardwareSources {
-  quote(nonceHex: string, selection: string): Promise<HardwareWitnessInput | null>;
+  /** `issuers`: the issuer certificates an earlier quote of this run came with, so they are fetched once. */
+  quote(nonceHex: string, selection: string, issuers?: readonly string[]): Promise<HardwareWitnessInput | null>;
   /** The registers' values one after another, in the selection's order. */
   pcrs(selection: string): Buffer | null;
   snp(reportData: Buffer): SnpAnswer | null;
@@ -103,7 +105,7 @@ function inTempDir<T>(fn: (dir: string) => T): T {
 const run = (name: string, args: string[]): void => { execFileSync(name, args, { stdio: 'ignore', timeout: 20_000 }); };
 
 const SOURCES: HardwareSources = {
-  quote: (nonceHex, selection) => tpm2QuoteProvider({ pcrSelection: selection })(nonceHex),
+  quote: (nonceHex, selection, issuers) => tpm2QuoteProvider({ pcrSelection: selection, ...(issuers?.length ? { intermediatePems: [...issuers] } : {}) })(nonceHex),
   pcrs: (selection) => inTempDir((dir) => {
     const out = path.join(dir, 'pcrs.bin');
     run('tpm2_pcrread', [selection, '-o', out]);
@@ -137,17 +139,29 @@ async function attempt<T>(name: string, notes: string[], fn: () => T | Promise<T
   try { return await fn(); } catch (err) { notes.push(`${name}: ${err instanceof Error ? err.message.split('\n')[0].slice(0, 200) : 'failed'}`); return null; }
 }
 
+/** A note when the certificate that issued the quoting key's is not in the report. */
+function missingIssuer(chain: readonly string[]): string | null {
+  const leaf = chain.length === 1 ? parseCertificate(chain[0]) : null;
+  if (!leaf) return null;
+  return shippedIntermediatesFor('tpm2_quote').some((c) => leaf.checkIssued(c))
+    ? 'tpm: the certificate of the key\'s issuer could not be fetched. The checker carries that one, so the report can still be verified'
+    : 'tpm: the certificate of the key\'s issuer could not be fetched, and the checker does not carry it, so the report cannot be verified until it is added to tpm.ak_cert_chain';
+}
+
 async function collectTpm(src: HardwareSources, nonceHex: string, registers: readonly number[], notes: string[]): Promise<HardwareReport['tpm'] | null> {
   const selection = `sha256:${registers.join(',')}`;
   let slot: HardwareWitnessInput | null = null;
   // A register can change between the quote and the read, so a pair that does not match is taken again.
   for (let tries = 0; tries < 3; tries += 1) {
-    slot = await attempt('tpm', notes, () => src.quote(nonceHex, selection));
+    const issuers: readonly string[] | undefined = (slot as HardwareWitnessInput | null)?.ak_cert_chain?.slice(1);
+    slot = await attempt('tpm', notes, () => src.quote(nonceHex, selection, issuers));
     const quote = slot?.quote ? parseTpmsAttestQuote(Buffer.from(slot.quote, 'base64')) : null;
     if (!slot || !quote || !slot.signature || !slot.ak_public || !slot.ak_cert_chain) {
       notes.push('tpm: no quote. Run as root with tpm2-tools installed. Only a Confidential VM has a key Google certified; a plain Shielded VM has none');
       return null;
     }
+    const missing = missingIssuer(slot.ak_cert_chain);
+    if (missing) notes.push(missing);
     const part = { quote: slot.quote as string, signature: slot.signature, ak_public: slot.ak_public, ak_cert_chain: slot.ak_cert_chain };
     const raw = await attempt('tpm: PCR values', notes, () => src.pcrs(selection));
     if (!raw || raw.length !== registers.length * PCR_BYTES) { notes.push('tpm: the raw PCR values could not be read, so only their digest is in the report'); return part; }

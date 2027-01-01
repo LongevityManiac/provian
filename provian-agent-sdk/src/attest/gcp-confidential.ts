@@ -6,7 +6,8 @@
  * requested — must equal the binding nonce, hex), `hwmodel` (GCP_AMD_SEV / GCP_INTEL_TDX / …),
  * `swname` (CONFIDENTIAL_SPACE | GCE), `swversion`, `secboot`, `dbgstat`, `submods.container.
  * image_digest`, `submods.gce.zone`. The scheme's public root = Google's issuer + its JWKS over
- * TLS (pinned issuer; keys fetched, cached an hour).
+ * TLS (pinned issuer; keys fetched, cached an hour,
+ * and up to six hours while the endpoint fails).
  */
 import { decodeJwt, fetchJwks, jwtTimeValid, keyFromJwk, selectJwk, str, verifyJwsSignature, type JwksFetch } from './jwt';
 import { spkiSha256OfKey, sha256Hex } from './x509';
@@ -53,7 +54,7 @@ export async function verifyGcpConfidential(input: HardwareWitnessInput, ctx: Ha
   const fetchImpl = ctx.fetch ?? ((url: string) => fetch(url));
   const jwksUri = await resolveJwksUri(fetchImpl);
   if (!jwksUri) return fail('jwks_discovery_failed');
-  const keys = await fetchJwks(jwksUri, fetchImpl, ctx.clockMs ?? ctx.nowMs);
+  const keys = await fetchJwks(jwksUri, fetchImpl, ctx.clockMs ?? ctx.nowMs, jwt.header.kid);
   if (!keys) return fail('jwks_unavailable');
   const jwk = selectJwk(keys, jwt.header.kid);
   const key = jwk ? keyFromJwk(jwk) : null;

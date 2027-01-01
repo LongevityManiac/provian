@@ -5,6 +5,7 @@
 import * as fs from 'fs';
 import type { ParsedActArgs } from './act-verbs';
 import { attestationNonce, collectHardwareReport, verifyHardwareReport } from './attest';
+import { MAX_REPORT_CHARS } from './attest/verify';
 
 export interface AttestVerbDeps {
   readonly collect?: typeof collectHardwareReport;
@@ -18,8 +19,6 @@ export class AttestUsageError extends Error {
 }
 
 export const isAttestVerb = (verb: string): verb is 'attest' | 'verify-attestation' => verb === 'attest' || verb === 'verify-attestation';
-
-const MAX_FILE_CHARS = 1 << 20;
 
 function nonceOf(p: ParsedActArgs, usage: string): string {
   const nonce = p.flags.nonce;
@@ -53,7 +52,7 @@ export async function runAttestVerb(verb: 'attest' | 'verify-attestation', p: Pa
   const now = at === undefined ? undefined : Date.parse(at);
   if (now !== undefined && !Number.isFinite(now)) throw new AttestUsageError('--at is a date and time, for example 2026-12-31T12:00:00Z');
   const raw = deps.readFile(file);
-  if (raw.length > MAX_FILE_CHARS) throw new Error('the file is too large to be a hardware report');
+  if (raw.length > MAX_REPORT_CHARS) throw new Error('the file is too large to be a hardware report');
   let report: unknown;
   try { report = JSON.parse(raw); } catch { throw new Error('the file is not JSON'); }
   // What `attest` prints without --out holds the report beside its notes.

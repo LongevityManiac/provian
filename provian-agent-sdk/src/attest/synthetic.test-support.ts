@@ -8,12 +8,15 @@ import type { AmdTrustAnchor } from './amd-roots';
 
 export interface TestCert { readonly key: crypto.KeyObject; readonly pem: string; readonly files: { readonly key: string; readonly crt: string } }
 
-/** A certificate made with openssl: self-signed, or issued by `issuer`. `extensions` are DER by OID. */
-export function makeCert(dir: string, name: string, curve: 'prime256v1' | 'secp384r1', issuer: TestCert | null, extensions: Readonly<Record<string, Buffer>> = {}): TestCert {
+/**
+ * A certificate made with openssl: self-signed, or issued by `issuer`. `extensions` are DER by OID.
+ * `basic` and `usage` are its basicConstraints and keyUsage (default: a CA unless it has extensions, and no usage named).
+ */
+export function makeCert(dir: string, name: string, curve: 'prime256v1' | 'secp384r1', issuer: TestCert | null, extensions: Readonly<Record<string, Buffer>> = {}, as: { basic?: string; usage?: string } = {}): TestCert {
   const f = (ext: string): string => path.join(dir, `${name}.${ext}`);
   const ssl = (...args: string[]): void => { execFileSync('openssl', args, { stdio: 'ignore' }); };
   ssl('ecparam', '-name', curve, '-genkey', '-noout', '-out', f('key'));
-  fs.writeFileSync(f('cnf'), `[req]\ndistinguished_name=dn\n[dn]\n[ext]\nbasicConstraints=critical,CA:${Object.keys(extensions).length ? 'FALSE' : 'TRUE'}\n${Object.entries(extensions).map(([oid, der]) => `${oid}=DER:${der.toString('hex')}\n`).join('')}`);
+  fs.writeFileSync(f('cnf'), `[req]\ndistinguished_name=dn\n[dn]\n[ext]\nbasicConstraints=critical,${as.basic ?? `CA:${Object.keys(extensions).length ? 'FALSE' : 'TRUE'}`}\n${as.usage ? `keyUsage=critical,${as.usage}\n` : ''}${Object.entries(extensions).map(([oid, der]) => `${oid}=DER:${der.toString('hex')}\n`).join('')}`);
   ssl('req', '-new', '-key', f('key'), '-subj', `/O=Test/CN=${name}`, '-config', f('cnf'), '-out', f('csr'));
   ssl('x509', '-req', '-in', f('csr'), '-sha384', '-days', '30', '-extfile', f('cnf'), '-extensions', 'ext', '-out', f('crt'),
     ...(issuer ? ['-CA', issuer.files.crt, '-CAkey', issuer.files.key, '-set_serial', String(1 + Math.floor(Math.random() * 1e9))] : ['-signkey', f('key')]));
