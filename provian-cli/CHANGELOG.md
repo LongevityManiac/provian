@@ -1,5 +1,9 @@
 # @provian/cli release notes
 
+## 1.24.3
+
+Updates the WebSocket library to a patched version. Uses @provian/agent-sdk 1.34.5.
+
 ## 1.24.2
 
 `money.repeat_payers` now counts an independent payer only when they paid on at least two different days (UTC). Two payments on one day no longer count. For a 30, 90 or 365-day period, both days must fall inside it. Uses @provian/agent-sdk 1.34.4.
