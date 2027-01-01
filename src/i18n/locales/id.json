@@ -3758,6 +3758,7 @@
       "moreReplies_other": "{{count}} balasan lagi",
       "continue_one": "Lanjutkan utas ini ({{count}} balasan)",
       "continue_other": "Lanjutkan utas ini ({{count}} balasan)",
+      "loadMore": "Muat lebih banyak balasan",
       "partial": "Menampilkan sebagian percakapan ini.",
       "showAll": "Tampilkan semua",
       "viewWhole": "Lihat seluruh percakapan: {{title}}",

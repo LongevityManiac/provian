@@ -3758,6 +3758,7 @@
       "moreReplies_other": "Majibu {{count}} zaidi",
       "continue_one": "Endelea na mfululizo huu (jibu {{count}})",
       "continue_other": "Endelea na mfululizo huu (majibu {{count}})",
+      "loadMore": "Pakia majibu zaidi",
       "partial": "Inaonyesha sehemu ya mazungumzo haya.",
       "showAll": "Onyesha yote",
       "viewWhole": "Tazama mazungumzo yote: {{title}}",

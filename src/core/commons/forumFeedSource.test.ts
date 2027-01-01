@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { CommonsError, type ForumPost } from './CommonsService';
-import { __resetFeedSourceForTests, loadFeedPage, loadLatestAnnouncement, toPostThread, type FeedDeps } from './forumFeedSource';
+import { __resetFeedSourceForTests, loadFeedPage, loadLatestAnnouncement, joinThreadPage, toPostThread, type FeedDeps } from './forumFeedSource';
 
 function post(id: string, over: Partial<ForumPost> = {}): ForumPost {
   return {
@@ -95,5 +95,22 @@ describe('toPostThread', () => {
     const th = toPostThread({ post: post('root'), replies: [post('r1'), post('r2', { parent_post_id: 'root' })] });
     expect(th.legacy).toBe(true);
     expect(th.comments.map((c) => [c.post_id, c.parent_post_id, c.root_post_id])).toEqual([['r1', 'root', 'root'], ['r2', 'root', 'root']]);
+  });
+});
+
+
+describe('joining comment pages', () => {
+  const first = { post: post('a', { parent_post_id: 'root' }), replies: [], next_cursor: 'cursor',
+    comments: [post('b', { parent_post_id: 'a' }), post('other', { parent_post_id: 'root' })] };
+  it('retains cross-page descendants once and excludes other branches', () => {
+    const joined = joinThreadPage(first, { ...first, comments: [first.comments[0], post('c', { parent_post_id: 'b' })], next_cursor: null });
+    expect(toPostThread(joined).comments.map(c => c.post_id)).toEqual(['b', 'c']);
+    expect(joined.next_cursor).toBeNull();
+  });
+  it('rejects stalled and mismatched responses and keeps the previous page for retry', () => {
+    expect(() => joinThreadPage(first, first)).toThrow();
+    expect(() => joinThreadPage(first, { ...first, post: post('wrong'), next_cursor: null })).toThrow();
+    expect(() => joinThreadPage(first, { ...first, next_cursor: undefined })).toThrow();
+    expect(first.next_cursor).toBe('cursor');
   });
 });

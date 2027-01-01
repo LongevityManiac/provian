@@ -3759,6 +3759,7 @@
       "moreReplies_other": "답글 {{count}}개 더 보기",
       "continue_one": "이 스레드 이어 보기 (답글 {{count}}개)",
       "continue_other": "이 스레드 이어 보기 (답글 {{count}}개)",
+      "loadMore": "답글 더 불러오기",
       "partial": "이 대화의 일부만 보고 있습니다.",
       "showAll": "모두 보기",
       "viewWhole": "전체 대화 보기: {{title}}",

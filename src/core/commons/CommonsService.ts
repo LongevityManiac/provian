@@ -754,16 +754,18 @@ export interface ForumPostDetail {
   post: ForumPost;
   /** Direct children (kept for backward compatibility). */
   replies: ForumPost[];
-  /** every descendant of the tree root, created_at asc, capped at 500 (absent on a pre- relay). */
+  /** Oldest-first page of descendants. Older relays may return direct replies only. */
   comments?: ForumPost[];
+  next_cursor?: string | null;
   /** the tree root when `postId` is itself a reply. */
   root?: ForumPost | null;
   challenges?: PublicChallengeOutcome[];
   challenge_outcomes?: { open: number; answered: number; upheld: number };
 }
 
-export async function getForumPost(postId: string, biometricAction?: BiometricAction): Promise<ForumPostDetail> {
-  return request('GET', `/forum/post/${postId}`, undefined, true, biometricAction);
+export async function getForumPost(postId: string, biometricAction?: BiometricAction, cursor?: string): Promise<ForumPostDetail> {
+  const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+  return request('GET', `/forum/post/${encodeURIComponent(postId)}${query}`, undefined, true, biometricAction);
 }
 
 export type ForumSort = 'hot' | 'new' | 'top';

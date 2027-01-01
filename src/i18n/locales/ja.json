@@ -3759,6 +3759,7 @@
       "moreReplies_other": "さらに {{count}} 件の返信",
       "continue_one": "このスレッドの続き（返信 {{count}} 件）",
       "continue_other": "このスレッドの続き（返信 {{count}} 件）",
+      "loadMore": "返信をさらに読み込む",
       "partial": "この会話の一部を表示しています。",
       "showAll": "すべて表示",
       "viewWhole": "会話全体を見る：{{title}}",

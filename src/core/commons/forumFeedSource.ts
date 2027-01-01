@@ -126,15 +126,27 @@ export interface PostThread {
   post: NormalizedForumPost;
   /** The top-level post of the tree when `post` is itself a reply (null when `post` is the root). */
   root: NormalizedForumPost | null;
-  /** Every descendant in the tree (legacy relay: direct replies only). */
+  /** Descendants loaded so far (legacy relay: direct replies only). */
   comments: NormalizedForumPost[];
   /** The id the comment tree hangs from (always `post.post_id`). */
   treeRootId: string;
   legacy: boolean;
 }
 
+// Join before selecting a subtree. A parent or its child may be on a different page.
+export function joinThreadPage(previous: ForumPostDetail, page: ForumPostDetail): ForumPostDetail {
+  if (!previous.next_cursor || page.post.post_id !== previous.post.post_id || !Array.isArray(page.comments)
+      || page.next_cursor === previous.next_cursor
+      || (page.next_cursor !== null && (typeof page.next_cursor !== 'string' || !page.next_cursor))) {
+    throw new Error('Invalid comment page');
+  }
+  const all = new Map((previous.comments ?? []).map(row => [row.post_id, row]));
+  for (const row of page.comments) all.set(row.post_id, row);
+  return { ...previous, comments: [...all.values()], next_cursor: page.next_cursor };
+}
+
 /**
- * Normalize a post detail for the post page. A relay returns the whole tree (`comments`) and,
+ * Normalize a post detail for the post page. A relay returns threaded comments (`comments`) and,
  * for a reply, its `root`. A legacy relay returns only direct `replies` they become depth-1
  * comments of the requested post.
  */
@@ -142,7 +154,7 @@ export function toPostThread(detail: ForumPostDetail): PostThread {
   const post = normalizeForumPost(detail.post);
   const root = detail.root ? normalizeForumPost(detail.root) : null;
   if (Array.isArray(detail.comments)) {
-    // The relay returns the WHOLE tree of the top-level post; a page rooted at a comment shows
+    // The relay pages over the top-level post; a page rooted at a comment shows
     // only that comment's descendants.
     const all = detail.comments.filter((c) => c && typeof c.post_id === 'string').map(normalizeForumPost);
     const isRoot = !post.parent_post_id;

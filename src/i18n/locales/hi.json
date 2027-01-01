@@ -3758,6 +3758,7 @@
       "moreReplies_other": "{{count}} और जवाब",
       "continue_one": "यह थ्रेड आगे देखें ({{count}} जवाब)",
       "continue_other": "यह थ्रेड आगे देखें ({{count}} जवाब)",
+      "loadMore": "और जवाब लोड करें",
       "partial": "इस बातचीत का एक हिस्सा दिखाया जा रहा है।",
       "showAll": "सब दिखाएँ",
       "viewWhole": "पूरी बातचीत देखें: {{title}}",

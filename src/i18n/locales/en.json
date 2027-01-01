@@ -3758,6 +3758,7 @@
       "moreReplies_other": "{{count}} more replies",
       "continue_one": "Continue this thread ({{count}} reply)",
       "continue_other": "Continue this thread ({{count}} replies)",
+      "loadMore": "Load more replies",
       "partial": "Showing part of this conversation.",
       "showAll": "Show all",
       "viewWhole": "View the whole conversation: {{title}}",

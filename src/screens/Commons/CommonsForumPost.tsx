@@ -41,7 +41,7 @@ import {
   type FlatCommentRow,
   type NormalizedForumPost,
 } from '../../core/commons/forumModel';
-import { toPostThread } from '../../core/commons/forumFeedSource';
+import { joinThreadPage, toPostThread } from '../../core/commons/forumFeedSource';
 import type { PendingSpeech } from '../../core/commons/pendingSpeech';
 import type { AppParamList } from '../../navigation/types';
 import AuthorLine, { authorName } from '../../components/commons/forum/AuthorLine';
@@ -96,9 +96,19 @@ export default function CommonsForumPost({ navigation, route }: Props) {
   const [menuTarget, setMenuTarget] = useState<NormalizedForumPost | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
 
+  const pages = useRef<CommonsService.ForumPostDetail | null>(null);
+  const generation = useRef(0);
+  const reading = useRef(false);
+  const [more, setMore] = useState<'idle' | 'loading' | 'failed'>('idle');
+
   const load = useCallback(async () => {
+    const request = ++generation.current;
+    reading.current = true;
+    setMore('idle');
     try {
       const detail = await CommonsService.getForumPost(postId);
+      if (generation.current !== request) return;
+      pages.current = detail;
       // signed posts the person OPENED are captured as shown (hash-checked), so
       // this phone's next PE cites what they read; their own posts are never captured.
       captureShownForumPosts([detail.post, detail.root, ...(detail.comments ?? detail.replies ?? [])], myId);
@@ -111,19 +121,49 @@ export default function CommonsForumPost({ navigation, route }: Props) {
       setFailed(false);
 
     } catch (err) {
+      if (generation.current !== request) return;
       console.log('[CommonsForumPost] Load error:', err instanceof Error ? err.message : err);
       // A missing post is "not available", not a network failure worth retrying.
       setFailed(!(err instanceof CommonsService.CommonsError && err.status === 404));
     } finally {
-      setLoading(false);
+      if (generation.current === request) {
+        reading.current = false;
+        setLoading(false);
+      }
     }
   }, [postId, myId]);
+
+  const loadMore = async () => {
+    const previous = pages.current;
+    if (reading.current || !previous?.next_cursor) return;
+    const request = generation.current;
+    reading.current = true;
+    setMore('loading');
+    try {
+      const page = await CommonsService.getForumPost(postId, undefined, previous.next_cursor);
+      if (request !== generation.current) return;
+      const joined = joinThreadPage(previous, page);
+      const thread = toPostThread(joined);
+      captureShownForumPosts(page.comments ?? [], myId);
+      pages.current = joined;
+      setComments(existing => {
+        const seen = new Set(existing.map(c => c.post_id));
+        return [...existing, ...thread.comments.filter(c => !seen.has(c.post_id))];
+      });
+      setMore('idle');
+    } catch {
+      if (request === generation.current) setMore('failed');
+    } finally {
+      if (request === generation.current) reading.current = false;
+    }
+  };
 
   // Load on every focus (as before): returning from answering a challenge or opening a talking
   // pass shows the current tree and outcomes.
   useFocusEffect(
     useCallback(() => {
       void load();
+      return () => { generation.current++; };
     }, [load]),
   );
 
@@ -189,10 +229,10 @@ export default function CommonsForumPost({ navigation, route }: Props) {
   // depth, show the part of the thread it sits in.
   useEffect(() => {
     if (!post || focusHandled.current || !focusCommentId) return;
-    focusHandled.current = true;
     const full = buildCommentTree(post.post_id, comments, sort);
     const path = pathToComment(full, focusCommentId);
     if (!path) return;
+    focusHandled.current = true;
     if (path.length > MAX_INLINE_DEPTH) setAnchorId(path[path.length - 1 - MAX_INLINE_DEPTH]);
     setCollapsed((prev) => {
       const next = new Set(prev);
@@ -404,7 +444,15 @@ export default function CommonsForumPost({ navigation, route }: Props) {
               />
             )}
             ListHeaderComponent={renderPostBlock()}
-            ListEmptyComponent={emptyComments}
+            ListEmptyComponent={pages.current?.next_cursor ? null : emptyComments}
+            ListFooterComponent={pages.current?.next_cursor ? (
+              <ActionTouchable style={styles.partial} accessibilityRole="button" disabled={more === 'loading'} onPress={() => void loadMore()}>
+                <Text style={styles.partialText}>{t('commonsForum.thread.partial')}</Text>
+                {more === 'loading' ? <ActivityIndicator color={COLORS.primary} /> : (
+                  <Text style={styles.partialCta}>{t(more === 'failed' ? 'common.tryAgain' : 'commonsForum.thread.loadMore')}</Text>
+                )}
+              </ActionTouchable>
+            ) : null}
             contentContainerStyle={styles.list}
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} />}
             keyboardShouldPersistTaps="handled"

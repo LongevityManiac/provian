@@ -3759,6 +3759,7 @@
       "moreReplies_other": "还有 {{count}} 条回复",
       "continue_one": "继续查看此讨论串（{{count}} 条回复）",
       "continue_other": "继续查看此讨论串（{{count}} 条回复）",
+      "loadMore": "加载更多回复",
       "partial": "正在显示此对话的一部分。",
       "showAll": "显示全部",
       "viewWhole": "查看完整对话：{{title}}",

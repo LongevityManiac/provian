@@ -3758,6 +3758,7 @@
       "moreReplies_other": "Thêm {{count}} trả lời",
       "continue_one": "Xem tiếp chuỗi này ({{count}} trả lời)",
       "continue_other": "Xem tiếp chuỗi này ({{count}} trả lời)",
+      "loadMore": "Tải thêm phản hồi",
       "partial": "Đang hiển thị một phần cuộc trò chuyện.",
       "showAll": "Hiện tất cả",
       "viewWhole": "Xem toàn bộ cuộc trò chuyện: {{title}}",

@@ -3758,6 +3758,7 @@
       "moreReplies_other": "Mais {{count}} respostas",
       "continue_one": "Continuar esta conversa ({{count}} resposta)",
       "continue_other": "Continuar esta conversa ({{count}} respostas)",
+      "loadMore": "Carregar mais respostas",
       "partial": "Mostrando parte desta conversa.",
       "showAll": "Mostrar tudo",
       "viewWhole": "Ver a conversa completa: {{title}}",

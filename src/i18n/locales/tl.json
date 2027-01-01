@@ -3758,6 +3758,7 @@
       "moreReplies_other": "{{count}} pang reply",
       "continue_one": "Ituloy ang thread na ito ({{count}} reply)",
       "continue_other": "Ituloy ang thread na ito ({{count}} reply)",
+      "loadMore": "Mag-load pa ng mga tugon",
       "partial": "Bahagi lang ng usapang ito ang ipinapakita.",
       "showAll": "Ipakita lahat",
       "viewWhole": "Tingnan ang buong usapan: {{title}}",
