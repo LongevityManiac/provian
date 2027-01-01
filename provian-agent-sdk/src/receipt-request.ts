@@ -34,7 +34,7 @@ export interface ReceiptRequestFigures {
 /** What an app asks a person to publish. */
 export interface ReceiptLinkRequest {
   readonly v: 1;
-  /** The app's own name for itself, 1 to 60 characters. Shown as a claim beside the return address's host. */
+  /** The app's own name for itself, 1 to 60 characters with at least one letter or digit. Shown as a claim beside the return address's host. */
   readonly app: string;
   /** Where the person goes back to: `https`, a domain name, no port, no user name and no fragment. */
   readonly return_url: string;
@@ -138,7 +138,8 @@ export function checkReceiptRequest(raw: unknown, nowMs: number): ParsedReceiptR
   if (raw.v !== 1) return no('version');
   if (!onlyKeys(raw, FIELDS)) return no('unknown_field');
   const { app, state, from_ms, to_ms, records, figures, notes } = raw;
-  if (!isText(app, 60) || app.trim() === '') return no('app');
+  // A name of marks, symbols or emoji alone can look like no name at all.
+  if (!isText(app, 60) || !/[\p{L}\p{N}]/u.test(app)) return no('app');
   const host = receiptReturnHost(raw.return_url);
   if (host === null) return no('return_url');
   if (typeof state !== 'string' || !/^[A-Za-z0-9._~-]{1,200}$/.test(state)) return no('state');
@@ -174,7 +175,8 @@ function encodeText(text: string): string {
 
 /**
  * The link that asks a person to publish a receipt. Open it from a button, in the same tab or a new
- * one. Throws when the Provian app would refuse the request; the message names the part that is wrong.
+ * one. The answer may open in another tab, or in the phone's browser after the phone app, so keep
+ * `state` where that page finds it: in `localStorage` or on your server, not in `sessionStorage`. Throws when the Provian app would refuse the request; the message names the part that is wrong.
  */
 export function receiptRequestLink(request: ReceiptLinkRequest, nowMs: number = Date.now()): string {
   // Through JSON first, so what is checked is what is sent.

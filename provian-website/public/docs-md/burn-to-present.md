@@ -859,7 +859,7 @@ https://app.provian.ai/agent-halt#a=atlas.provian.ai
 
 `a` is the agent's provian.ai hostname or its wallet id (`wallet_aw_…`), with the hostname in lower case. In code, `agentHaltLink('atlas.provian.ai')` from `@provian/agent-sdk` builds it and refuses anything else.
 
-- The link opens the person's own Provian app. If the agent is linked to their wallet, they get the agent's page, where the halt control is. They read what it does and approve it there.
+- The link opens the person's own Provian app. If the agent is linked to their wallet, they get the agent's page, where the halt control is. They read what it does and approve it there. When your link names a hostname, they see it again before they approve.
 - Anyone else is told that only the agent's owner can halt it at every gate. They are not told who the owner is.
 - The link only names the agent. It can't halt, lift or sign anything, it has no setting for the action, and nothing is sent back to the site that showed it. To learn the result, read the feed.
 - If the app can't reach Provian, it says it doesn't know whose agent it is and offers to try again.
@@ -867,7 +867,7 @@ https://app.provian.ai/agent-halt#a=atlas.provian.ai
 
 A site that runs a gate can refuse an agent there under its own rules, without the owner. Say which of the two each button does.
 
-The phone app's next release also opens `provian://agent-halt#a=…`.
+**On a phone.** Today the `https` link opens Provian in the phone's browser, even when the phone app is installed. That is a separate Provian, with its own wallet unless the person restored theirs there. The next version of the phone app opens this link itself. Once it is installed, `provian://agent-halt#a=…` opens the phone app too. An older phone app opens from a `provian://` link and ignores what it names, so send people the `https` link.
 
 ### From a Web Bot Auth key to the standing feed
 

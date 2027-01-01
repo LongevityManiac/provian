@@ -69,7 +69,7 @@ describe('what a request may hold', () => {
 
   it.each([
     [{ v: 2 }, 'version'], [{ v: '1' }, 'version'],
-    [{ app: '' }, 'app'], [{ app: '  ' }, 'app'], [{ app: 'x'.repeat(61) }, 'app'], [{ app: 7 }, 'app'], [{ app: 'moc.\u202eelpmaxe' }, 'app'], [{ app: 'a\u200bb' }, 'app'],
+    [{ app: '' }, 'app'], [{ app: '  ' }, 'app'], [{ app: 'x'.repeat(61) }, 'app'], [{ app: 7 }, 'app'], [{ app: '--- !' }, 'app'], [{ app: '\u3000' }, 'app'], [{ app: '\u0301\u0301' }, 'app'], [{ app: '\u{1f9fe}' }, 'app'], [{ app: 'moc.\u202eelpmaxe' }, 'app'], [{ app: 'a\u200bb' }, 'app'],
     [{ state: '' }, 'state'], [{ state: 'a b' }, 'state'], [{ state: 'a&b' }, 'state'], [{ state: 'x'.repeat(201) }, 'state'], [{ state: 1 }, 'state'],
     [{ from_ms: 0 }, 'dates'], [{ from_ms: 1.5 }, 'dates'], [{ from_ms: '1' }, 'dates'], [{ from_ms: NOW, to_ms: NOW - 1 }, 'dates'], [{ from_ms: NOW + 1, to_ms: NOW + 2 }, 'dates'],
     [{ title: 'x'.repeat(201) }, 'names'], [{ client: null }, 'names'], [{ project: 'a\nb' }, 'names'], [{ milestone: '\ud800' }, 'names'],
@@ -112,7 +112,10 @@ describe('characters nobody can see', () => {
   });
 
   it('control: Persian, Hindi and emoji are written with joiners and pass', () => {
-    for (const good of ['می\u200cخواهم', 'क्\u200dष', '👩\u200d💻', '❤\ufe0f\u200d🔥', '1\ufe0f\u20e3', 'é', '日本', 'Dana & Co']) expect(names(good)).toEqual(Array(4).fill('accepted'));
+    for (const good of ['می\u200cخواهم', 'क्\u200dष', '👩\u200d💻', '❤\ufe0f\u200d🔥', '1\ufe0f\u20e3', 'é', '日本', 'Dana & Co']) {
+      expect(names(good).slice(1)).toEqual(Array(3).fill('accepted'));
+      expect(problem({ app: `Dana ${good}` })).toBe('accepted'); // an app's name needs a letter or digit beside its emoji
+    }
   });
 
   it('refuses every code point Unicode says to ignore', () => {
@@ -120,7 +123,7 @@ describe('characters nobody can see', () => {
     const missed: string[] = [];
     for (let c = 0; c < 0x110000; c += 1) {
       const text = String.fromCodePoint(c);
-      if (ignorable.test(text) && checkReceiptRequest({ ...base, app: text }, NOW).ok) missed.push(c.toString(16));
+      if (ignorable.test(text) && checkReceiptRequest({ ...base, app: `${text}a` }, NOW).ok) missed.push(c.toString(16));
     }
     expect(missed).toEqual([]);
   });
