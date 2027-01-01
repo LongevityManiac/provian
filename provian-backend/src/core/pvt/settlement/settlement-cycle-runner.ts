@@ -1,3 +1,4 @@
+import { SettlementMonthPending } from '../../recourse/calendar-month';
 import { IssuanceRecipientWithheld } from '../../recourse/issuance-recipient';
 import { Transaction } from 'ethers';
 import { ATTRIBUTED_CANCELLATION_GAS } from '../../onchain/builder-code';
@@ -1212,6 +1213,7 @@ async function simulateBatchWithRetry(
   for (let i = 0; i < attempts; ++i) {
     try { return await deps.memberBatchProbe(batch); }
     catch (error) {
+      if (error instanceof SettlementMonthPending) throw error;
       if (i + 1 === attempts) throw new SystemicRefusal(`member settlement probe inconclusive: ${String(error)}`);
       await deps.sleep(delayMs);
     }

@@ -43,6 +43,8 @@ import {
   summarizeSettlementRun,
   settlementRunNeedsAlarm,
 } from '../core/pvt/settlement/operator-runtime';
+import { SettlementMonthPending } from '../core/recourse/calendar-month';
+import { deferScheduledMonth } from '../core/pvt/settlement/month-retry';
 import type { SettlementDb } from '../core/pvt/settlement/durable-settlement-store';
 
 export const EPOCH_KEEPER_PATH = '/v1/internal/scheduler/pvt9-epoch-keeper';
@@ -212,6 +214,17 @@ export function createPvt9OperationsRouter(deps: Pvt9OperationsDeps): Router {
       }
       res.json({ ...summary, alarm });
     } catch (error) {
+      if (!dryRun && error instanceof SettlementMonthPending) {
+        try {
+          await deferScheduledMonth(deps.db, lane);
+          log('[pvt9-settlement-run] waiting for finalized UTC month: ' + lane);
+          res.status(202).json({ deferred: error.message, lane });
+        } catch (storageError) {
+          console.error('[pvt9-settlement-run] SCHEDULED ALARM failed to save month wait', storageError);
+          res.status(500).json({ error: 'settlement_wait_not_saved', alarm: true });
+        }
+        return;
+      }
       if (error instanceof OperatorRefusal) {
         console.error(`[pvt9-settlement-run] SCHEDULED REFUSED (${error.reason}): ${error.message}`);
         res.status(refusalStatus(error.reason))

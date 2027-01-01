@@ -22,6 +22,7 @@ import {
 } from './on-demand-payout';
 import type { PayoutChain } from './payout-chain';
 import type { PayoutPayment } from './payout-terms';
+import { SettlementMonthPending } from '../recourse/calendar-month';
 import { signedPaymentHeader } from './payout-test-fixtures';
 
 const EMULATOR = process.env.FIRESTORE_EMULATOR_HOST;
@@ -353,5 +354,32 @@ suite('on-demand payout (emulator)', () => {
     const after = (await db.collection(PAYOUT_REQUESTS_COLLECTION).doc(requestId).get()).data();
     expect(after).toMatchObject({ state: 'settled', settlement: { cycle_id: 'epoch1-o-payout', claims_settled: 1 } });
     expect(settled.filter((p) => p === overlap).length - runs).toBe(2); // A and B — never a third
+  });
+
+  it('reuses the paid request through a wait, repeated payment and sweep', async () => {
+    const who = Wallet.createRandom().address.toLowerCase();
+    const now = Date.now();
+    await seedClaim(who,'month_'+RUN,now-1_000,'1000000000000000000');
+    const {chain,submitted}=fakeChain({gasPriceWei:6_000_000n});
+    let aligned=false, paid=0;
+    const {deps}=makeDeps(chain, payee=>{
+      if(payee!==who) return {kind:'wait',reason:'other'};
+      if(!aligned) throw new SettlementMonthPending();
+      paid++;
+      return {kind:'settled',cycleId:'month',claimsSettled:1,batchesConfirmed:1,feeWeiSpent:'1'};
+    });
+    const args={payee:who,payeeKind:'human' as const,requestedBy:'month',paymentHeader:await signedPaymentHeader(Wallet.createRandom(),Math.floor(now/1000))};
+    const out=await requestPayout(deps,args);
+    if(out.kind!=='request') throw new Error('expected paid request');
+    const id=out.request.request_id;
+    expect(await advancePayout(deps,id)).toMatchObject({state:'charged',waiting_reason:'settlement_month_pending'});
+    expect(await requestPayout(deps,args)).toMatchObject({request:{request_id:id}});
+    expect(paid).toBe(0);
+    aligned=true;
+    await sweepPayouts(deps,100);
+    await sweepPayouts(deps,100);
+    expect((await advancePayout(deps,id)).state).toBe('settled');
+    expect(paid).toBe(1);
+    expect(submitted).toHaveLength(1);
   });
 });

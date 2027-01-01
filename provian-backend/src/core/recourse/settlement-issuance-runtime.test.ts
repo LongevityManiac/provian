@@ -38,9 +38,9 @@ const gas=a(901),attestor=a(900),timestamp=1700000000,month=utcCalendarMonth(tim
 const rules:PrivateCalendarRules=()=>({ruleHash:h(9),rule:{schema:'provian-recourse-membership/v1',chainId:8453,pointer,firstMonth:0,participationBurnAtomic:'100',noEarningsContributionAtomic:'100',earningsBps:100}});
 function setup(member=false){
  const s=issuanceBatchFixture();
- const state={timestamp,revision:1n,manifest:h(800),consentNonce:'0',unknownBinding:false,signatureValid:true};
+ const state={timestamp,headTime:undefined as number|undefined,revision:1n,manifest:h(800),consentNonce:'0',unknownBinding:false,signatureValid:true};
  const deployment=()=>({pointer,revision:state.revision,manifestHash:state.manifest,blockHash:h(99),addresses:{kernel:old[0],recoursePool:old[8],settlement:old[9]}});
- (currentProtocolDeployment as jest.Mock).mockImplementation(async()=>deployment());
+ (currentProtocolDeployment as jest.Mock).mockImplementation(async()=>({...deployment(),blockHash:state.headTime===undefined?h(99):h(100)}));
  (resolveHistoricalProtocolDeployment as jest.Mock).mockImplementation(async()=>deployment());
  (createRecourseChainPort as jest.Mock).mockReturnValue({finalizedBlock:async()=>99,blockHash:async()=>h(99)});
  (readMembershipWiring as jest.Mock).mockResolvedValue({identityAttestor:attestor,gasPayer:gas,pin:{blockHash:h(99),requireCanonical:true}});
@@ -51,7 +51,10 @@ function setup(member=false){
  (readRecoursePoolState as jest.Mock).mockImplementation(async()=>({currentAddress:a(3),signedRuleHash:h(9),consentNonce:state.consentNonce,addressConsent:member}));
  const kernel=new Interface(KERNEL_OBSERVATION_ABI);
  const agree=jest.fn(async(method:string,params:readonly unknown[])=>{
-  if(method==='eth_getBlockByHash'||method==='eth_getBlockByNumber')return {hash:h(99),number:'0x63',timestamp:`0x${state.timestamp.toString(16)}`};
+  if(method==='eth_getBlockByHash'||method==='eth_getBlockByNumber'){
+   const head=params[0]===h(100)||params[0]==='0x64';
+   return {hash:h(head?100:99),number:head?'0x64':'0x63',timestamp:'0x'+(head?state.headTime!:state.timestamp).toString(16)};
+  }
   if(method==='eth_call'){
    const call=params[0] as {to:string;data:string};
    if(call.to===old[0])return kernel.encodeFunctionResult('getEpochPolicy',[[true,1,0,1,10n**18n,1000,1000,a(10),a(11),50,[a(12),h(1),1],[a(13),h(1),1],h(601)]]);
@@ -204,5 +207,49 @@ test('C-1: an unsigned on-chain binding or divergent current address withholds o
   const hijackedRefusal = await preparePrivateIssuanceExecution(s.db, s.parent, gas, {}).catch((e: unknown) => e);
   expect(hijackedRefusal).toBeInstanceOf(IssuanceRecipientWithheld);
   expect((hijackedRefusal as IssuanceRecipientWithheld).reason).toBe(UNKNOWN_ADDRESS_BINDING);
+  expect(s.sign).not.toHaveBeenCalled();
+});
+
+test.each(['2027-01-01','2027-02-01'])('new issuance waits before reservation at %s UTC and signs once after finality', async date => {
+  const s=setup();
+  const midnight=Date.parse(date+'T00:00:00Z')/1000;
+  s.state.timestamp=midnight-1;
+  s.state.headTime=midnight+88;
+  const before=new Map(s.fake.store);
+  await expect(preparePrivateIssuanceProbe(s.db,s.parent,gas,{})).rejects.toThrow('settlement_month_pending');
+  await expect(preparePrivateIssuanceExecution(s.db,s.parent,gas,{})).rejects.toThrow('settlement_month_pending');
+  expect(s.fake.store).toEqual(before);
+  expect(s.sign).not.toHaveBeenCalled();
+  s.state.timestamp=midnight;
+  await expect(preparePrivateIssuanceProbe(s.db,s.parent,gas,{})).resolves.toHaveProperty('data');
+  const first=await preparePrivateIssuanceExecution(s.db,s.parent,gas,{});
+  expect(first.batch.context.month).toBe(String(utcCalendarMonth(midnight)));
+  expect((await preparePrivateIssuanceExecution(s.db,s.parent,gas,{})).calldata).toBe(first.calldata);
+  expect(s.sign).toHaveBeenCalledTimes(1);
+});
+
+test('armed scheduled and on-demand entry points defer before the first inlet or lease',async()=>{
+  const {runSettlement,ARMING_TOKEN}=await import('../pvt/settlement/operator-runtime');
+  const env={PVT9_SETTLEMENT_ARMED:ARMING_TOKEN,BASE_RPC_URL:'https://example.invalid',
+    PVT9_SETTLEMENT_MINTER_KEY:'unusable',PVT9_SETTLEMENT_APPROVER_KEY:'unusable'};
+  const s=setup();
+  s.state.timestamp=1798761599;
+  s.state.headTime=1798761601;
+  const collection=jest.fn(()=>{throw Error('no inlet or reservation expected');});
+  const db={collection} as unknown as Parameters<typeof runSettlement>[0]['db'];
+  for(const scope of [{lane:'standard'},{lane:'genesis'},{lane:'both'},{payee:{address:a(3),requestId:'po_test'}}] as const){
+    await expect(runSettlement({env,db,...scope})).rejects.toThrow('settlement_month_pending');
+  }
+  expect(collection).not.toHaveBeenCalled();
+  expect(s.sign).not.toHaveBeenCalled();
+});
+
+test('a changed publication or inconsistent head never becomes a month wait',async()=>{
+  const s=setup();
+  s.state.headTime=timestamp-1;
+  await expect(preparePrivateIssuanceProbe(s.db,s.parent,gas,{})).rejects.toThrow('execution_block');
+  s.state.headTime=timestamp+40*86400;
+  (currentProtocolDeployment as jest.Mock).mockResolvedValueOnce({manifestHash:h(801)});
+  await expect(preparePrivateIssuanceProbe(s.db,s.parent,gas,{})).rejects.toThrow('publication_pending');
   expect(s.sign).not.toHaveBeenCalled();
 });

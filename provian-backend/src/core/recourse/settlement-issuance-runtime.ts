@@ -24,7 +24,7 @@ import { planSettlementIssuance, type SettlementIssuancePolicy } from './settlem
 import { MEMBER_SETTLEMENT_ABI, membershipIssuanceSigningHash, type MembershipIssuanceTicket } from './issuance-ticket';
 import { configuredIdentityAttestor, assertIdentityAttestation } from './identity-attestor';
 import { membershipJournalHash as hash } from './private-membership-journal';
-import { utcCalendarMonth } from './calendar-month';
+import { SettlementMonthPending, utcCalendarMonth } from './calendar-month';
 
 const kernelAbi = new Interface(KERNEL_OBSERVATION_ABI);
 const fail = (reason:string):never => { throw Error(`recourse_settlement_execution_${reason}`); };
@@ -90,7 +90,7 @@ export async function issuancePayeeHold(
   try{await reconcileCurrentPrivateMembership(db,ownerIdentity);}catch{return MEMBERSHIP_TRANSITION_PENDING;}
   return await ownerTransitionPending(db,ownerIdentity)?MEMBERSHIP_TRANSITION_PENDING:null;
 }
-export async function finalizedIssuanceDeployment(): Promise<{ deployment:ProtocolDeployment;block:number;timestamp:number }> {
+async function issuanceHeads() {
   const chain=createRecourseChainPort(),block=await chain.finalizedBlock(),blockHash=await chain.blockHash(block);
   const { address,runtimeHash }=PROTOCOL_POINTER_PIN;
   if(!address||!runtimeHash||!blockHash)return fail('pointer');
@@ -99,7 +99,22 @@ export async function finalizedIssuanceDeployment(): Promise<{ deployment:Protoc
   const rpcs:readonly [PointerRpc,PointerRpc]=[{request:(m,p)=>legs[0].provider.send(m,[...p])},{request:(m,p)=>legs[1].provider.send(m,[...p])}];
   const deployment=await resolveHistoricalProtocolDeployment(rpcs,address,runtimeHash,block,blockHash);
   const timestamp=await blockTimestamp(deployment,block);
-  if((await currentProtocolDeployment({ fresh: true })).manifestHash!==deployment.manifestHash)return fail('publication_pending');
+  const current=await currentProtocolDeployment({ fresh: true });
+  if(current.manifestHash!==deployment.manifestHash)return fail('publication_pending');
+  return {deployment,block,timestamp,current};
+}
+
+// Reconciliation of existing reservations must still be able to read the finalized state.
+export async function finalizedIssuanceDeployment(): Promise<{ deployment:ProtocolDeployment;block:number;timestamp:number }> {
+  const {deployment,block,timestamp}=await issuanceHeads();
+  return {deployment,block,timestamp};
+}
+
+export async function alignedIssuanceDeployment() {
+  const {deployment,block,timestamp,current}=await issuanceHeads();
+  const headTime=await blockTimestamp(current);
+  if(headTime<timestamp)return fail('block');
+  if(utcCalendarMonth(timestamp)!==utcCalendarMonth(headTime))throw new SettlementMonthPending();
   return {deployment,block,timestamp};
 }
 async function blockTimestamp(deployment:ProtocolDeployment,expectedBlock?:number):Promise<number>{
@@ -221,7 +236,7 @@ export async function preparePrivateIssuanceExecution(db:Firestore,parent:Settle
  * planner creates no financial reservation or usable attestor authorization. */
 async function planPrivateIssuanceExecution(db:Firestore,parent:SettlementBatchDoc,gasPayer:string,
   env:NodeJS.ProcessEnv):Promise<PrivateIssuanceBatch>{
-  let selected=await finalizedIssuanceDeployment(),policy=await epochPolicy(parent,selected.deployment);
+  let selected=await alignedIssuanceDeployment(),policy=await epochPolicy(parent,selected.deployment);
   const id=privateIssuanceBatchId(policy.kernel,parent.batch_id);
     const firstPlan=planSettlementIssuance(parent,policy);
     const owners=new Map<string,string>();
@@ -244,7 +259,7 @@ async function planPrivateIssuanceExecution(db:Firestore,parent:SettlementBatchD
         throw new IssuanceRecipientWithheld(MEMBERSHIP_TRANSITION_PENDING,account);
       }
     }
-    selected=await finalizedIssuanceDeployment();policy=await epochPolicy(parent,selected.deployment);
+    selected=await alignedIssuanceDeployment();policy=await epochPolicy(parent,selected.deployment);
     if(privateIssuanceBatchId(policy.kernel,parent.batch_id)!==id)return fail('stale');
     const {deployment,block,timestamp}=selected,plan=planSettlementIssuance(parent,policy);
     const wiring=await readMembershipWiring(breakDeploymentChain(),deployment),attestor=configuredIdentityAttestor(env);
@@ -314,10 +329,14 @@ async function planPrivateIssuanceExecution(db:Firestore,parent:SettlementBatchD
 export async function preparePrivateIssuanceProbe(db:Firestore,parent:SettlementBatchDoc,gasPayer:string,
   env:NodeJS.ProcessEnv=process.env):Promise<{target:string;data:string;blockHash:string;manifestHash:string}>{
   const batch=await planPrivateIssuanceExecution(db,parent,gasPayer,env);
-  const deployment=await currentProtocolDeployment();
+  const deployment=await currentProtocolDeployment({ fresh:true });
   if(batch.domain.kernel!==deployment.addresses.kernel.toLowerCase()||batch.target!==deployment.addresses.settlement.toLowerCase()
-    ||batch.domain.pool!==deployment.addresses.recoursePool.toLowerCase()||batch.context.revision!==String(deployment.revision)
-    ||batch.context.month!==String(utcCalendarMonth(await blockTimestamp(deployment))))return fail('stale');
+    ||batch.domain.pool!==deployment.addresses.recoursePool.toLowerCase()||batch.context.revision!==String(deployment.revision))return fail('stale');
+  if(batch.context.month!==String(utcCalendarMonth(await blockTimestamp(deployment)))) {
+    // A rollover during planning is retryable only when fresh verified heads still disagree.
+    await alignedIssuanceDeployment();
+    return fail('stale');
+  }
   return {target:batch.target,data:MEMBER_SETTLEMENT_ABI.encodeFunctionData('probeMemberBatch',[batch.kernelCall,batch.context,batch.tickets]),
     blockHash:deployment.blockHash,manifestHash:deployment.manifestHash};
 }
