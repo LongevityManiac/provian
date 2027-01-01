@@ -19,6 +19,7 @@
       "googleServicesFile": "./config/firebase/GoogleService-Info.plist",
       "associatedDomains": [
         "applinks:provian.ai",
+        "applinks:app.provian.ai",
         "webcredentials:provian.ai"
       ],
       "infoPlist": {
@@ -87,6 +88,26 @@
               "scheme": "https",
               "host": "provian.ai",
               "path": "/pair/scan"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        },
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "app.provian.ai",
+              "path": "/receipt-request"
+            },
+            {
+              "scheme": "https",
+              "host": "app.provian.ai",
+              "path": "/agent-halt"
             }
           ],
           "category": [

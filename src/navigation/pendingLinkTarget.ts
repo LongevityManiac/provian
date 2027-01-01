@@ -8,7 +8,7 @@
  * a link that was never opened can be tapped again.
  */
 import { openBehindLock, type LockAwareNavigation } from './openBehindLock';
-import type { ProtectedNavTarget } from './pendingProtectedNav';
+import { consumeProtectedNav, type ProtectedNavTarget } from './pendingProtectedNav';
 
 /** A restore can sit on top of the tabs. Nothing opens over it. */
 const RESTORE = ['RecoveryStart', 'CloudRecovery', 'ImportRecoveryPhrase', 'PasskeyRestore', 'HandoffScan'];
@@ -18,6 +18,12 @@ let pending: ProtectedNavTarget | null = null;
 /** Keep the screen for later. Last write wins. */
 export function holdLinkTarget(target: ProtectedNavTarget): void {
     pending = target;
+}
+
+/** Take what the lock held, for when the wallet was opened some other way than by its unlock. */
+export function holdProtectedNav(): void {
+    const target = consumeProtectedNav();
+    if (target !== null) pending = target;
 }
 
 /** Open the kept screen if the app can show it now. Opens it at most once. */

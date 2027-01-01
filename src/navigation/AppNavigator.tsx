@@ -58,9 +58,9 @@ import WalletCreationService from '../core/wallet/WalletCreationService';
 import RelayAPIService from '../services/RelayAPIService';
 import { captureInvite, startDeferredInviteCheck } from '../services/inviteRuntime';
 import { peekPendingLinkAccept, consumePendingLinkAccept, subscribePendingLinkAccept } from './pendingLinkAccept';
-import { stashProtectedNav, consumeProtectedNav } from './pendingProtectedNav';
+import { stashProtectedNav } from './pendingProtectedNav';
 import { openBehindLock, type LockAwareNavigation } from './openBehindLock';
-import { holdLinkTarget, replayLinkTarget } from './pendingLinkTarget';
+import { holdLinkTarget, holdProtectedNav, replayLinkTarget } from './pendingLinkTarget';
 import { kickMailboxReceiver, startPhoneMeter } from '../core/meter/phoneMeterRuntime';
 import { startReturnOutbox } from '../core/presentation/returnOutboxRuntime';
 import { legalAcceptanceCurrent } from '../core/legal/legalAcceptance';
@@ -467,14 +467,11 @@ const AppNavigator = ({ navigationRef, onReady }: AppNavigatorProps) => {
     }, [isAuthenticated, acceptedLegal, evmAddress]);
     useEffect(() => {
         if (!isAuthenticated) return;
-        if (!navigationRef?.current) return;
-        const target = consumeProtectedNav();
-        if (!target) return;
-        // Dynamic (screen, params) pair — the typed navigate overloads can't model
-        // a runtime-chosen screen name, so dispatch through an untyped ref.
-        (navigationRef.current as { navigate: (screen: string, params?: Record<string, unknown>) => void })
-            .navigate(target.screen, target.params);
-    }, [isAuthenticated, navigationRef]);
+        // A restore or a setup flips it too, with its own screens still up. The target then waits for
+        // the app's tabs, like a link opened before there was a wallet.
+        holdProtectedNav();
+        replayHeldLink();
+    }, [isAuthenticated, replayHeldLink]);
 
     // Wait for store hydration before determining initial route
     if (!hasHydrated) {

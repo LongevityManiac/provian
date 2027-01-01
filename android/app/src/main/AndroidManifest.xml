@@ -61,6 +61,16 @@
         <data android:scheme="https" android:host="provian.ai" android:path="/invite"/>
         <data android:scheme="https" android:host="provian.ai" android:path="/invite/"/>
       </intent-filter>
+      <!-- The two links another app or site makes. A filter of their own: one filter takes every path on
+           every host it names, and the rest of app.provian.ai stays in the browser. Verified by
+           app.provian.ai/.well-known/assetlinks.json. -->
+      <intent-filter android:autoVerify="true">
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="https" android:host="app.provian.ai" android:path="/receipt-request"/>
+        <data android:scheme="https" android:host="app.provian.ai" android:path="/agent-halt"/>
+      </intent-filter>
     </activity>
   </application>
 </manifest>
