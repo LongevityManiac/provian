@@ -53,7 +53,7 @@ it('drops install and editor traffic before stat, keeps just time, ref and hash,
   for (const folder of ['.git', '.other', 'node_modules', 'vendor', 'dist', 'build', 'out', 'target', 'coverage', '__pycache__', 'venv', 'Pods', 'DerivedData']) {
     events.get(root)!(path.join('src', folder, 'name.ts'));
   }
-  for (const name of ['package-lock.json', 'yarn.lock', 'a.log', 'a.tmp', 'a.swp', 'a.map', 'a.min.css', '../outside']) events.get(root)!(name);
+  for (const name of ['package-lock.json', 'yarn.lock', 'a.log', 'a.tmp', 'a.swp', 'a.map', 'a.min.css', path.join('..', 'outside')]) events.get(root)!(name);
   expect(lstat).not.toHaveBeenCalled();
   const at = now();
   save('secret.ts');
@@ -74,29 +74,50 @@ it('drops install and editor traffic before stat, keeps just time, ref and hash,
   expect(rows()).toHaveLength(2);
 });
 
-it('respects anchored and nested ignores, excluded parents, globstar and negation without following links', () => {
+it('respects anchored and nested ignores, excluded parents, globstar and negation', () => {
   store.add(root, 'p');
   fs.writeFileSync(path.join(root, '.gitignore'), '# comment\n/drop\ncacheme/\n!cacheme/keep\n**/gen/**/x?.js\n*.txt\n');
   fs.mkdirSync(path.join(root, 'src'));
   fs.writeFileSync(path.join(root, 'src', '.gitignore'), '/only\n!keep.txt\n');
-  fs.symlinkSync(home, path.join(root, 'outside'), 'junction');
   start();
-  for (const name of ['drop', 'cacheme/keep', 'gen/xa.js', 'src/gen/deep/x1.js', 'src/only', 'src/skip.txt']) save(name);
-  events.get(root)!('outside/private');
-  expect(lstat.mock.calls.flat()).not.toContain(path.join(root, 'outside/private'));
+  for (const name of [
+    'drop', path.join('cacheme', 'keep'), path.join('gen', 'xa.js'), path.join('src', 'gen', 'deep', 'x1.js'),
+    path.join('src', 'only'), path.join('src', 'skip.txt'),
+  ]) save(name);
   vi.advanceTimersByTime(5000);
   expect(rows()).toEqual([]);
-  for (const name of ['src/drop', 'src/keep.txt', 'src/deep/only', 'src/gen/x12.js']) {
+  for (const name of [
+    path.join('src', 'drop'), path.join('src', 'keep.txt'), path.join('src', 'deep', 'only'), path.join('src', 'gen', 'x12.js'),
+  ]) {
     save(name);
     vi.advanceTimersByTime(30_000);
   }
   expect(rows()).toHaveLength(4);
 });
 
+it.for(['junction', 'dir'] as const)('stops at a directory link (%s) before looking at its contents', (type, { skip }) => {
+  store.add(root, 'p');
+  const target = path.join(home, 'target-folder'), link = path.join(root, 'outside');
+  fs.mkdirSync(target);
+  fs.writeFileSync(path.join(target, 'private'), 'private');
+  try { fs.symlinkSync(target, link, type); }
+  catch (e) {
+    if (type === 'dir' && process.platform === 'win32' && (e as NodeJS.ErrnoException).code === 'EPERM') {
+      skip('Windows requires permission to create a directory symlink');
+    }
+    throw e;
+  }
+  start();
+  events.get(root)!(path.join('outside', 'private'));
+  expect(lstat.mock.calls.flat()).toEqual([root, link]);
+  vi.advanceTimersByTime(5000);
+  expect(rows()).toEqual([]);
+});
+
 it('rejects a six-file burst across folders, a steady writer and duplicates with an unchanged content time', () => {
   store.add(root, 'p');
   start();
-  for (let i = 0; i < 6; i++) { save('src/' + i); vi.advanceTimersByTime(300); }
+  for (let i = 0; i < 6; i++) { save(path.join('src', String(i))); vi.advanceTimersByTime(300); }
   vi.advanceTimersByTime(5000);
   expect(rows()).toEqual([]);
   for (let i = 0; i < 25; i++) { save('machine'); vi.advanceTimersByTime(100); }
@@ -115,7 +136,7 @@ it('checks git metadata before and after a save, separately for linked worktrees
   fs.mkdirSync(other);
   fs.writeFileSync(path.join(other, '.git'), 'gitdir: ' + meta);
   fs.writeFileSync(path.join(meta, 'gitdir'), path.join(other, '.git'));
-  fs.writeFileSync(path.join(meta, 'commondir'), '../..');
+  fs.writeFileSync(path.join(meta, 'commondir'), path.relative(meta, git));
   const src = path.join(root, 'src'), linked = path.join(other, 'src');
   fs.mkdirSync(src); fs.mkdirSync(linked);
   store.add(src, 'p');
