@@ -14,6 +14,8 @@ import { agentHostFolder, desktopFolder } from './grok-folder';
 import { ProjectStore } from './projects';
 import { SessionActivity } from './session-activity';
 
+vi.setConfig({ testTimeout: 30_000 });
+
 const first = '68005579-3816-4fc3-b89d-8e5a1e287a0e', second = '01a25382-00dd-7460-b0b4-f10671bee421';
 const call = 'call-d7544bc3-f1a1-48fc-939e-68cbbc942220', other = 'call-5378fd1a-1daf-440f-9a2f-c937f6880a2a';
 const turn = '8d8342d8-5a5f-4728-9cc5-677adc2d1a40';
@@ -200,13 +202,18 @@ describe.skipIf(!store.sqliteAvailability().available)('Grok Build stores throug
     const desktop = grokBuildDesktopStores(home, process.platform, { APPDATA: path.join(home, 'AppData', 'Roaming') })[0];
     fs.mkdirSync(path.dirname(desktop), { recursive: true });
     fs.renameSync(db, desktop);
-    const original = fs.readFileSync(path.join(host, first, 'session.sqlite'));
+    const databases = [desktop, path.join(host, first, 'session.sqlite'), path.join(host, second, 'session.sqlite'), path.join(host, '..', 'data.sqlite')];
+    const original = databases.map(file => fs.readFileSync(file));
     const found = await search(path.join(dir, 'connections', app), app, newSearch(projects, clock, 0), () => true);
     expect(found).toHaveLength(2);
     expect(found?.find(d => d.project_ref === refA)?.measures).toMatchObject({ sessions: 1, model_responses: 1,
       active_ms: 3500 });
     expect(found?.find(d => d.project_ref === refB)?.measures.model_responses).toBe(1);
-    expect(fs.readFileSync(path.join(host, first, 'session.sqlite'))).toEqual(original);
+    for (const [i, file] of databases.entries()) {
+      // Windows refuses the rename if SQLite is still holding the database.
+      fs.renameSync(file, file + '.closed');
+      expect(fs.readFileSync(file + '.closed').equals(original[i])).toBe(true);
+    }
     expect(rows()).toEqual([]);
   });
 

@@ -104,16 +104,16 @@ function* scan(dir: string, app: string, job: Search): Generator<boolean, FoundD
   };
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const state = progress(dir, job);
-  const fd = fs.openSync(journal, 'a+', 0o600);
-  try {
-    // Locate the last file boundary before restoring rows. A torn suffix might
-    // belong to a session since removed or changed.
+  // Finish reading and repairing a previous run before opening for append.
+  // Windows append handles cannot truncate, and a non-append writer would
+  // start at byte zero, overwriting completed files on resume.
+  if (fs.existsSync(journal)) {
     let end = 0;
     for (const line of linesFrom(journal, 0, true)) {
       yield false;
       if (/^"[a-f0-9]{20}"$/.test(line.text)) end = line.end;
     }
-    fs.ftruncateSync(fd, end);
+    if (fs.statSync(journal).size !== end) fs.truncateSync(journal, end);
     for (const line of linesFrom(journal, 0, true)) {
       yield false;
       const value = JSON.parse(line.text) as Row | string;
@@ -121,6 +121,9 @@ function* scan(dir: string, app: string, job: Search): Generator<boolean, FoundD
       else keep(value);
     }
     state.files = done.size;
+  }
+  const fd = fs.openSync(journal, 'a', 0o600);
+  try {
     const checkpoint = (): void => {
       fs.fsyncSync(fd);
       atomicReplacePrivateFile(status, JSON.stringify(state));

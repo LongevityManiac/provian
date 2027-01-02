@@ -7,7 +7,7 @@ import { aiToolsForStore, KNOWN_AI_TOOLS } from '../observer/ai-tools';
 import { ProgramWitnessRegistry } from '../observer/program-witness';
 import {
   defaultSessionRoots, grokBuildAgentHostSessionsDir, grokBuildDesktopStores, PROVIDER_SESSION_MAX_RECORD_BYTES,
-  recordTime, RESPONSE_SETTLE_MS, SKIP_DIRS, storeLabel, storeNamedFor,
+  recordTime, RESPONSE_SETTLE_MS, SKIP_DIRS, storeNamedFor,
 } from '../observer/plugins/transcript/ProviderSessionPlugin';
 import { readProviderRecord, type ProviderFormat } from '../observer/plugins/transcript/provider-formats';
 import { withReadOnlyDb } from '../observer/plugins/transcript/record-store';
@@ -27,6 +27,9 @@ export function* sessionStores(home: string, unreadable: () => void): Generator<
   const roots = defaultSessionRoots(home, process.platform, env);
   const host = grokBuildAgentHostSessionsDir(home);
   const seen = new Set<string>();
+  // Only the program directory names the tool. A Windows home can itself be
+  // under AppData (for example in a temporary profile).
+  const labelOf = (name: string) => name.replace(/^\./, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
   function* walk(dir: string, depth: number, label?: string): Generator<Store | null> {
     let folder: fs.Dir;
     try { folder = fs.opendirSync(dir); } catch { unreadable(); return; }
@@ -38,12 +41,15 @@ export function* sessionStores(home: string, unreadable: () => void): Generator<
         yield null;
         const file = path.join(dir, e.name);
         if (e.isDirectory() && depth < 7 && !SKIP_DIRS.has(e.name)) {
-          const name = label ?? storeLabel(path.join(file, 'x'), roots);
+          if (!label && path.basename(dir) === '.local') {
+            if (e.name === 'state' || e.name === 'share') yield* walk(file, depth + 1);
+            continue;
+          }
+          const name = label ?? labelOf(e.name);
           if (aiToolsForStore([name]).length) yield* walk(file, depth + 1, name);
-          else if (path.basename(dir) === '.local' && ['state', 'share'].includes(e.name)) yield* walk(file, depth + 1);
         } else if (e.isFile() && !seen.has(file)) {
           if (file.endsWith('.jsonl') && label) { seen.add(file); yield { file, label }; }
-          if (e.name === 'session.sqlite' && path.dirname(dir) === host) yield { file, label: 'grok-build', table: 'host' };
+          if (e.name === 'session.sqlite' && path.relative(host, path.dirname(dir)) === '') yield { file, label: 'grok-build', table: 'host' };
         }
       }
     } finally { folder.closeSync(); }
@@ -54,10 +60,12 @@ export function* sessionStores(home: string, unreadable: () => void): Generator<
     } catch { unreadable(); }
   }
   for (const root of roots) {
-    const label = storeLabel(path.join(root, 'x'), roots);
-    if (aiToolsForStore([label]).length) yield* walk(root, 0, label);
-    else if (['.config', '.local', 'Application Support'].includes(path.basename(root)) || /AppData/i.test(root)) {
+    const top = path.basename(root);
+    if (!top.startsWith('.') || path.dirname(root) !== home || top === '.config' || top === '.local') {
       if (fs.existsSync(root)) yield* walk(root, 0);
+    } else {
+      const label = labelOf(top);
+      if (aiToolsForStore([label]).length) yield* walk(root, 0, label);
     }
   }
   const registry = new ProgramWitnessRegistry(path.join(home, '.provian', 'program-witnesses.json'));

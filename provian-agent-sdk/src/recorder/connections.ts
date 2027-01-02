@@ -282,7 +282,7 @@ export class RecorderConnections {
       seq: 0, read: Object.fromEntries(this.ledger.months().map((m) => [m, this.ledger.size(m)])), due: [], projects: '',
       pending: null, last_ok_ms: null, last_error: null, actions: null,
     };
-    fs.rmSync(this.dirOf(app), { recursive: true, force: true });
+    if (fs.existsSync(this.dirOf(app))) await this.clearFiles(app);
     atomicReplacePrivateFile(path.join(this.dirOf(app), 'state.json'), JSON.stringify(state));
     const file: ConnectionFile = {
       v: 1, app, name: about.name, connection_id: id, reports_url: about.reports_url,
@@ -353,10 +353,18 @@ export class RecorderConnections {
         const job = this.state(app).search;
         if (!job) continue;
         const dir = this.dirOf(app);
-        // Disconnect and withdrawal both remove this private directory. A new
-        // connection, even to the same host, never inherits a job's random key.
-        fs.mkdirSync(scratch(dir, job), { recursive: true, mode: 0o700 });
-        const rows = await search(dir, app, job, () => !stopped() && fs.existsSync(scratch(dir, job)));
+        const close = this.lockReader(app);
+        if (!close) continue;
+        let rows: FoundDay[] | null;
+        try {
+          if (this.load(app)?.private_key_pem !== c.private_key_pem || this.state(app).search?.key !== job.key) continue;
+          const marker = path.join(dir, 'reading-' + job.key);
+          fs.writeFileSync(marker, '', { mode: 0o600 });
+          try {
+            rows = await search(dir, app, job, () => !stopped()
+              && fs.existsSync(path.join(dir, 'connection.json')) && fs.existsSync(marker));
+          } finally { fs.rmSync(marker, { force: true }); }
+        } finally { close(); }
         if (!rows || stopped()) return;
         const unlock = tryAcquireFileLock(path.join(this.root, app + '.lock'), { timeoutMs: 0, staleMs: 0, syncOnly: false });
         if (!unlock) continue;
@@ -382,17 +390,43 @@ export class RecorderConnections {
     if (!c) throw new RecorderInputError(`This computer is not connected to ${app}`, 'NOT_CONNECTED');
     let seq = 1;
     try { const s = this.state(app); seq = Math.max(s.seq, s.pending?.seq ?? 0) + 1; } catch { /* a damaged state never keeps a connection */ }
-    this.remove(app);
+    await this.remove(app);
     try {
       const res = await post(c.reports_url, JSON.stringify({ v: 1, connection_id: c.connection_id, seq, sent_at_ms: this.now(), ended: true }), requestKeyFromPrivate(c.private_key_pem), this.net, 5_000);
       return { app, app_told: res.ok || res.status === 401 || res.status === 410 };
     } catch { return { app, app_told: false }; }
   }
 
-  private remove(app: string): void {
+  // The global search lock serializes scans. This one covers just the open
+  // files of this app, including when another process disconnects it.
+  private lockReader(app: string): (() => void) | null {
+    return tryAcquireFileLock(path.join(this.root, app + '.reader.lock'), { timeoutMs: 0, staleMs: 0, syncOnly: false });
+  }
+
+  private async clearFiles(app: string, job?: Search): Promise<void> {
+    const dir = this.dirOf(app);
+    // Revoke first. Give the reader a turn to close its journal and directory
+    // handles before removing anything under them, including on Windows.
+    const deadline = Date.now() + REQUEST_TIMEOUT_MS;
+    for (;;) {
+      const release = this.lockReader(app);
+      if (release) {
+        try {
+          if (!job && this.load(app)) throw new RecorderInputError('The connection changed. Try again', 'APP_BUSY');
+          fs.rmSync(job ? scratch(dir, job) : dir, { recursive: true, force: true });
+        } finally { release(); }
+        return;
+      }
+      if (job) fs.rmSync(path.join(dir, 'reading-' + job.key), { force: true });
+      if (Date.now() >= deadline) throw new RecorderInputError('The previous search is still closing', 'APP_BUSY');
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  }
+
+  private async remove(app: string): Promise<void> {
     fs.rmSync(path.join(this.dirOf(app), 'connection.json'), { force: true });
-    fs.rmSync(this.dirOf(app), { recursive: true, force: true });
     this.actionApps = null;
+    await this.clearFiles(app);
   }
 
   // ─── actions ─────────────────────────────────────────────────────────────────
@@ -530,7 +564,7 @@ export class RecorderConnections {
     const connection = view();
     // Said once, so the app does not take the silence for a computer that is off.
     const told = await this.deliver(c, c.status_url, { seq, body: JSON.stringify({ v: 1, connection_id: c.connection_id, seq, sent_at_ms: this.now(), ended: true }) });
-    if (told === 'ended') this.remove(app);
+    if (told === 'ended') await this.remove(app);
     return { connection, app_told: told === 'ok' || told === 'ended' };
   }
 
@@ -555,7 +589,7 @@ export class RecorderConnections {
         ...(s.status.name ? { name: s.status.name } : {}), recording, droppedActions: this.dropped(app) + (this.actionsSince(app) === null ? 0 : this.unwritten.get(app)?.dropped ?? 0), dir: path.dirname(this.root),
       }));
       const outcome = await this.deliver(c, c.status_url, { seq, body });
-      if (outcome === 'ended') { this.remove(app); return { app, status: 'ended', detail: `${app} ended the connection` }; }
+      if (outcome === 'ended') { await this.remove(app); return { app, status: 'ended', detail: `${app} ended the connection` }; }
       if (outcome === 'ok') { s.status.last_ok_ms = this.now(); s.status.last_error = null; } else s.status.last_error = outcome.detail;
       this.save(c, s);
       return outcome === 'ok' ? { app, status: 'sent' } : { app, status: 'failed', detail: outcome.detail };
@@ -580,13 +614,14 @@ export class RecorderConnections {
     }
     if (about.found !== !!s.found) {
       s.found = about.found;
+      const cancelled = !about.found && s.search;
       if (!about.found) {
-        if (s.search) fs.rmSync(scratch(this.dirOf(c.app), s.search), { recursive: true, force: true });
         delete s.search;
         delete s.results;
         if (s.pending?.found !== undefined) { s.seq = s.pending.seq; s.pending = null; }
       }
       this.save(c, s);
+      if (cancelled) await this.clearFiles(c.app, cancelled);
     }
     if (about.hands === (s.hands_since_ms !== undefined)) return;
     if (about.hands) {
@@ -631,7 +666,7 @@ export class RecorderConnections {
         const pending = (report ?? actions)!;
         let request: unknown;
         const outcome = await this.deliver(c, report ? c.reports_url : c.actions_url!, pending, report ? value => { request = value; } : undefined);
-        if (outcome === 'ended') { this.remove(app); return { app, status: 'ended', detail: `${app} ended the connection` }; }
+        if (outcome === 'ended') { await this.remove(app); return { app, status: 'ended', detail: `${app} ended the connection` }; }
         if (outcome !== 'ok') {
           if (outcome.paused) s.retry_at_ms = this.now() + 3_600_000;
           s.last_error = s.retry_at_ms ? app + ' paused reports. Days are kept here and tried again once an hour.' : outcome.detail;

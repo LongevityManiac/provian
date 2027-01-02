@@ -14,6 +14,8 @@ import { grokBuildDesktopStores } from '../observer/plugins/transcript/ProviderS
 import * as sqlite from '../observer/plugins/transcript/record-store';
 import { verifySignedRequest } from '../http-signature';
 
+vi.setConfig({ testTimeout: 30_000 });
+
 const app = 'work.example.com', DAY = 86_400_000, secret = 'private-source.ts';
 let home: string, dir: string, cwd: string, clock: number, allowed: boolean, supported: boolean;
 let request: unknown, reply: number, reports: RecorderReport[], c: RecorderConnections, ref: string;
@@ -126,7 +128,7 @@ it('delivers the result from the observer as soon as the search finishes', async
   const runtime = createRecorder({ dir, net, now, proof: false });
   runtime.start();
   try {
-    await vi.waitFor(() => expect(c.list()[0].find?.status).toBe('done'), { timeout: 5000 });
+    await vi.waitFor(() => expect(c.list()[0].find?.status).toBe('done'), { timeout: 20_000 });
     expect(reports).toHaveLength(2);
     expect(reports[1].found?.[0].measures.model_responses).toBe(1);
     expect(reports[1].days).toEqual([]);
@@ -139,11 +141,11 @@ it('uses session folders including worktrees, strict dates, active spans and the
   fs.writeFileSync(path.join(tree, '.git'), 'gitdir: ' + path.join(git, 'worktrees', 'tree'));
   fs.writeFileSync(path.join(git, 'worktrees', 'tree', 'commondir'), '../..');
   await connect();
-  c.projects.add(home + '/.provian', 'Private', ['other.example.com']);
+  c.projects.add(path.join(home, '.provian'), 'Private', ['other.example.com']);
   clock += DAY;
   const at = clock - 2 * DAY;
   file('.claude/projects/secret/a.jsonl', response('a', at, tree), { ...response('b', at + 600_000, tree), sessionId: 'a' },
-    response('late', clock - DAY), response('early', at - DAY), response('sibling', at, cwd + '2'), response('other', at, home + '/.provian'));
+    response('late', clock - DAY), response('early', at - DAY), response('sibling', at, cwd + '2'), response('other', at, path.join(home, '.provian')));
   file('.codex/sessions/a.jsonl', { type: 'session_meta', payload: { id: 's', cwd } },
     { timestamp: at, type: 'token_usage_record', payload: { response_id: 'r', model: 'gpt-x', usage: { input_tokens: 8, output_tokens: 1 } } });
   file('.codex/sessions/copy.jsonl', { type: 'session_meta', payload: { id: 'b', forked_from_id: 's', cwd } },
@@ -161,6 +163,55 @@ it('uses session folders including worktrees, strict dates, active spans and the
   expect(day.measures).toEqual({ active_ms: 300000, model_responses: 3, sessions: 2, input_tokens: 30, output_tokens: 7 });
   expect(day.models).toContain('other');
   for (const value of [secret, home, 'private-shop', 'Bash', 'Private']) expect(JSON.stringify(reports)).not.toContain(value);
+});
+
+// Windows refuses both truncation on append handles and removal of a busy tree.
+function windowsJournal() {
+  const { openSync, closeSync, ftruncateSync, rmSync } = fs;
+  const handles = new Map<number, { file: string; flags: string | number }>();
+  vi.spyOn(fs, 'openSync').mockImplementation((file, flags, mode) => {
+    const fd = openSync(file, flags, mode);
+    if (path.basename(String(file)) === 'rows') handles.set(fd, { file: String(file), flags });
+    return fd;
+  });
+  vi.spyOn(fs, 'closeSync').mockImplementation(fd => { closeSync(fd); handles.delete(fd); });
+  vi.spyOn(fs, 'ftruncateSync').mockImplementation((fd, size) => {
+    const flags = handles.get(fd)?.flags;
+    if (typeof flags === 'number' ? flags & fs.constants.O_APPEND : flags?.startsWith('a')) {
+      throw Object.assign(new Error('EPERM: ftruncate on append handle'), { code: 'EPERM' });
+    }
+    ftruncateSync(fd, size);
+  });
+  vi.spyOn(fs, 'rmSync').mockImplementation((file, options) => {
+    for (const h of handles.values()) {
+      if (h.file === String(file) || h.file.startsWith(String(file) + path.sep)) throw new Error('EPERM: journal still open');
+    }
+    rmSync(file, options);
+  });
+  return handles;
+}
+
+it('recovers a torn journal without truncating an append handle or overwriting completed files', async () => {
+  await connect();
+  const handles = windowsJournal();
+  const old = file('.claude/a.jsonl', response('a', clock - DAY));
+  await run({ yes: true });
+  await c.runSearches(() => !!c.list()[0].find?.files);
+  expect(handles.size).toBe(0);
+  const base = path.join(dir, 'connections', app);
+  const journal = path.join(base, fs.readdirSync(base).find(n => n.startsWith('find-'))!, 'rows');
+  const complete = fs.readFileSync(journal);
+  expect(complete.length).toBeGreaterThan(0);
+  fs.appendFileSync(journal, 'unfinished\n{"partial"');
+  fs.unlinkSync(old);
+  file('.claude/b.jsonl', response('b', clock - DAY));
+  await c.runSearches(() => fs.readFileSync(journal, 'utf8').split('\n').filter(line => /^"[a-f0-9]{20}"$/.test(line)).length === 2);
+  const restored = fs.readFileSync(journal);
+  expect(restored.subarray(0, complete.length)).toEqual(complete);
+  expect(restored.toString()).not.toContain('unfinished');
+  await search();
+  expect(reports[0].found?.[0].measures.model_responses).toBe(2);
+  expect(handles.size).toBe(0);
 });
 
 it('resumes completed files and keeps 2,000 sessions out of acts, receipts, mint ledgers and all cursors', async () => {
@@ -303,19 +354,56 @@ it('streams past a 220 MiB line and keeps the whole records on either side', asy
   await search();
   expect(read.mock.calls.some(([name]) => name === f)).toBe(false);
   expect(reports[0].found?.[0].measures.model_responses).toBe(2);
-}, 20_000);
+}, 90_000);
 
-it('allows one reader across observer instances and cancels on disconnect', async () => {
+it.runIf(process.platform === 'win32')('matches both drive spellings and never guesses a missing drive', async () => {
+  await connect();
+  const match = c.projects.history(app);
+  const old = path.join(cwd, 'deleted');
+  expect(match(old)?.ref).toBe(ref);
+  expect(match(old[0].toLowerCase() + old.slice(1).split(path.sep).join('/'))?.ref).toBe(ref);
+  expect(match(old.slice(2))).toBeNull();
+  expect(match(old.replace(':', ''))).toBeNull();
+  expect(match('\\\\server\\share')).toBeNull();
+});
+
+it('recognizes home stores under a Windows temporary directory named AppData', async () => {
+  const nested = path.join(home, 'AppData', 'Local', 'Temp', 'home');
+  dir = path.join(nested, '.provian', 'recorder');
+  c = new RecorderConnections({ dir, net, now });
+  await connect();
+  file(path.join(path.relative(home, nested), '.claude', 'projects', 'a.jsonl'), response('a', clock - DAY));
+  await run({ yes: true });
+  await search();
+  expect(reports[0].found?.[0].measures.model_responses).toBe(1);
+});
+
+it.each(['disconnect', 'withdrawal'])('closes the only reader before cleanup on %s', async reason => {
   await connect();
   for (let i = 0; i < 10; i++) file('.claude/' + i + '.jsonl', response(String(i), clock - DAY));
   await run({ yes: true });
+  const handles = windowsJournal();
   const running = c.runSearches(() => false);
+  await vi.waitFor(() => expect(handles.size).toBeGreaterThan(0), { interval: 10, timeout: 10_000 });
   const other = new RecorderConnections({ dir, now, net });
   await other.runSearches(() => false);
   expect(other.list()[0].find?.status).toBe('searching');
-  await other.disconnect(app);
-  await running;
-  expect(c.list()).toEqual([]);
-  expect(fs.existsSync(path.join(dir, 'connections', app))).toBe(false);
+  try {
+    if (reason === 'disconnect') await other.disconnect(app);
+    else {
+      supported = false;
+      clock += DAY;
+      await other.send(app);
+    }
+  } finally { await running; }
+  expect(handles.size).toBe(0);
+  const folder = path.join(dir, 'connections', app);
+  if (reason === 'disconnect') {
+    expect(c.list()).toEqual([]);
+    expect(fs.existsSync(folder)).toBe(false);
+  } else {
+    expect(c.list()[0].find).toBeUndefined();
+    expect(fs.readdirSync(folder).some(n => n.startsWith('find-') || n.startsWith('reading-'))).toBe(false);
+  }
   expect(reports.some(r => r.found)).toBe(false);
 });

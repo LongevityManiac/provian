@@ -203,6 +203,11 @@ export class ProjectStore {
     const cache = new Map<string, { ref: string; before: number } | null>();
     return folder => {
       if (!folder || !path.isAbsolute(folder) || /^[\\/]{2}/.test(folder) || folder.includes('\0')) return null;
+      // A rooted path without a drive would silently inherit the observer's drive.
+      if (process.platform === 'win32') {
+        if (!/^[a-z]:[\\/]/i.test(folder)) return null;
+        folder = folder[0].toUpperCase() + path.normalize(folder).slice(1);
+      }
       if (cache.has(folder)) return cache.get(folder)!;
       let before = Infinity;
       const ref = this.resolve(folder, folders, f => { before = Math.min(before, f.since_ms); });
