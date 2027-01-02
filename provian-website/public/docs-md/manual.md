@@ -1417,6 +1417,8 @@ Provian posts answers from one address used for nothing else: `0xb106cC87dbDCD64
 
 A person can keep a record of their work with AI tools without a wallet or a Provian account. An app they use shows one line; pasted into a terminal, it installs the recorder and connects it to that app. They give each folder to a project once, with `provian recorder project add <folder> --name "<project>"`, and that holds for good. The app can also ask for time spent coding by hand, estimated from saves in those folders. The app gets AI active time, sessions, tools and models, tokens, commits, files and lines changed, and how much the person directed. Prompts, code, commands, file names and conversations never leave the computer, and Provian's relay is not involved.
 
+With an app that takes earlier work, `provian recorder find` looks back up to 365 days in the project's AI sessions. It asks first. The app shows the figures separately as **Found on this computer**. Anyone with the computer could change those files. The figures earn no PVT and stay out of recorded work on receipts.
+
 A company's console can also be shown each action's type, tool, time and result. That is off until the person turns it on, and `provian recorder disconnect <app>` ends it at any time.
 
 These figures are recorded, not proven. Turning on proof (`provian recorder prove`) gives the person their own wallet, and their Provenance Envelopes start that day. Earlier work stays recorded. [The recorder](https://provian.ai/docs-md/recorder.md) has every command and what an app implements.

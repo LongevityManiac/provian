@@ -28,7 +28,7 @@ In the Grok Build app, the recorder reads each chat with its folder, when the ap
 
 On a computer that also makes Provenance Envelopes, some programs are witnessed another way: from a described session store, through OpenTelemetry, through the model proxy, or by the commands they run. The recorder reads their session files too, when it knows the format, and that changes nothing about how they are witnessed. Some keep no such file. Then their sessions go uncounted, and `provian recorder status` names them under `sessions_not_counted`.
 
-It starts when the person sets it up. Work from before then is not read.
+Recording starts when the person sets it up. Looking for earlier work is a separate choice.
 
 ### Coding by hand
 
@@ -100,6 +100,26 @@ AI sessions and commits outside projects are counted on the computer and sent to
 
 A project goes to one app: the one that is connected, or the one named with `--app` when there are several. Run `project add` again with another `--app` to report it to a second app too. An app gets work from the moment the project was given to it.
 
+## Found on this computer
+
+If your app takes earlier work, you can ask the recorder to look for it.
+
+```bash
+provian recorder find --app app.example.com --since 2026-10-01
+```
+
+With one app you can leave out `--app`. The first time, the terminal asks whether to send that app the figures. It remembers your yes for that connection. A script can give the same answer with `--yes`. This lets you run the command again. It gives the app no permission to start a search.
+
+You can also allow the app to ask when you press a button there. Choose that when you get the connection code. The connect output tells you whether you allowed it. Connecting alone starts no search.
+
+The recorder looks back up to 365 days. A later `--since` starts at midnight UTC on that date. It uses only the projects you had given that app when you asked. It follows the folder in the session's own records, including worktrees. It stops before the project was given and leaves out anything the recorder already recorded, even if the folder moved to a different project.
+
+It reads in the background, one search at a time. After a restart it picks up from the last complete file. Run `provian recorder status` to see the search under the app's `find`, including files checked, stores it couldn't read and how many project days it found. The Grok Build app keeps chats in databases. Reading them needs a Node.js with SQLite, such as the one the installer provides.
+
+The figures are AI active time, sessions, model responses, tools, models and the token counts the files give. They use the same five-minute gap and overlap rules as recorded time. A single moment adds no time. There are no commits or hands-on hours. Missing files or folders the tool didn't name leave work out. **The times tell you when a tool worked. They can't tell you whether a person was there. Anyone with access to the computer could change the files.**
+
+The app gets these figures separately, under **Found on this computer**. They stay out of the person's record. They make no witness record, Provenance Envelope or meter act and earn no PVT. They never go into a receipt's `measure` line. A person can describe them in their own words.
+
 ## The commands
 
 | Command | What it does |
@@ -108,6 +128,7 @@ A project goes to one app: the one that is connected, or the one named with `--a
 | `provian recorder project add <folder> --name "<project>" [--app <app>]` | Gives a folder to a project. |
 | `provian recorder project list` | Lists the projects, their folders and their apps. |
 | `provian recorder project move <folder> --to "<project>" [--app <app>]` | Gives a folder to another project from now on. |
+| `provian recorder find [--app <app>] [--since YYYY-MM-DD] [--yes]` | Looks for earlier AI work and sends that app the figures separately. |
 | `provian recorder status` | Shows what is connected, what was last sent, today's figures and the programs whose sessions can't be counted. |
 | `provian recorder report` | Sends what is new now. It also happens every five minutes. |
 | `provian recorder share-actions <app> [--off]` | Lets an app see each action, or stops it. |
@@ -133,7 +154,7 @@ From then on that app gets a row for each tool call: when, what kind of action, 
 
 Run `provian recorder status` to see today's `active_ms` and `hands_on_ms`. If the recorder can't watch a project, `hands_on_not_counted` gives its ref and the reason. On Linux the recorder uses at most 4,000 directory watches across all projects. It tries again on a later turn. These details stay on this computer.
 
-Reports go out only when there is something new. An app that hears nothing can't tell a quiet day from a recorder that stopped. To let one app see the difference:
+Reports usually go out only when there is something new. An app you let ask for a search also gets an empty report on a quiet day while it has projects. An app that hears nothing can't tell a quiet day from a recorder that stopped. To let one app see the difference:
 
 ```bash
 provian recorder share-status console.example.com --name "Studio Mac"
@@ -163,13 +184,13 @@ An app can end the connection from its side as well. The recorder then deletes i
 
 ## Turning on proof
 
-What the recorder sends is the person's own computer saying what happened. An app must show it as **recorded**. It must not call it proven or verified.
+An app must show the figures from the recorder’s ledger as **recorded** and earlier work separately as **Found on this computer**. It must not call it proven or verified.
 
 Proof is separate. With it, each act gets a Provenance Envelope that anyone can check, and the person has their own wallet. `provian recorder prove` opens the page and prints the steps: install the Provian app, scan the code on the page, and run the line it gives. Envelopes start that day.
 
 Work from before that day stays recorded. It is never turned into proof and never shown as proven. Reports say when proof began, in `proof_since_ms`. The projects and connections stay as they are.
 
-A person can put both in a [work receipt](https://provian.ai/docs-md/work-receipts.md): the proven acts as `work` lines, and the recorder's figures apart from hands-on time as a `measure` line.
+A person can put both in a [work receipt](https://provian.ai/docs-md/work-receipts.md): the proven acts as `work` lines, and the recorded figures apart from hands-on time as a `measure` line.
 
 ---
 
@@ -186,6 +207,7 @@ An app publishes one document, shows a person a code and answers signed requests
   "v": 1,
   "name": "Example",
   "measures": ["hands_on_ms"],
+  "found": true,
   "connect_url": "https://app.example.com/recorder/connect",
   "reports_url": "https://app.example.com/recorder/reports",
   "actions_url": "https://app.example.com/recorder/actions",
@@ -196,6 +218,7 @@ An app publishes one document, shows a person a code and answers signed requests
 - `<app>` is the host name the person types. Every address must be `https`, on that host or a name below it, with no port and no user name.
 - `actions_url` is only for an app that takes actions, and `status_url` only for one that takes the recorder's status. An app without them gets neither.
 - `name` is shown to the person, up to 80 characters.
+- Publish `"found": true` only if you accept earlier work separately. Omit it and no search runs for your app.
 - `measures` is an optional list of strings. Include `hands_on_ms` to receive hands-on time. The recorder ignores names it doesn't know. Leave it out and you get the same reports as before, with no row for a day of hands-on work alone.
 - The recorder reads this document at connection and checks it again at most once a day. A failed check changes nothing. It does not follow redirects. Keep the original addresses answering.
 - The recorder refuses addresses on a private network, `localhost` included. To try an app from your own machine, give it a public `https` address.
@@ -213,7 +236,7 @@ The recorder makes an Ed25519 key for this connection only and POSTs to `connect
   "v": 1,
   "code": "ABCD-EFGH-JKLM",
   "public_key": { "kty": "OKP", "crv": "Ed25519", "x": "…" },
-  "recorder_version": "1.35.0",
+  "recorder_version": "1.36.0",
   "scope": "activity"
 }
 ```
@@ -224,6 +247,7 @@ The request is signed with that key. Check the signature with the key in the bod
 { "connection_id": "con_5b1e…", "account": "sam@example.com" }
 ```
 
+- If the person explicitly allowed searches from your app when they got the code, store `find: true` on that code. Return `"find": true` in the connect answer for that code only. A later report cannot grant this permission.
 - `connection_id` is 1 to 128 letters, digits, `_` and `-`.
 - `account` is optional. The person sees it in `recorder status`, so they know whose account this computer reports to.
 - Store the public key with the connection. It signs everything that follows.
@@ -264,7 +288,7 @@ The recorder POSTs to `reports_url` when there is something new. It looks every 
   "connection_id": "con_5b1e…",
   "seq": 12,
   "sent_at_ms": 1798761600000,
-  "recorder_version": "1.35.0",
+  "recorder_version": "1.36.0",
   "proof_since_ms": null,
   "projects": [ { "ref": "prj_9a41…", "name": "Zebra website" } ],
   "days": [
@@ -307,6 +331,20 @@ Answer 200 with the highest `seq` you have stored:
 
 A person with two computers has two connections. Add their rows together to get a day's figures, and remember what that means: time worked on both at once counts twice, and shares can't be added. Weigh `directed_share_bps` by `model_responses` for a fair average. Sessions are counted per day, so one that ran past midnight counts on both days.
 
+### Ask for earlier work
+
+Only after the person presses your Find button, include a request in a successful report answer.
+
+```json
+{ "last_seq": 12, "find": { "id": "search_1", "since_ms": 1790812800000 } }
+```
+
+Use a fresh id for each press, 1 to 128 letters, digits, underscores or hyphens. Give the earliest time in whole milliseconds since the Unix epoch, or zero for the full 365 days. Repeat the same id if the answer was lost. The recorder remembers which ids it has accepted. For a connection allowed to ask this way, with a project, the recorder sends a report even when quiet about every five minutes so your answer can reach it.
+
+The next reports can include a separate `found` list covered by the report signature. Each row has the same project, UTC day, time bounds and lists as a row in `days`. Its `measures` holds only `active_ms`, `sessions`, `model_responses` and, where known, `input_tokens` and `output_tokens`. Treat direction as unknown for every tool. An empty search sends `"found": []`.
+
+Replace a found row by connection, project and day within its own list. Keep `days` separate even when both lists name the same day. Acknowledge the report only after storing both lists. Never send found figures as recorded work in a receipt request.
+
 ## 6. Take actions, if you asked for them
 
 Only when the person turned it on, the recorder POSTs to `actions_url`:
@@ -340,7 +378,7 @@ Only when the person turned it on, the recorder POSTs to `status_url` every five
   "connection_id": "con_5b1e…",
   "seq": 288,
   "sent_at_ms": 1798761600000,
-  "recorder_version": "1.35.0",
+  "recorder_version": "1.36.0",
   "name": "Studio Mac",
   "agent_host": "atlas.provian.ai",
   "agent_proof": { "keyid": "…", "signature": "…" },
@@ -408,6 +446,7 @@ To end a connection from the app, answer its next request with 410.
 | Answer | What the recorder does |
 |---|---|
 | 200 with `last_seq` at or above the `seq` sent | Done. |
+| 402 with `{"error":"ended"}` on a report | Keeps the connection and the days. Tries reports at most once an hour until accepted, then sends the rest. `recorder status` shows the pause and `retry_at_ms`. |
 | 401 or 410 | The connection is over. The recorder deletes its key and sends nothing more. |
 | 408, 429, 5xx, or no answer | Sends the same body again later, with a new signature. It waits longer each time, up to an hour. |
 | Any other 4xx | Drops that body and puts together a new one under the next `seq`. |
@@ -418,7 +457,7 @@ These hold for a status too, except that it is never sent again and never waits 
 
 ## What an app owes the person
 
-- Show the figures as recorded. Don't call them proven.
+- Show recorded figures and **Found on this computer** separately. Neither is proof.
 - Reject a request with fields this page does not name. Then nothing can ride along unseen.
 - Limit how often a code can be tried and how large a body can be.
 - Let the person disconnect from the app too.

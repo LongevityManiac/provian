@@ -131,7 +131,7 @@ export const PROVIDER_SESSION_MAX_RECORD_BYTES = 16 * 1024 * 1024;
 const MAX_DEPTH = 7;
 const MAX_FILES = 5_000;
 const READ_SLICE = 4 * 1024 * 1024;
-const SKIP_DIRS = new Set([
+export const SKIP_DIRS: ReadonlySet<string> = new Set([
   'node_modules', '.git', '.hg', '.svn', '.npm', '.yarn', '.pnpm-store', '.cache', 'Cache', 'Caches', 'cache',
   'CachedData', 'Code Cache', 'GPUCache', 'ShaderCache', 'logs', '.Trash', 'Trash', '.cargo', '.rustup', '.gradle',
   '.m2', '.nvm', '.pyenv', '.rbenv', '.docker', '.provian', '.local/share/Trash', 'site-packages', 'extensions',

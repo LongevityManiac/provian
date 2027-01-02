@@ -11,6 +11,7 @@ const STYLE = `
 main{max-width:60rem;margin:0 auto;padding:2rem 1.25rem 4rem}header{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;flex-wrap:wrap}
 h1{font-size:1.5rem;margin:0 0 1rem}h2{font-size:1.125rem;margin:2.5rem 0 .75rem}h3{font-size:1rem;margin:0}p{margin:.5rem 0;max-width:42rem}.soft{color:var(--soft)}
 label{display:block;margin:1rem 0 .25rem}input{font:inherit;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:6px;padding:.6rem .75rem;width:100%;max-width:24rem}
+input[type=checkbox]{width:auto}
 button{font:inherit;border:0;border-radius:6px;padding:.6rem 1rem;background:var(--act);color:var(--act-ink);cursor:pointer;margin-top:1rem}
 button.plain{background:none;color:var(--act);padding:.25rem 0;margin:0;text-decoration:underline}:focus-visible{outline:2px solid var(--act);outline-offset:2px}
 pre{background:var(--field);border:1px solid var(--line);border-radius:6px;padding:.75rem;overflow-x:auto;font-size:.875rem}
@@ -90,13 +91,18 @@ export function statusLine(s, now) {
 
 const computerName = (s) => [s?.name, s?.agent].filter(Boolean).join(', ')
 
-export function dashboardPage({ now = Date.now(), name, account, host, connections, days, actions, connectCode }) {
+export function dashboardPage({ now = Date.now(), name, account, host, connections, days, found = [], actions, connectCode }) {
   const live = connections.filter((c) => !c.ended_at)
   const projects = projectTotals(connections, days)
   return page(name, `<header><h1>${esc(name)}</h1><form method="post" action="/sign-out"><span class="soft">${esc(account)}</span> <button class="plain">Sign out</button></form></header>
 <h2>Projects, this month and last</h2>${projects.length ? projects.map(projectBlock).join('') : `<p>${live.length ? 'Your computer is connected. Say which folder is which project to see its work here:</p><pre>provian recorder project add ~/code/shop --name "Shop"</pre>' : 'Connect a computer to see your work here.</p>'}`}
 <p class="soft">These figures were recorded on your computer. They are not proof.</p>
-<h2>Computers</h2>${live.map((c) => `<div class="row"><div>${computerName(c.status) ? `${esc(computerName(c.status))}<br>` : ''}Connected ${esc(when(c.connected_at))}<br><span class="soft">${c.last_seen ? `Last report ${esc(when(c.last_seen))}` : 'No report yet'}${c.status ? `<br>${esc(statusLine(c.status, now))}` : ''}</span></div><form method="post" action="/disconnect"><input type="hidden" name="connection" value="${esc(c.id)}"><button class="plain">Disconnect</button></form></div>`).join('')}
-${connectCode ? installLines(host, connectCode) : `<form method="post" action="/connect-code"><button>Connect a computer</button></form>`}
+${found.length ? `<h2>Found on this computer</h2><p>Old session files show when an AI tool worked. Anyone with the computer could change those times.</p>
+<div class="table"><table><thead><tr><th>Project</th><th>Day (UTC)</th><th>AI time</th><th>Sessions</th><th>Tools</th><th>Models</th></tr></thead><tbody>${found.sort((a,b) => b.day.localeCompare(a.day)).map(d => {
+  const p = connections.find(c => c.id === d.connection_id)?.projects.find(p => p.ref === d.project_ref)
+  return `<tr><td>${esc(p?.name ?? d.project_ref)}</td><td>${esc(d.day)}</td><td>${time(d.measures.active_ms)}</td><td>${count(d.measures.sessions)}</td><td>${esc(d.tools.join(', '))}</td><td>${esc(d.models.join(', '))}</td></tr>`
+}).join('')}</tbody></table></div>` : ''}
+<h2>Computers</h2>${live.map((c) => `<div class="row"><div>${computerName(c.status) ? `${esc(computerName(c.status))}<br>` : ''}Connected ${esc(when(c.connected_at))}<br><span class="soft">${c.last_seen ? `Last report ${esc(when(c.last_seen))}` : 'No report yet'}${c.status ? `<br>${esc(statusLine(c.status, now))}` : ''}</span></div>${c.find ? `<form method="post" action="/find"><input type="hidden" name="connection" value="${esc(c.id)}"><button>Find earlier AI work in my projects</button></form>` : ''}<form method="post" action="/disconnect"><input type="hidden" name="connection" value="${esc(c.id)}"><button class="plain">Disconnect</button></form></div>`).join('')}
+${connectCode ? installLines(host, connectCode) : `<form method="post" action="/connect-code"><label><input type="checkbox" name="find" value="yes"> Let me ask this computer to find up to a year of earlier AI work in my projects and send the daily figures.</label><button>Connect a computer</button></form>`}
 ${actions.length ? `<h2>Actions today</h2><div class="table"><table><thead><tr><th>Time</th><th>Agent</th><th>Type</th><th>Tool</th><th>Result</th></tr></thead><tbody>${actions.map((a) => `<tr><td>${esc(when(a.at_ms))}</td><td>${esc(a.agent)}</td><td>${esc(a.type)}</td><td>${esc(a.tool)}</td><td>${esc(a.result)}</td></tr>`).join('')}</tbody></table></div>` : ''}`)
 }

@@ -1,5 +1,9 @@
 # @provian/cli release notes
 
+## 1.26.0
+
+`provian recorder find` looks for earlier AI work in the projects you gave an app. `provian recorder status` shows progress and tells you when the app has paused reports.
+
 ## 1.25.0
 
 `provian recorder status` shows hands-on coding time separately from AI time. Apps that ask for it receive `hands_on_ms` in daily reports.

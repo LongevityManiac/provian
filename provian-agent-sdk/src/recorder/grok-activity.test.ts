@@ -5,7 +5,8 @@ import os from 'os';
 import path from 'path';
 import { pathToFileURL } from 'url';
 import { setOriginPrivacySecret } from '../observer/origin-privacy';
-import { ProviderSessionPlugin, recordTime, RESPONSE_SETTLE_MS } from '../observer/plugins/transcript/ProviderSessionPlugin';
+import { newSearch, search } from './find';
+import { grokBuildDesktopStores, ProviderSessionPlugin, recordTime, RESPONSE_SETTLE_MS } from '../observer/plugins/transcript/ProviderSessionPlugin';
 import { readProviderRecord } from '../observer/plugins/transcript/provider-formats';
 import * as store from '../observer/plugins/transcript/record-store';
 import { ActivityLedger, recorderMeasures } from './activity-ledger';
@@ -186,6 +187,28 @@ describe.skipIf(!store.sqliteAvailability().available)('Grok Build stores throug
     clock += RESPONSE_SETTLE_MS; await p.rescan();
     return p.drainPEs();
   }
+
+  it('finds older desktop and host chats once without touching the databases or the record', async () => {
+    const app = 'work.example.com';
+    const dir = path.join(home, '.provian', 'recorder');
+    projects.share([refA, refB], app);
+    start -= 86_400_000;
+    header(first, folder(a));
+    put(first, message(), tool(call, 0));
+    agent(first, call, [a]);
+    agent(second, other, [b]);
+    const desktop = grokBuildDesktopStores(home, process.platform, { APPDATA: path.join(home, 'AppData', 'Roaming') })[0];
+    fs.mkdirSync(path.dirname(desktop), { recursive: true });
+    fs.renameSync(db, desktop);
+    const original = fs.readFileSync(path.join(host, first, 'session.sqlite'));
+    const found = await search(path.join(dir, 'connections', app), app, newSearch(projects, clock, 0), () => true);
+    expect(found).toHaveLength(2);
+    expect(found?.find(d => d.project_ref === refA)?.measures).toMatchObject({ sessions: 1, model_responses: 1,
+      active_ms: 3500 });
+    expect(found?.find(d => d.project_ref === refB)?.measures.model_responses).toBe(1);
+    expect(fs.readFileSync(path.join(host, first, 'session.sqlite'))).toEqual(original);
+    expect(rows()).toEqual([]);
+  });
 
   it('reads multiline tool keys as two responses and counts through the last tool completion', async () => {
     const p = await open();

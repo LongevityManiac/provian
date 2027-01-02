@@ -18,7 +18,7 @@ export interface RecorderOptions {
   readonly net?: RecorderNet;
 }
 
-export interface RecorderReportOutcome { readonly app: string; readonly status: 'sent' | 'nothing_new' | 'ended' | 'busy' | 'failed'; readonly detail?: string }
+export interface RecorderReportOutcome { readonly app: string; readonly status: 'sent' | 'paused' | 'nothing_new' | 'ended' | 'busy' | 'failed'; readonly detail?: string }
 
 /** Connect this computer to an app, with the one-time code the app shows. */
 export function connectRecorder(input: { app: string; code: string }, opts: RecorderOptions = {}): Promise<ConnectionView> {

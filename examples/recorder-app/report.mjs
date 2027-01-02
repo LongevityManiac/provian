@@ -21,7 +21,7 @@ function envelope(v, extra) {
 export function isGoodbye(v) { return envelope(v, ['ended']) && v.ended === true }
 
 export function isReport(v) {
-  if (!envelope(v, ['recorder_version', 'proof_since_ms', 'projects', 'days'])) return false
+  if (!envelope(v, ['recorder_version', 'proof_since_ms', 'projects', 'days', 'found'])) return false
   if (typeof v.recorder_version !== 'string' || !LABEL.test(v.recorder_version)) return false
   if (v.proof_since_ms !== null && !whole(v.proof_since_ms)) return false
   if (!Array.isArray(v.projects) || v.projects.length > 2_000 || !Array.isArray(v.days) || v.days.length > 2_000) return false
@@ -30,10 +30,13 @@ export function isReport(v) {
     if (!only(p, ['ref', 'name']) || !REF.test(p.ref) || typeof p.name !== 'string' || !p.name || p.name.length > 120) return false
     refs.add(p.ref)
   }
-  return v.days.every((d) => only(d, ['day', 'project_ref', 'measures', 'tools', 'models', 'person_unknown', 'from_ms', 'to_ms'])
+  const valid = (d, measures) => only(d, ['day', 'project_ref', 'measures', 'tools', 'models', 'person_unknown', 'from_ms', 'to_ms'])
     && isDay(d.day) && refs.has(d.project_ref) && whole(d.from_ms) && whole(d.to_ms)
-    && only(d.measures, MEASURES) && Object.values(d.measures).every(whole) && (d.measures.directed_share_bps ?? 0) <= 10_000
-    && labels(d.tools) && labels(d.models) && labels(d.person_unknown))
+    && only(d.measures, measures) && Object.values(d.measures).every(whole) && (d.measures.directed_share_bps ?? 0) <= 10_000
+    && labels(d.tools) && labels(d.models) && labels(d.person_unknown)
+  const found = ['active_ms', 'sessions', 'model_responses', 'input_tokens', 'output_tokens']
+  return v.days.every(d => valid(d, MEASURES)) &&
+    (v.found === undefined || (Array.isArray(v.found) && v.found.length <= 200 && v.found.every(d => valid(d, found))))
 }
 
 const AGENT_HOST = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]\.provian\.ai$/

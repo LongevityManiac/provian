@@ -2,6 +2,9 @@
  * `provian recorder …`: the recorder's commands. Each prints one JSON object, like every other command.
  */
 import os from 'os';
+import { createInterface } from 'node:readline/promises';
+import { RecorderConnections } from './connections';
+import { dayStartMs, utcDay } from './home';
 import { HOSTED_BUNDLE, cliCommand } from '../cli-command';
 import { spawnSync } from '../quiet-child';
 import {
@@ -15,6 +18,7 @@ export const RECORDER_COMMANDS: ReadonlyArray<{ readonly usage: string; readonly
   { usage: 'recorder project add <folder> --name "<project>" [--app <app>]', summary: 'Give a folder or repository to a project, for good. Its subfolders and worktrees count too' },
   { usage: 'recorder project list', summary: 'Your projects, their folders and the apps they are reported to' },
   { usage: 'recorder project move <folder> --to "<project>" [--app <app>]', summary: 'Give a folder to another project from now on, a new one if the name is new. Recorded work stays with the project it was recorded under' },
+  { usage: 'recorder find [--app <app>] [--since YYYY-MM-DD] [--yes]', summary: 'Look for earlier AI work in this app’s projects and send it separately. Check progress with recorder status' },
   { usage: 'recorder status', summary: 'What is connected, what was last reported, and today\'s figures' },
   { usage: 'recorder report', summary: 'Send the connected apps what is new now (it also happens every few minutes)' },
   { usage: 'recorder share-actions <app> [--off]', summary: 'Let an app see each action of the AI tools on this computer: its type, tool, time and result. Never what it said or touched. --off stops it' },
@@ -27,6 +31,7 @@ export const RECORDER_COMMANDS: ReadonlyArray<{ readonly usage: string; readonly
 export const PAIR_URL = 'https://provian.ai/pair';
 
 export interface RecorderCliDeps extends RecorderOptions {
+  readonly confirmFind?: (app: string) => Promise<boolean>;
   readonly env?: NodeJS.ProcessEnv;
   /** Make sure the observer runs and the commit hook is in place. Returns what it did, in words. */
   readonly ensureObserver?: () => Promise<{ running: boolean; detail: string }>;
@@ -56,6 +61,7 @@ export async function runRecorderCommand(
     const { projects } = recorderStatus(deps);
     return {
       connected: connection, observer,
+      ...(connection.find?.allowed_from_app ? { find: 'This code lets the app ask this computer to look for earlier AI work in its projects when you press Find there.' } : {}),
       sends: 'AI time, hands-on time for apps that take it, sessions, AI tools and models, tokens, commits, files and lines changed, and how much you directed, for the projects you add',
       never_sends: 'prompts, code, commands, file names or conversations',
       ...(projects.length ? { projects } : { next: `Say which folder belongs to which project: ${cliCommand('recorder project add <folder> --name "<project>"')}` }),
@@ -75,6 +81,25 @@ export async function runRecorderCommand(
       return { project: moveRecorderProject({ folder: need(b, usage('recorder project move')), to: need(flag('to'), usage('recorder project move')), ...(app ? { app } : {}) }, deps) };
     }
     throw new RecorderInputError(`Usage: provian ${usage('recorder project add')} | list | move`);
+  }
+  if (command === 'find') {
+    const date = flag('since'), since = date ? dayStartMs(date) : 0;
+    if (a || Object.keys(args.flags).some(k => !['app', 'since', 'yes'].includes(k))
+      || (args.flags.app !== undefined && !flag('app'))
+      || (args.flags.since !== undefined && (!date || !Number.isFinite(since) || utcDay(since) !== date))) {
+      throw new RecorderInputError('Usage: provian ' + usage('recorder find'));
+    }
+    const connection = await new RecorderConnections(deps).find(flag('app'), since, async app => {
+      if (args.flags.yes === true) return true;
+      if (deps.confirmFind) return deps.confirmFind(app);
+      if (!process.stdin.isTTY) throw new RecorderInputError('Run in a terminal to confirm or use --yes');
+      const prompt = createInterface({ input: process.stdin, output: process.stderr });
+      try {
+        const answer = await prompt.question(`Look for up to a year of earlier AI work in projects shared with ${app} and send that app the daily figures? Remember my yes for this command on this connection. [y/N] `);
+        return /^(y|yes)$/i.test(answer.trim());
+      } finally { prompt.close(); }
+    });
+    return { connection, next: 'The observer will look in the background. Check progress with provian recorder status.' };
   }
   if (command === 'status') return { ...recorderStatus(deps), observer_running: (deps.observerRunning ?? (await observerCheck()))() };
   if (command === 'report') return { reported: await reportRecorderNow(deps) };

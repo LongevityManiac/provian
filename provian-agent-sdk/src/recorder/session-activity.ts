@@ -68,6 +68,8 @@ export interface SessionRecord {
   readonly calls: readonly { readonly id: string | null; readonly name: string }[];
   /** Read before a restart too: it only says which session this is. */
   readonly again: boolean;
+  /** A reader starting at byte zero already has the header and the end of a copied prefix. */
+  readonly history?: { meta: unknown; ownFrom: number; usage: { byId: boolean; total: string | null } };
 }
 
 type Obj = Record<string, unknown>;
@@ -195,8 +197,8 @@ export class SessionActivity {
   private stretch: { since: number; last: number } | null = null;
 
   constructor(private readonly deps: {
-    readonly ledger: ActivityLedger;
-    readonly projects: ProjectStore;
+    readonly ledger: Pick<ActivityLedger, 'dir' | 'append' | 'recentMessages'>;
+    readonly projects: Pick<ProjectStore, 'match'>;
     /** Whether the recorder is set up here. Until it is, nothing is kept. */
     readonly enabled: () => boolean;
     /** Whether any app may see actions. Until one may, no action is kept. */
@@ -216,12 +218,13 @@ export class SessionActivity {
     if (id) {
       made = { tool: toolNameOf(id), session: r.source, cwd: null, model: null, person: false, usage: null, fork: null, ownFrom: 0, looked: 0, cached: new Map(), placeholder: null };
       if (id === 'codex') {
-        const meta = r.file ? firstRecord(r.file) : null;
+        const meta = r.history ? r.history.meta : r.file ? firstRecord(r.file) : null;
         const p = isObj(meta) && meta.type === 'session_meta' && isObj(meta.payload) ? meta.payload : {};
         made.session = str(p.session_id) ?? str(p.id) ?? r.source;
         made.cwd = str(p.cwd);
         made.person = typeof p.source === 'string' && CODEX_PERSON_SOURCES.has(p.source);
-        if (r.file && str(p.id) && (str(p.forked_from_id) || typeof p.subagent_history_start_ordinal === 'number')) { made.fork = p.id as string; made.ownFrom = Infinity; }
+        if (r.history) { made.ownFrom = r.history.ownFrom; made.usage = r.history.usage; }
+        else if (r.file && str(p.id) && (str(p.forked_from_id) || typeof p.subagent_history_start_ordinal === 'number')) { made.fork = p.id as string; made.ownFrom = Infinity; }
       }
       // Grok Build's terminal tool keeps a session under its folder's encoded path.
       if (id === 'grok' && r.file) {

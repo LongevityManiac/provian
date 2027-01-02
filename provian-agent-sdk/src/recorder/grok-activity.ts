@@ -98,7 +98,7 @@ export class GrokActivity {
   }
 
   /** Retry only while there are rows waiting on a missing header. Never retain a raw message. */
-  flush(rows: NewRow[], projects: ProjectStore, now: number, all: boolean): void {
+  flush(rows: NewRow[], projects: Pick<ProjectStore, 'match'>, now: number, all: boolean): void {
     if (!this.held.size) return;
     const projectsByChat = new Map<Chat, string | null>();
     for (const [id, { chat, row, until }] of this.held) {

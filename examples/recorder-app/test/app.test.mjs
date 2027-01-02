@@ -71,7 +71,7 @@ async function connected() {
 
 test('a person signs in by email, connects a computer and sees its project', async () => {
   const about = await (await fetch(`${base}/.well-known/provian-recorder`)).json()
-  assert.deepEqual(about, { v: 1, name: 'Work', measures: ['hands_on_ms'], connect_url: `${ORIGIN}/recorder/connect`, reports_url: `${ORIGIN}/recorder/reports`, actions_url: `${ORIGIN}/recorder/actions`, status_url: `${ORIGIN}/recorder/status` })
+  assert.deepEqual(about, { v: 1, name: 'Work', found: true, measures: ['hands_on_ms'], connect_url: `${ORIGIN}/recorder/connect`, reports_url: `${ORIGIN}/recorder/reports`, actions_url: `${ORIGIN}/recorder/actions`, status_url: `${ORIGIN}/recorder/status` })
   const { cookie, pc, id } = await connected()
   const first = report(id, 1, 3_600_000)
   first.days[0].measures.hands_on_ms = 900_000
@@ -258,4 +258,34 @@ test('a request that is no address, or whose answer fails, does not end the app'
   await handle({ method: 'GET', url: '/', headers: {} , socket: {} }, { writeHead() { throw new Error('gone') }, destroy() { destroyed = true } })
   assert.equal(destroyed, true)
   assert.equal((await fetch(base)).status, 200)
+})
+
+test('only an allowed code and a button press ask for a search, and found days replace separately', async () => {
+  const { cookie, pc, id } = await connected()
+  await form('/find', { connection: id }, cookie)
+  const send = async r => (await pc.post('/recorder/reports', r)).json()
+  assert.deepEqual(await send(report(id, 1)), { last_seq: 1 })
+  const page = await (await form('/connect-code', { find: 'yes' }, cookie)).text()
+  const code = /PROVIAN_RECORDER_CODE=([A-Z0-9-]{14}) sh/.exec(page)[1]
+  const { connection_id: other, find } = await (await pc.connect(code)).json()
+  assert.equal(find, true)
+  await form('/find', { connection: other }, await signIn('other@example.com'))
+  assert.deepEqual(await send(report(other, 1)), { last_seq: 1 })
+  await form('/find', { connection: other }, cookie)
+  const request = await send(report(other, 2))
+  assert.ok(request.find.id)
+  assert.deepEqual(await send(report(other, 2)), request)
+  const found = report(other, 3, 300_000).days
+  await send(report(other, 3, 60_000, { found }))
+  found[0].measures.active_ms = 420_000
+  await send(report(other, 4, 60_000, { found }))
+  const key = other + '/' + REF + '/' + found[0].day
+  assert.equal((await store.get('days', key)).measures.active_ms, 60_000)
+  assert.equal((await store.get('found', key)).measures.active_ms, 420_000)
+  const html = await (await fetch(base, { headers: { cookie } })).text()
+  assert.match(html, /Found on this computer[\s\S]*7 min/)
+  for (const k of ['hands_on_ms', 'commits', 'person_messages', 'path']) {
+    const invalid = [{ ...found[0], measures: { ...found[0].measures, [k]: 1 } }]
+    assert.equal((await pc.post('/recorder/reports', report(other, 5, 1, { found: invalid }))).status, 400)
+  }
 })

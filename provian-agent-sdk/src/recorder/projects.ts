@@ -86,25 +86,32 @@ export class ProjectStore {
   private readonly file: string;
   private stamp = '';
   private byRef = new Map<string, { ref: string; name: string; apps: Record<string, number> }>();
+  private readonly first = new Map<string, number>();
   private folders: ProjectFolder[] = [];
   /** Folder to project, for the folders work was seen in (cleared when the projects change). */
   private readonly matched = new Map<string, { ref: string | null; at: number }>();
 
-  constructor(private readonly dir: string, private readonly now: () => number = Date.now) {
+  constructor(private readonly dir: string, private readonly now: () => number = Date.now, private readonly through?: number) {
     this.file = path.join(dir, 'projects.jsonl');
+  }
+
+  /** The append-only file through the last assignment the person could see. */
+  snapshotSize(): number {
+    try { return fs.statSync(this.file).size; } catch { return 0; }
   }
 
   private load(): void {
     let stamp = '';
     try { const st = fs.statSync(this.file); stamp = `${st.ino}:${st.size}:${st.mtimeMs}`; } catch { /* none yet */ }
     if (stamp === this.stamp) return;
-    this.stamp = stamp; this.byRef = new Map(); this.folders = []; this.matched.clear();
+    this.stamp = stamp; this.byRef = new Map(); this.folders = []; this.first.clear(); this.matched.clear();
     if (!stamp) return;
-    for (const text of fs.readFileSync(this.file, 'utf8').split('\n')) {
+    for (const text of fs.readFileSync(this.file).subarray(0, this.through).toString('utf8').split('\n')) {
       let l: ProjectLine;
       try { l = JSON.parse(text) as ProjectLine; } catch { continue; }
       if (l.op === 'project') this.byRef.set(l.ref, { ref: l.ref, name: l.name, apps: this.byRef.get(l.ref)?.apps ?? {} });
       else if (l.op === 'folder') {
+        if (!this.first.has(l.path)) this.first.set(l.path, l.at);
         this.folders = this.folders.filter((f) => f.path !== l.path);
         this.folders.push({ path: l.path, ref: l.ref, since_ms: l.at, repo: l.common !== undefined ? { common: l.common, rel: l.rel ?? '' } : null });
       } else if (l.op === 'share') { const p = this.byRef.get(l.ref); if (p) p.apps[l.app] ??= l.at; }
@@ -187,16 +194,39 @@ export class ProjectStore {
     return ref;
   }
 
-  private resolve(folder: string): string | null {
+  /** Freeze the selection at consent. A move or a narrower assignment never opens
+   * a second window over a folder that already belonged to a project. */
+  history(app: string): (folder: string | null) => { ref: string; before: number } | null {
+    this.load();
+    const folders = this.folders.map(f => ({ ...f, since_ms: this.first.get(f.path)! }));
+    const shared = new Set(this.list().filter(p => p.apps[app] !== undefined).map(p => p.ref));
+    const cache = new Map<string, { ref: string; before: number } | null>();
+    return folder => {
+      if (!folder || !path.isAbsolute(folder) || /^[\\/]{2}/.test(folder) || folder.includes('\0')) return null;
+      if (cache.has(folder)) return cache.get(folder)!;
+      let before = Infinity;
+      const ref = this.resolve(folder, folders, f => { before = Math.min(before, f.since_ms); });
+      const result = ref && shared.has(ref) && Number.isFinite(before) ? { ref, before } : null;
+      if (cache.size > 2000) cache.clear();
+      cache.set(folder, result);
+      return result;
+    };
+  }
+
+  private resolve(folder: string, folders = this.folders, covered?: (f: ProjectFolder) => void): string | null {
     const real = realOr(folder);
     const repo = repoPlaceOf(real);
     const longest = <T>(list: readonly T[], len: (f: T) => number): T | undefined => [...list].sort((a, b) => len(b) - len(a))[0];
-    const containing = longest(this.folders.filter((f) => within(real, f.path)), (f) => f.path.length);
-    if (!repo || (containing && within(containing.path, repo.top))) return containing?.ref ?? null;
+    const direct = folders.filter((f) => within(real, f.path));
+    if (covered) for (const f of direct) covered(f);
+    const containing = longest(direct, (f) => f.path.length);
+    if (!repo || (!covered && containing && within(containing.path, repo.top))) return containing?.ref ?? null;
     // Nothing here was given a project itself. The same place in another worktree is a closer match than a
     // folder that merely contains this one: the repository's main folder first. Between other worktrees
     // that belong to different projects there is no telling, so none is picked.
-    const same = this.folders.filter((f) => f.repo?.common === repo.common && within(repo.rel, f.repo.rel));
+    const same = folders.filter((f) => f.repo?.common === repo.common && within(repo.rel, f.repo.rel));
+    if (covered) for (const f of same) covered(f);
+    if (containing && within(containing.path, repo.top)) return containing.ref;
     const depth = Math.max(...same.map((f) => f.repo!.rel.length));
     const closest = same.filter((f) => f.repo!.rel.length === depth);
     const main = closest.find((f) => f.path === path.join(path.dirname(repo.common), f.repo!.rel));

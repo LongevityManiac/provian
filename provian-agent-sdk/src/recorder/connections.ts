@@ -21,6 +21,7 @@ import { signRequest } from '../http-signature';
 import { withFileLockSync, tryAcquireFileLock } from '../meter/file-lock';
 import { generateRequestKey, requestKeyFromPrivate, type RequestKey } from '../request-key';
 import { SDK_VERSION } from '../version';
+import { newSearch, progress, scratch, search, type FoundDay, type Progress, type Search } from './find';
 import { heartbeatOf } from './heartbeat';
 import { ACTIVE_GAP_MS, ActivityLedger, dailyActivity, type DayActivity } from './activity-ledger';
 import { appendLines, recorderDir, utcDay } from './home';
@@ -51,6 +52,7 @@ export interface RecorderReport {
   readonly proof_since_ms: number | null;
   readonly projects: readonly { readonly ref: string; readonly name: string }[];
   readonly days: readonly DayActivity[];
+  readonly found?: readonly FoundDay[];
 }
 
 interface ConnectionFile {
@@ -66,9 +68,17 @@ interface ConnectionFile {
   readonly private_key_pem: string;
 }
 
-interface Pending { readonly seq: number; readonly body: string; readonly days: readonly string[]; readonly projects: string }
+interface Pending { readonly found?: number; readonly seq: number; readonly body: string; readonly days: readonly string[]; readonly projects: string }
 interface StateFile {
   checked_ms?: number;
+  retry_at_ms?: number;
+  found?: boolean;
+  find_allowed?: boolean;
+  terminal_yes?: boolean;
+  find_ids?: string[];
+  search?: Search;
+  results?: FoundDay[];
+  finished?: Progress & { days: number };
   hands_since_ms?: number;
   /** Last save by project, so even a long gap closes the right UTC day. */
   last_save?: Record<string, number>;
@@ -99,6 +109,8 @@ export interface ConnectionView {
   readonly connected_at_ms: number;
   readonly shares_actions: boolean;
   readonly shares_status: boolean;
+  readonly find?: { allowed_from_app: boolean; terminal_yes: boolean; status: 'idle' | 'searching' | 'sending' | 'done'; since_ms?: number; files?: number; unreadable?: number; days?: number };
+  readonly retry_at_ms?: number;
   readonly last_report_at_ms: number | null;
   readonly last_error: string | null;
   /** Only while it shares its status. */
@@ -159,7 +171,7 @@ async function post(url: string, body: string, key: RequestKey, net: RecorderNet
 }
 
 /** Read what the app publishes about itself. */
-async function discover(app: string, net: RecorderNet): Promise<{ hands: boolean; name: string; connect_url: string; reports_url: string; actions_url?: string; status_url?: string }> {
+async function discover(app: string, net: RecorderNet): Promise<{ found: boolean; hands: boolean; name: string; connect_url: string; reports_url: string; actions_url?: string; status_url?: string }> {
   let res: Response;
   try {
     res = await guardedFetcher(net.fetchFn, net.resolveHost)(`https://${app}${RECORDER_WELL_KNOWN}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
@@ -174,6 +186,7 @@ async function discover(app: string, net: RecorderNet): Promise<{ hands: boolean
     throw new RecorderInputError(`${app} does not publish a usable measures list`, 'APP_INVALID');
   }
   return {
+    found: doc.found === true,
     hands: Array.isArray(doc.measures) && doc.measures.includes('hands_on_ms'),
     name: label(doc.name, 80) ?? app,
     connect_url: urlOnHost(doc.connect_url, app, 'connect_url'),
@@ -228,7 +241,14 @@ export class RecorderConnections {
   list(): ConnectionView[] {
     return this.apps().map((app) => {
       const c = this.load(app)!, s = this.state(app);
-      return { app, name: c.name, account: c.account ?? null, connected_at_ms: c.connected_at_ms, shares_actions: s.actions !== null, shares_status: s.status !== undefined, last_report_at_ms: s.last_ok_ms, last_error: s.last_error, ...(s.status ? { last_status_at_ms: s.status.last_ok_ms, last_status_error: s.status.last_error } : {}) };
+      return {
+        ...(s.retry_at_ms ? { retry_at_ms: s.retry_at_ms } : {}),
+        ...(s.found ? { find: {
+          allowed_from_app: !!s.find_allowed, terminal_yes: !!s.terminal_yes,
+          status: s.search ? 'searching' as const : s.results ? 'sending' as const : s.finished ? 'done' as const : 'idle' as const,
+          ...(s.search ? { since_ms: s.search.since_ms, ...progress(this.dirOf(app), s.search) } : s.finished),
+        } } : {}),
+        app, name: c.name, account: c.account ?? null, connected_at_ms: c.connected_at_ms, shares_actions: s.actions !== null, shares_status: s.status !== undefined, last_report_at_ms: s.last_ok_ms, last_error: s.last_error, ...(s.status ? { last_status_at_ms: s.status.last_ok_ms, last_status_error: s.status.last_error } : {}) };
     });
   }
 
@@ -257,6 +277,7 @@ export class RecorderConnections {
     const at = this.now();
     const firstApp = this.apps().length === 0;
     const state: StateFile = {
+      ...(about.found ? { found: true, find_allowed: answer.find === true } : {}),
       checked_ms: at, ...(about.hands ? { hands_since_ms: at } : {}),
       seq: 0, read: Object.fromEntries(this.ledger.months().map((m) => [m, this.ledger.size(m)])), due: [], projects: '',
       pending: null, last_ok_ms: null, last_error: null, actions: null,
@@ -287,6 +308,71 @@ export class RecorderConnections {
     }
     if (apps.length > 1) throw new RecorderInputError(`More than one app is connected (${apps.join(', ')}). Say which one gets this project with --app`, 'APP_NEEDED');
     return apps;
+  }
+
+  /** A terminal yes stays with this key. It never lets the app initiate a search. */
+  async find(named: string | undefined, since: number, confirm: (app: string) => Promise<boolean>): Promise<ConnectionView> {
+    const [app] = this.appsForProject(named);
+    const c = app && this.load(app);
+    if (!c) throw new RecorderInputError('Connect an app first', 'NOT_CONNECTED');
+    const state = this.state(app);
+    if (!Number.isSafeInteger(since) || since < 0 || since > this.now()) throw new RecorderInputError('Choose a date no later than today');
+    if (!state.found) throw new RecorderInputError(app + ' does not take earlier work', 'APP_INVALID');
+    if (!this.projects.list().some(p => p.apps[app] !== undefined && p.folders.length)) throw new RecorderInputError('Give a project folder to ' + app + ' first');
+    if (!state.terminal_yes && !await confirm(app)) throw new RecorderInputError('No search was started', 'FIND_DECLINED');
+    this.change(c, s => {
+      if (this.load(app)?.private_key_pem !== c.private_key_pem || !s.found) throw new RecorderInputError('The connection changed. Try again');
+      if (s.search || s.results) throw new RecorderInputError('A search is already under way', 'APP_BUSY');
+      s.search = newSearch(this.projects, this.now(), since);
+      s.terminal_yes = true;
+    });
+    return this.list().find(v => v.app === app)!;
+  }
+
+  /** Only an acknowledged report can ask. Remember ids across lost replies and restarts. */
+  private requested(c: ConnectionFile, s: StateFile, raw: unknown): void {
+    if (!s.found || !s.find_allowed || s.search || s.results || !raw || typeof raw !== 'object') return;
+    const { id, since_ms } = raw as Record<string, unknown>;
+    if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(id) || s.find_ids?.includes(id)) return;
+    if (typeof since_ms !== 'number' || !Number.isSafeInteger(since_ms) || since_ms < 0 || since_ms > this.now()) return;
+    if (!this.projects.list().some(p => p.apps[c.app] !== undefined && p.folders.length)) return;
+    (s.find_ids ??= []).push(id);
+    s.search = newSearch(this.projects, this.now(), since_ms);
+  }
+
+  /** Observer only. No connection lock across a pause or a disk scan. */
+  async runSearches(stopped: () => boolean, ready?: (app: string) => Promise<void>): Promise<void> {
+    const queued = this.apps().filter(app => this.state(app).search);
+    if (!queued.length) return;
+    const release = tryAcquireFileLock(path.join(this.root, 'find.lock'), { timeoutMs: 0, staleMs: 0, syncOnly: false });
+    if (!release) return;
+    try {
+      for (const app of queued) {
+        const c = this.load(app);
+        if (!c || stopped()) return;
+        const job = this.state(app).search;
+        if (!job) continue;
+        const dir = this.dirOf(app);
+        // Disconnect and withdrawal both remove this private directory. A new
+        // connection, even to the same host, never inherits a job's random key.
+        fs.mkdirSync(scratch(dir, job), { recursive: true, mode: 0o700 });
+        const rows = await search(dir, app, job, () => !stopped() && fs.existsSync(scratch(dir, job)));
+        if (!rows || stopped()) return;
+        const unlock = tryAcquireFileLock(path.join(this.root, app + '.lock'), { timeoutMs: 0, staleMs: 0, syncOnly: false });
+        if (!unlock) continue;
+        try {
+          if (this.load(app)?.private_key_pem !== c.private_key_pem) continue;
+          const s = this.state(app);
+          if (s.search?.key !== job.key || !s.found) continue;
+          s.results = rows;
+          s.finished = { ...progress(dir, job), days: rows.length };
+          delete s.search;
+          this.save(c, s);
+          fs.rmSync(scratch(dir, job), { recursive: true, force: true });
+        } finally { unlock(); }
+        if (!stopped()) await ready?.(app);
+      }
+    } finally { release(); }
   }
 
   /** Stops at once: the key is deleted before the app is told. */
@@ -492,6 +578,16 @@ export class RecorderConnections {
     if (!c.status_url && about.status_url) {
       atomicReplacePrivateFile(path.join(this.dirOf(c.app), 'connection.json'), JSON.stringify({ ...c, status_url: about.status_url }));
     }
+    if (about.found !== !!s.found) {
+      s.found = about.found;
+      if (!about.found) {
+        if (s.search) fs.rmSync(scratch(this.dirOf(c.app), s.search), { recursive: true, force: true });
+        delete s.search;
+        delete s.results;
+        if (s.pending?.found !== undefined) { s.seq = s.pending.seq; s.pending = null; }
+      }
+      this.save(c, s);
+    }
     if (about.hands === (s.hands_since_ms !== undefined)) return;
     if (about.hands) {
       s.hands_since_ms = this.now();
@@ -509,7 +605,7 @@ export class RecorderConnections {
   }
 
   /** Send one app everything it has not acknowledged. */
-  async send(app: string): Promise<{ app: string; status: 'sent' | 'nothing_new' | 'ended' | 'busy' | 'failed'; detail?: string }> {
+  async send(app: string): Promise<{ app: string; status: 'sent' | 'paused' | 'nothing_new' | 'ended' | 'busy' | 'failed'; detail?: string }> {
     let sent = false;
     for (let n = 0; n < 50; n++) {
       // Held for one request at a time, so a command that changes the connection never waits long.
@@ -519,6 +615,12 @@ export class RecorderConnections {
         const c = this.load(app);
         if (!c) return { app, status: 'ended' };
         const s = this.state(app);
+        if (s.retry_at_ms) {
+          if (this.now() < s.retry_at_ms) return { app, status: 'paused', detail: s.last_error ?? undefined };
+          // Retain the hourly limit even if a retry itself loses its reply.
+          s.retry_at_ms = this.now() + 3_600_000;
+          this.save(c, s);
+        }
         if (!n) {
           await this.refresh(c, s);
           if (this.load(app)?.connection_id !== c.connection_id) return { app, status: 'ended' };
@@ -527,22 +629,30 @@ export class RecorderConnections {
         const actions = report ? null : this.dueActions(c, s);
         if (!report && !actions) return { app, status: sent ? 'sent' : 'nothing_new' };
         const pending = (report ?? actions)!;
-        const outcome = await this.deliver(c, report ? c.reports_url : c.actions_url!, pending);
+        let request: unknown;
+        const outcome = await this.deliver(c, report ? c.reports_url : c.actions_url!, pending, report ? value => { request = value; } : undefined);
         if (outcome === 'ended') { this.remove(app); return { app, status: 'ended', detail: `${app} ended the connection` }; }
         if (outcome !== 'ok') {
-          s.last_error = outcome.detail;
+          if (outcome.paused) s.retry_at_ms = this.now() + 3_600_000;
+          s.last_error = s.retry_at_ms ? app + ' paused reports. Days are kept here and tried again once an hour.' : outcome.detail;
           // Refused as it stands: what is due is put together afresh, under the next number.
-          if (outcome.refused) {
+          if (outcome.refused && !s.retry_at_ms) {
             if (report) { s.seq = report.seq; s.pending = null; } else if (s.actions) { s.actions.seq = pending.seq; s.actions.pending = null; }
           }
           this.save(c, s);
-          return { app, status: 'failed', detail: outcome.detail };
+          return { app, status: s.retry_at_ms ? 'paused' : 'failed', detail: s.last_error };
         }
         if (report) {
           s.seq = report.seq; s.pending = null; s.projects = report.projects;
           s.due = s.due.filter((d) => !report.days.includes(d));
           if (s.corrected) s.corrected = s.corrected.filter((key) => !report.days.includes(key.slice(0, 10)));
+          delete s.retry_at_ms;
+          if (report.found !== undefined && s.results) {
+            s.results.splice(0, report.found);
+            if (!s.results.length) delete s.results;
+          }
           s.last_ok_ms = this.now();
+          this.requested(c, s, request);
         } else if (s.actions?.pending) {
           const p = s.actions.pending;
           Object.assign(s.actions, { seq: p.seq, file: p.file, offset: p.offset, pending: null });
@@ -555,14 +665,19 @@ export class RecorderConnections {
     return { app, status: 'sent' };
   }
 
-  private async deliver(c: ConnectionFile, url: string, pending: { seq: number; body: string }): Promise<'ok' | 'ended' | { detail: string; refused: boolean }> {
+  private async deliver(c: ConnectionFile, url: string, pending: { seq: number; body: string }, report?: (value: unknown) => void): Promise<'ok' | 'ended' | { detail: string; refused: boolean; paused?: boolean }> {
     let res: Response;
     try { res = await post(url, pending.body, requestKeyFromPrivate(c.private_key_pem), this.net); } catch (err) { return { detail: `could not reach ${c.app}: ${(err as Error).message}`, refused: false }; }
     if (res.status === 401 || res.status === 410) return 'ended';
+    if (report && res.status === 402) {
+      try {
+        if ((await answerOf(res)).error === 'ended') return { paused: true, refused: false, detail: 'Reports paused' };
+      } catch { /* another refusal */ }
+    }
     if (!res.ok) return { detail: `${c.app} answered HTTP ${res.status}`, refused: res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429 };
     try {
-      const last = (await answerOf(res)).last_seq;
-      if (typeof last === 'number' && last >= pending.seq) return 'ok';
+      const { last_seq: last, find } = await answerOf(res);
+      if (typeof last === 'number' && last >= pending.seq) { report?.(find); return 'ok'; }
       return { detail: `${c.app} did not acknowledge number ${pending.seq}`, refused: false };
     } catch (err) { return { detail: `${c.app}: ${(err as Error).message}`, refused: false }; }
   }
@@ -585,7 +700,10 @@ export class RecorderConnections {
       if (days.length && rows.length + of.length > REPORT_DAYS_MAX) break;
       days.push(day); rows.push(...of);
     }
-    if (!rows.length && projectsText === s.projects) {
+    const found = s.found && s.results && rows.length < REPORT_DAYS_MAX ? s.results.slice(0, REPORT_DAYS_MAX - rows.length) : undefined;
+    // Give a permitted app a chance to answer even on a quiet computer.
+    const poll = s.found && s.find_allowed && !s.search && mine.length && this.now() - (s.last_ok_ms ?? 0) >= 300_000;
+    if (!rows.length && projectsText === s.projects && !found && !poll && !s.retry_at_ms) {
       s.due = s.due.filter((d) => !days.includes(d));
       this.save(c, s);
       return null;
@@ -593,9 +711,9 @@ export class RecorderConnections {
     const seq = s.seq + 1;
     const report: RecorderReport = {
       v: 1, connection_id: c.connection_id, seq, sent_at_ms: this.now(), recorder_version: SDK_VERSION,
-      proof_since_ms: proof, projects, days: rows,
+      proof_since_ms: proof, projects, days: rows, ...(found ? { found } : {}),
     };
-    s.pending = { seq, body: JSON.stringify(report), days, projects: projectsText };
+    s.pending = { seq, body: JSON.stringify(report), days, projects: projectsText, ...(found ? { found: found.length } : {}) };
     this.save(c, s);
     return s.pending;
   }

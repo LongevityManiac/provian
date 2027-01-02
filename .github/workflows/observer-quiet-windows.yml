@@ -44,6 +44,10 @@ jobs:
         working-directory: provian-agent-sdk
         run: npx vitest run src/recorder/save-watcher.test.ts
 
+      - name: Earlier sessions on Windows (including Grok Build databases)
+        working-directory: provian-agent-sdk
+        run: npx vitest run src/recorder/find.test.ts src/recorder/grok-activity.test.ts
+
       - name: The local MCP server's durable writes on Windows (credentials, registrations)
         working-directory: provian-mcp
         run: |

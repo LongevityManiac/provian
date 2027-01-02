@@ -78,9 +78,9 @@ function parseRow(text: string): ActivityRow | null {
 }
 
 /** Every whole line from `from` to the file's end, with the position after it. */
-export function* linesFrom(file: string, from: number): Generator<{ text: string; end: number }> {
+export function* linesFrom(file: string, from: number, required = false): Generator<{ text: string; end: number }> {
   let fd: number;
-  try { fd = fs.openSync(file, 'r'); } catch { return; }
+  try { fd = fs.openSync(file, 'r'); } catch (err) { if (required) throw err; return; }
   try {
     const slice = Buffer.alloc(READ_SLICE);
     let position = from, carry = Buffer.alloc(0), start = from;
@@ -117,6 +117,20 @@ export class ActivityLedger {
   }
 
   file(month: string): string { return path.join(this.dir, `${month}.jsonl`); }
+
+  /** A search must not mistake an unreadable ledger for an empty one. */
+  *recordedIds(): Generator<string | null> {
+    let files: string[];
+    try { files = fs.readdirSync(this.dir); }
+    catch (err) { if ((err as NodeJS.ErrnoException).code === 'ENOENT') return; throw err; }
+    for (const file of files) {
+      if (!/^\d{4}-\d{2}\.jsonl$/.test(file)) continue;
+      for (const { text } of linesFrom(path.join(this.dir, file), 0, true)) {
+        const row = parseRow(text);
+        yield row && row.k !== 'c' && row.k !== 'f' ? row.id : null;
+      }
+    }
+  }
 
   months(): string[] {
     try { return fs.readdirSync(this.dir).map((n) => /^(\d{4}-\d{2})\.jsonl$/.exec(n)?.[1]).filter((m): m is string => !!m).sort(); } catch { return []; }
@@ -271,7 +285,7 @@ export interface RecorderMeasures {
 }
 
 /** Adds up rows for one project (or all) over one stretch of time. */
-class Tally {
+export class Tally {
   private sessions = new Set<string>();
   private readonly tools = new Map<string, number>();
   private readonly models = new Map<string, number>();
@@ -283,7 +297,7 @@ class Tally {
   rows = 0;
   constructor(readonly fromMs: number, readonly toMs: number) {}
 
-  add(r: SessionRow | CommitRow): void {
+  add(r: Omit<SessionRow, 'w'> | CommitRow): void {
     this.rows++;
     if (r.k === 'c') { this.commits += r.n ?? 1; this.files += r.f; this.added += r.a; this.removed += r.r; return; }
     this.sessions.add(r.s);
@@ -298,7 +312,7 @@ class Tally {
     this.tokens(r);
   }
 
-  private tokens(r: SessionRow): void {
+  private tokens(r: Omit<SessionRow, 'w'>): void {
     if (r.i !== undefined) this.input = (this.input ?? 0) + r.i;
     if (r.o !== undefined) this.output = (this.output ?? 0) + r.o;
   }
@@ -342,6 +356,11 @@ class Tally {
 type HandsSpan = (project: string, a: number, b: number, ai: boolean) => void;
 
 interface Moment { at: number; p: string | undefined }
+
+export function activeSpans(list: Moment[], span: (p: string | undefined, a: number, b: number) => void): void {
+  list.sort((a, b) => a.at - b.at);
+  for (let i = 0; i + 1 < list.length; i++) span(list[i].p, list[i].at, Math.min(list[i + 1].at, list[i].at + ACTIVE_GAP_MS));
+}
 
 /** Feeds every row of [fromMs, toMs] to the tally it belongs to, and each session's active time. */
 function tallyRows(ledger: ActivityLedger, fromMs: number, toMs: number, tallyFor: (project: string | undefined, ms: number) => Tally | null, spanFor: (project: string | undefined, a: number, b: number) => void, hands?: HandsSpan): void {
@@ -387,8 +406,7 @@ function tallyRows(ledger: ActivityLedger, fromMs: number, toMs: number, tallyFo
       }
     }
     for (const [session, list] of moments) {
-      list.sort((a, b) => a.at - b.at);
-      for (let i = 0; i + 1 < list.length; i++) spanFor(list[i].p, list[i].at, Math.min(list[i + 1].at, list[i].at + ACTIVE_GAP_MS));
+      activeSpans(list, spanFor);
       // A session still going at the month's end carries on in the next file.
       carried.set(session, [list[list.length - 1]]);
     }

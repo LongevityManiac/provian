@@ -16,7 +16,7 @@ test('the document, report validator and dashboard agree about hands-on time', a
   const projects = [{ ref, name: 'Shop' }]
   const day = { day: '2027-01-01', project_ref: ref, from_ms: 1, to_ms: 2, tools: [], models: [], person_unknown: [] }
   const report = (measures) => ({
-    v: 1, connection_id: 'a', seq: 1, sent_at_ms: 2, recorder_version: '1.35.0', proof_since_ms: null,
+    v: 1, connection_id: 'a', seq: 1, sent_at_ms: 2, recorder_version: '1.36.0', proof_since_ms: null,
     projects, days: [{ ...day, measures }],
   })
   assert.ok(isReport(report({ active_ms: 1 })))

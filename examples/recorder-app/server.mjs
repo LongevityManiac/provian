@@ -89,19 +89,20 @@ export function createApp({ origin, name = 'Recorder app', store, mailer, now = 
     // The caller must hold the key it names.
     check(key)
     const thumbprint = thumbprintOf(key), at = now()
-    let account = null, id = null
+    let account = null, id = null, find = false
     await store.update('codes', json.code.toUpperCase(), (code) => {
       if (!code || code.expires_at <= at || (code.used_by && code.used_by !== thumbprint)) return undefined
       // The same computer may ask again when the answer was lost.
       id = code.connection_id ?? `con_${randomBytes(16).toString('hex')}`
       account = code.account
+      find = code.find === true
       return { ...code, used_by: thumbprint, connection_id: id }
     })
     if (!account) throw new Answer(403, 'code')
     await store.update('connections', id, (cur) => cur ?? {
-      id, account, key, connected_at: at, last_seq: 0, last_actions_seq: 0, last_seen: null, proof_since: null, projects: [], ended_at: null,
+      id, account, find, key, connected_at: at, last_seq: 0, last_actions_seq: 0, last_seen: null, proof_since: null, projects: [], ended_at: null,
     })
-    return { connection_id: id, account }
+    return { connection_id: id, account, ...(find ? { find } : {}) }
   }
 
   /** The connection a report names, once its signature is checked. */
@@ -122,21 +123,23 @@ export function createApp({ origin, name = 'Recorder app', store, mailer, now = 
       return { last_seq: json.seq }
     }
     if (!isReport(json)) throw new Answer(400, 'not_a_report')
-    // Already counted: the answer was lost on the way.
-    if (json.seq <= c.last_seq) return { last_seq: c.last_seq }
-    for (let i = 0; i < json.days.length; i += 20) {
-      await Promise.all(json.days.slice(i, i + 20).map((d) => store.update('days', `${c.id}/${d.project_ref}/${d.day}`, (cur) => (
-        // A day replaces what was here before. It is never added to it.
-        cur && cur.seq > json.seq ? undefined : {
-          bucket: `${c.account}|${d.day.slice(0, 7)}`, connection_id: c.id, project_ref: d.project_ref, day: d.day, seq: json.seq,
-          measures: d.measures, tools: d.tools, models: d.models, person_unknown: d.person_unknown,
-        }))))
+    const ack = cur => ({ last_seq: cur.last_seq, ...(cur.find && cur.request ? { find: cur.request } : {}) })
+    // A lost answer must include the same search id on retry.
+    if (json.seq <= c.last_seq) return ack(c)
+    for (const collection of ['days', 'found']) {
+      const rows = json[collection] ?? []
+      for (let i = 0; i < rows.length; i += 20) {
+        await Promise.all(rows.slice(i, i + 20).map(d => store.update(collection, `${c.id}/${d.project_ref}/${d.day}`, cur => (
+          cur && cur.seq > json.seq ? undefined : {
+            bucket: `${c.account}|${d.day.slice(0, 7)}`, account: c.account, connection_id: c.id, seq: json.seq, ...d,
+          }))))
+      }
     }
     // The number moves last, so a crash before here only means the same report comes again.
     const saved = await store.update('connections', c.id, (cur) => (json.seq <= cur.last_seq ? undefined : {
       ...cur, last_seq: json.seq, last_seen: now(), proof_since: json.proof_since_ms, projects: json.projects,
     }))
-    return { last_seq: saved.last_seq }
+    return ack(saved)
   }
 
   async function actions(req, url) {
@@ -216,15 +219,16 @@ export function createApp({ origin, name = 'Recorder app', store, mailer, now = 
     const months = [month(now()), month(first.getTime() - DAY)]
     const connections = (await store.find('connections', 'account', account)).sort((a, b) => b.connected_at - a.connected_at)
     const days = (await Promise.all(months.map((m) => store.find('days', 'bucket', `${account}|${m}`)))).flat()
+    const found = await store.find('found', 'account', account)
     const acts = (await store.find('actions', 'bucket', `${account}|${new Date(now()).toISOString().slice(0, 10)}`))
       .flatMap((b) => b.rows).sort((a, b) => b.at_ms - a.at_ms).slice(0, 50)
-    return { status: 200, html: dashboardPage({ now: now(), name, account, host: site.hostname, connections, days, actions: acts, connectCode }) }
+    return { status: 200, html: dashboardPage({ now: now(), name, account, host: site.hostname, connections, days, found, actions: acts, connectCode }) }
   }
 
-  async function newConnectCode(account) {
+  async function newConnectCode(account, find) {
     await limit('new-code', account, 20, HOUR)
     const code = Array.from({ length: 12 }, () => LETTERS[randomInt(LETTERS.length)]).join('').replace(/(.{4})(?=.)/g, '$1-')
-    await store.update('codes', code, () => ({ account, used_by: null, connection_id: null, expires_at: now() + CONNECT_CODE_MS }))
+    await store.update('codes', code, () => ({ account, find, used_by: null, connection_id: null, expires_at: now() + CONNECT_CODE_MS }))
     return dashboard(account, code)
   }
 
@@ -238,7 +242,13 @@ export function createApp({ origin, name = 'Recorder app', store, mailer, now = 
     if (url.pathname === '/sign-in') return requestCode(req, form)
     if (url.pathname === '/sign-in/code') return signIn(req, form)
     if (!account) return { status: 303, location: '/' }
-    if (url.pathname === '/connect-code') return newConnectCode(account)
+    if (url.pathname === '/connect-code') return newConnectCode(account, form.get('find') === 'yes')
+    if (url.pathname === '/find') {
+      const request = { id: randomBytes(16).toString('hex'), since_ms: now() - 365 * DAY }
+      await store.update('connections', String(form.get('connection') ?? ''), cur =>
+        cur?.account === account && cur.find && !cur.ended_at ? { ...cur, request } : undefined)
+      return { status: 303, location: '/' }
+    }
     if (url.pathname === '/disconnect') {
       await store.update('connections', String(form.get('connection') ?? ''), (cur) => (cur?.account === account ? { ...cur, ended_at: cur.ended_at ?? now() } : undefined))
       return { status: 303, location: '/' }
@@ -263,7 +273,7 @@ export function createApp({ origin, name = 'Recorder app', store, mailer, now = 
       const url = new URL(req.url, origin)
       forRecorder = Object.hasOwn(api, url.pathname)
       if (req.method === 'GET' && url.pathname === '/.well-known/provian-recorder') {
-        return json(200, { v: 1, name, measures: ['hands_on_ms'], connect_url: `${site.origin}/recorder/connect`, reports_url: `${site.origin}/recorder/reports`, actions_url: `${site.origin}/recorder/actions`, status_url: `${site.origin}/recorder/status` })
+        return json(200, { v: 1, name, found: true, measures: ['hands_on_ms'], connect_url: `${site.origin}/recorder/connect`, reports_url: `${site.origin}/recorder/reports`, actions_url: `${site.origin}/recorder/actions`, status_url: `${site.origin}/recorder/status` })
       }
       if (forRecorder) {
         if (req.method !== 'POST') throw new Answer(405, 'post_only')
