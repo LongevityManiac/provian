@@ -38,6 +38,8 @@ export interface ReceiptLinkRequest {
   readonly app: string;
   /** Where the person goes back to: `https`, a domain name, no port, no user name and no fragment. */
   readonly return_url: string;
+  /** Where to ask for the network fee at Publish. HTTPS on the return host, up to 500 characters. */
+  readonly network_fee?: string;
   /** 1 to 200 letters, digits, `.`, `_`, `~` and `-`. Names this request, and comes back unchanged. */
   readonly state: string;
   readonly from_ms: number;
@@ -55,7 +57,7 @@ export interface ReceiptLinkRequest {
 
 /** Why a request is refused: the part of it that is wrong. */
 export type ReceiptRequestProblem =
-  | 'link' | 'version' | 'unknown_field' | 'app' | 'return_url' | 'state' | 'dates' | 'names' | 'records' | 'figures' | 'notes';
+  | 'link' | 'version' | 'unknown_field' | 'app' | 'return_url' | 'network_fee' | 'state' | 'dates' | 'names' | 'records' | 'figures' | 'notes';
 
 export type ParsedReceiptRequest =
   | { readonly ok: true; readonly request: ReceiptLinkRequest; /** The return address's host. */ readonly host: string }
@@ -83,7 +85,7 @@ const isNote = (v: unknown): v is string => typeof v === 'string' && v.length <=
 // ─── the return address ─────────────────────────────────────────────────────────
 
 const HOST = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-const RETURN_URL = /^https:\/\/([^/?]+)(?:\/[^?]*)?(?:\?(.*))?$/;
+const HTTPS_URL = /^https:\/\/([^/?]+)(?:\/[^?]*)?(?:\?(.*))?$/;
 const ANSWER_FIELDS = ['state', 'receipt_id', 'status', 'records', 'error'] as const;
 
 /** A query's fields in order, or null when one can't be read. */
@@ -104,12 +106,24 @@ function queryFields(query: string): [string, string][] | null {
  * so a name in another alphabet is always read and shown in its `xn--` form. A browser and a phone
  * read what passes the same way.
  */
-export function receiptReturnHost(url: unknown): string | null {
-  if (typeof url !== 'string' || url.length > RETURN_URL_MAX || !/^[\x21-\x7e]+$/.test(url) || /[\\#"<>]/.test(url)) return null;
-  const parts = RETURN_URL.exec(url);
+function httpsAddress(url: unknown, max: number): RegExpExecArray | null {
+  if (typeof url !== 'string' || url.length > max || !/^[\x21-\x7e]+$/.test(url) || /[\\#"<>]/.test(url)) return null;
+  const parts = HTTPS_URL.exec(url);
   if (parts === null || !HOST.test(parts[1])) return null;
   // Provian's own site, app, API and feed ask nobody for a receipt, so a link that names one is somebody else's.
   if (['provian.ai', 'app.provian.ai', 'api.provian.ai', 'feed.provian.ai'].includes(parts[1])) return null;
+  return parts;
+}
+
+/** The fee address receives no return parameters, so its query has no reserved names. */
+export function receiptNetworkFeeOk(url: unknown, host: string): url is string {
+  const parts = httpsAddress(url, 500);
+  return parts !== null && parts[1] === host && queryFields(parts[2] ?? '') !== null;
+}
+
+export function receiptReturnHost(url: unknown): string | null {
+  const parts = httpsAddress(url, RETURN_URL_MAX);
+  if (parts === null) return null;
   const fields = queryFields(parts[2] ?? '');
   if (fields === null || fields.some(([name]) => (ANSWER_FIELDS as readonly string[]).includes(name))) return null;
   return parts[1];
@@ -129,7 +143,7 @@ function figuresOk(v: unknown, from: number, to: number): v is ReceiptRequestFig
 }
 
 const NAMES = ['title', 'project', 'client', 'milestone'] as const;
-const FIELDS = ['v', 'app', 'return_url', 'state', 'from_ms', 'to_ms', ...NAMES, 'records', 'figures', 'notes'];
+const FIELDS = ['v', 'app', 'return_url', 'network_fee', 'state', 'from_ms', 'to_ms', ...NAMES, 'records', 'figures', 'notes'];
 
 /** Check a request as the app does. Anything it does not know, or that has the wrong shape, refuses the whole request. */
 export function checkReceiptRequest(raw: unknown, nowMs: number): ParsedReceiptRequest {
@@ -142,6 +156,7 @@ export function checkReceiptRequest(raw: unknown, nowMs: number): ParsedReceiptR
   if (!isText(app, 60) || !/[\p{L}\p{N}]/u.test(app)) return no('app');
   const host = receiptReturnHost(raw.return_url);
   if (host === null) return no('return_url');
+  if (raw.network_fee !== undefined && !receiptNetworkFeeOk(raw.network_fee, host)) return no('network_fee');
   if (typeof state !== 'string' || !/^[A-Za-z0-9._~-]{1,200}$/.test(state)) return no('state');
   if (!isTime(from_ms) || !isTime(to_ms) || from_ms > to_ms || from_ms > nowMs) return no('dates');
   if (NAMES.some((k) => raw[k] !== undefined && !isText(raw[k], NAME_MAX))) return no('names');

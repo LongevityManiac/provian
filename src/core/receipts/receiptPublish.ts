@@ -26,6 +26,7 @@ import {
     byteLength, fromBase64Url, groupWork, openReceiptText, receiptAnchorOf, ReceiptBuildError, receiptLink, RECEIPT_PART_MAX_BYTES, replaceWork, sealDraft, toBase64Url,
     type OpenBatches, type ReceiptState,
 } from './receiptBuild';
+import { requestNetworkFee } from './receiptNetworkFee';
 import type { DeletedReceipt } from './receiptStore';
 
 const MAX_PARTS = 120;
@@ -82,6 +83,7 @@ export interface PublishDeps {
     /** One Face ID, fingerprint or passkey approval around everything inside. `burning` is what it burns, null when it only signs. */
     readonly approve: <T>(run: (wallet: ApprovedWallet) => Promise<T>, burning: bigint | null) => Promise<T>;
     readonly funds: (amountAtomic: bigint) => Promise<BurnFunds>;
+    readonly baseBalance: (address: string) => Promise<bigint>;
     readonly burnOutcome: (txHash: string) => Promise<'mined' | 'reverted' | 'pending' | 'unknown'>;
     /** The burn the person was shown. A different one is never made without asking again. */
     readonly shownFloorAtomic: bigint;
@@ -526,6 +528,33 @@ async function publishNow(receiptId: string, deps: ReturnType<typeof untilWiped>
         return stop(code, detail);
     };
 
+    /** The only shortage a fee request can cover is ETH for a fresh burn. */
+    const prepare = async (step: 'ask' | 'burn' | 'sign') => {
+        const checkBurn = step !== 'sign';
+        let least = 0n;
+        if (checkBurn) {
+            const account = await deps.accountId().catch(() => null);
+            if (account === null || account !== state.actor_id) throw stop('ACCOUNT_NOT_READY');
+            least = await preflight(deps, state, sleep).catch((error: unknown) => { throw stop(error instanceof Refusal ? error.code : 'RELAY_UNREACHABLE'); });
+        }
+        const proofs = await refreshProofs(state, deps.openBatches);
+        if (proofs !== null && proofs.state.batches.some((b, i) => b !== state.batches[i])) await keep(proofs.state);
+        // With a burn already made the relay itself decides at publish.
+        if (checkBurn && proofs === null) throw stop('RELAY_UNREACHABLE');
+        if (checkBurn && proofs?.unknown === true) throw stop('BATCH_UNKNOWN');
+        const receipt = sealDraft(state);
+        const wrong = await rehearse(state, receipt);
+        if (wrong !== null) throw state.fixed === true ? await giveUp('REFUSED', wrong.detail) : stop(wrong.code, wrong.detail);
+        if (!checkBurn) return { receipt, least, burning: null, gas: 0n };
+        const saved = BigInt(state.burn?.amount_atomic ?? 0);
+        const amount = saved > least ? saved : least;
+        if (amount !== deps.shownFloorAtomic) throw stop('FLOOR_CHANGED');
+        const funds = await deps.funds(amount).catch(() => null);
+        if (funds === null) throw stop('BALANCE_UNKNOWN');
+        const problem = fundsProblem(funds, amount);
+        if (problem !== null && !(step === 'ask' && problem === 'NEEDS_ETH')) throw stop(problem);
+        return { receipt, least, burning: amount, gas: funds.gas };
+    };
     /**
      * Sign the draft for its burn, burning first when there is none on Base or on its way there.
      * Returns whether anything was left to do.
@@ -537,31 +566,17 @@ async function publishNow(receiptId: string, deps: ReturnType<typeof untilWiped>
         if (outcome !== 'unknown' && held !== undefined && state.signed?.burn_tx === held.tx_hash) return false;
         // A burn Base does not know is sent again as it was signed, or replaced when it can never land.
         // Either way PVT is about to be burned, so everything is checked as for a first burn.
-        let least = 0n;
-        if (outcome === 'unknown') {
-            const account = await deps.accountId().catch(() => null);
-            if (account === null || account !== state.actor_id) throw stop('ACCOUNT_NOT_READY');
-            least = await preflight(deps, state, sleep).catch((error: unknown) => { throw stop(error instanceof Refusal ? error.code : 'RELAY_UNREACHABLE'); });
+        const fee = held === undefined && state.asker?.network_fee !== undefined ? state.asker : null;
+        if (fee !== null) {
+            const { gas } = await prepare('ask');
+            await unchanged();
+            const address = state.issuer.address;
+            await requestNetworkFee(fee, address, gas, () => deps.baseBalance(address), sleep);
+            await unchanged();
         }
-        const proofs = await refreshProofs(state, deps.openBatches);
-        if (proofs !== null && proofs.state.batches.some((b, i) => b !== state.batches[i])) await keep(proofs.state);
-        // With a burn already made the relay itself decides at publish.
-        if (outcome === 'unknown' && proofs === null) throw stop('RELAY_UNREACHABLE');
-        if (outcome === 'unknown' && proofs?.unknown === true) throw stop('BATCH_UNKNOWN');
-        const receipt = sealDraft(state);
-        const wrong = await rehearse(state, receipt);
-        if (wrong !== null) throw state.fixed === true ? await giveUp('REFUSED', wrong.detail) : stop(wrong.code, wrong.detail);
-        let burning: bigint | null = null;
-        if (outcome === 'unknown') {
-            const saved = BigInt(held?.amount_atomic ?? 0);
-            const amount = saved > least ? saved : least;
-            if (amount !== deps.shownFloorAtomic) throw stop('FLOOR_CHANGED');
-            const funds = await deps.funds(amount).catch(() => null);
-            if (funds === null) throw stop('BALANCE_UNKNOWN');
-            const problem = fundsProblem(funds, amount);
-            if (problem !== null) throw stop(problem);
-            burning = amount;
-        }
+        // The fee call can take a minute. Repeat every check, including the current
+        // PVT floor and the wallet's own ETH reading, even on a refusal or timeout.
+        const { receipt, burning, least } = await prepare(outcome === 'unknown' ? 'burn' : 'sign');
         await unchanged();
         await deps.approve(async (wallet) => {
             await unchanged();

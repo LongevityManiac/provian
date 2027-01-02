@@ -235,6 +235,7 @@ function publishing(shownFloorAtomic: bigint, onStage?: (stage: PublishStage) =>
                 sign: async (text) => new ActionWallet(await SeedManager.getEVMPrivateKey(action), action).signMessage(text),
             }),
         ),
+        baseBalance: (address) => TransactionService.providerFor(BASE).getBalance(address),
         funds: receiptFunds, burnOutcome, shownFloorAtomic, openBatches, relay: relay(), onStage,
     };
 }

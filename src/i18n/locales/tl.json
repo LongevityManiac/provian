@@ -6144,6 +6144,8 @@
     },
     "publishTitle": "Ilathala",
     "burnBody": "Ang paglalathala ay nagbu-burn ng {{amount}} PVT mula sa wallet mo. Isang burn ang sumasaklaw sa buong resibo. Gumagamit din ang transaksyon ng kaunting ETH sa Base.",
+    "feePaidBy": "Sagot ng {{app}} ang network fee.",
+    "feeFailed": "Hindi mabayaran ng {{app}} ang network fee ngayon. Subukan ulit o ikaw mismo ang magdagdag ng kaunting ETH.",
     "burnButton": "Mag-burn ng {{amount}} PVT at ilathala",
     "finishBody": "Naka-save ang burn mo. Hindi kailangan ng pangalawang burn para tapusin ang resibong ito.",
     "finishButton": "Tapusin ang paglalathala",

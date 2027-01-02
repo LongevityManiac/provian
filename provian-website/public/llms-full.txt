@@ -7756,7 +7756,7 @@ The plaintext is JSON: `{ "title"?, "project"?, "client"?, "milestone"?, "notes"
 
 ### The owner's signature and the burn
 
-Publishing burns at least 5 PVT from the owner's own wallet. One burn covers the whole receipt. The owner pays the gas. After the burn is sent, the same wallet signs this text (EIP-191):
+Publishing burns at least 5 PVT from the owner's own wallet. One burn covers the whole receipt. The wallet pays the gas in ETH on Base. [The app asking for the receipt can supply that ETH](#paying-the-network-fee). After the burn is sent, the same wallet signs this text (EIP-191):
 
 ```
 Provian work receipt
@@ -7874,6 +7874,7 @@ The link is `https://app.provian.ai/receipt-request#r=<request>`. The request is
 | `v` | required | `1`. |
 | `app` | required | Your app's name, 1 to 60 characters, with at least one letter or digit. It is shown as what the link says, because nobody checked it. |
 | `return_url` | required | Where the person goes back to, up to 2,000 characters: `https`, a lowercase domain name, no port, user name or fragment. Its host is shown to the person. Write a name in another alphabet in its `xn--` form. Provian's own `provian.ai`, `app.provian.ai`, `api.provian.ai` and `feed.provian.ai` are refused. Its query can't already hold `state`, `receipt_id`, `status`, `records` or `error`. |
+| `network_fee` | optional | Where Provian asks your app to pay the network fee. Up to 500 characters, `https`, exactly the same lowercase host as `return_url`, no port, user name, password or fragment. |
 | `state` | required | 1 to 200 letters, digits, `.`, `_`, `~` or `-`. It names this request and comes back unchanged. Use a new random one for every receipt. |
 | `from_ms`, `to_ms` | required | The dates the receipt covers, in milliseconds. It never reaches past the moment it is made. |
 | `title`, `project`, `client`, `milestone` | optional | Up to 200 characters each. They go into the receipt's encrypted names, and the person can change them. |
@@ -7887,13 +7888,41 @@ An unknown field, a wrong type or a value outside these limits refuses the whole
 
 **On a phone.** Today the `https` link opens Provian in the phone's browser, even when the phone app is installed. That is a separate Provian, with its own wallet unless the person restored theirs there. The next version of the phone app opens this link itself. Once it is installed, `provian://receipt-request#r=<request>` opens the phone app too. An older phone app opens from a `provian://` link and ignores the request, so send people the `https` link.
 
+### Paying the network fee
+
+To offer to pay, include an address such as `"network_fee": "https://studio.example/network-fee"`. The draft keeps that address with the original `state`. Your app decides whom it covers. **Allow only one payment per state.** Check that you issued the state, bind it to the wallet you pay and keep the result. A retry, including one after a lost reply, should return that result or continue the same payment. Anyone can send this request, so check the wallet, the cost and your limits yourself.
+
+When the person taps **Publish**, Provian checks the account, the proof, the evidence and the PVT for the burn. Before asking for approval it sends a JSON `POST` to `network_fee`, even if the wallet already has ETH. It skips this call if a burn is already saved or made.
+
+```json
+{ "v": 1, "state": "inv-7", "address": "0x1234567890123456789012345678901234567890", "need_wei": "8000000000000" }
+```
+
+`address` is the publishing wallet on Base. `need_wei` is the full ETH estimate for this burn in wei, as a decimal string, before subtracting any balance. Nothing else goes in the body. Your app gets no receipt content, signature or key. Provian sends no cookies and follows no redirects. For the web app, allow the origin `https://app.provian.ai` to send JSON by POST, including the browser's OPTIONS check.
+
+Return JSON within 30 seconds, at most 1,024 bytes, with only these fields.
+
+| Answer | Meaning |
+|---|---|
+| `{"v":1,"status":"sent"}` | You sent ETH on Base. |
+| `{"v":1,"status":"enough"}` | You think the wallet already has enough. |
+| `{"v":1,"status":"waiting"}` | Payment is in progress. Provian may repeat the same call. |
+| `{"error":"unknown"}` | You don't recognize the state. |
+| `{"error":"not_covered"}` | You don't cover this request. |
+| `{"error":"no_pvt"}` | You found too little PVT. |
+| `{"error":"try_later"}` | You can't pay right now. |
+
+Use a successful HTTP status for the first three answers. They may also include `tx` (a Base transaction hash, `0x` and 64 hex digits) and `wei` (a decimal string). Neither proves payment.
+
+After `sent` or `waiting`, Provian watches the wallet's ETH balance on Base for up to 60 seconds, asking your app again only on `waiting`. It repeats the checks before approval. Only the wallet's own balance reading counts. If your app refuses or doesn't answer, someone with enough ETH can still publish. Otherwise they can try again or add ETH themselves. The burn and the text the wallet signs stay the same.
+
 ### What the person sees
 
 - The host of `return_url`, and your app's name on a line of its own, as a name Provian has not checked.
 - Every line, with its witness. They can hide any line and remove any note. Lines your app brought are marked with your host. Figures are shown as recorded, not proven.
 - The burn. It is the same as for any other receipt.
 
-Someone without a wallet sets one up first, and then the request opens. Publishing needs the PVT it burns and a little ETH on Base. When either is missing, the draft says so and waits.
+Someone without a wallet sets one up first, and then the request opens. Publishing needs the PVT it burns and a little ETH on Base. With a fee offer, the draft names the app paying and lets the person tap Publish without ETH. It always requires the PVT for a new burn.
 
 Nothing is burned, published or sent back without the person's tap. A receipt with only figures and notes can be published. It proves none of the work, and the person is told so before they approve.
 
@@ -7990,7 +8019,7 @@ A burn can't be undone. Do these in this order, each time you publish or try aga
 2. **Will Provian take it from this wallet?** `POST /v1/receipts/preflight` with the issuer and the `actor_id` in the batches. Keep `minimum_burn_atomic`.
 3. **Does Provian still hold every batch?** Ask `POST /v1/meter/batch-proofs` (`/v1/meter/mobile/batch-proofs` from a phone), as the device that recorded the work, for each batch that has no `anchor` in your draft, and add the anchors it returns. If one is `missing`, draft the receipt again. If a batch gets no answer, ask again later.
 4. **Does it pass?** Run the published verifier over the evidence you will send, and check its size.
-5. **Is there enough?** At least `minimum_burn_atomic` in PVT, and ETH for the transaction.
+5. **Is there enough?** Check for at least `minimum_burn_atomic` in PVT. If the request offers a [network fee](#paying-the-network-fee), ask for it now and repeat the checks. Verify that the wallet holds enough ETH for the transaction.
 6. **Burn once.** Save the signed transaction and its hash with the draft before you send it. After a crash, send that same transaction again. Sign a second one only when the first can never land.
 7. **Sign** the receipt for that burn, then start, upload and publish.
 

@@ -11,7 +11,7 @@ const base: ReceiptLinkRequest = {
   v: 1, app: 'Example', return_url: 'https://work.example.com/back?invoice=7', state: 'inv_7.a~b-C', from_ms: NOW - 7 * DAY, to_ms: NOW,
 };
 const full: ReceiptLinkRequest = {
-  ...base, title: 'Décembre ✓', project: 'Site', client: 'Dana & Co', milestone: 'M1', records: ['acme/site', 'Notes, drafts'],
+  ...base, network_fee: 'https://work.example.com/network-fee', title: 'Décembre ✓', project: 'Site', client: 'Dana & Co', milestone: 'M1', records: ['acme/site', 'Notes, drafts'],
   figures: [{ from_ms: NOW - DAY, to_ms: NOW, measures: { active_ms: 3_600_000, commits: 4, directed_share_bps: 2_500 }, models: ['claude-opus-5-6'] }],
   notes: ['Two parts.\nBoth done.'],
 };
@@ -54,6 +54,18 @@ describe('the link', () => {
 });
 
 describe('what a request may hold', () => {
+  it('accepts only a fee address on the exact return host, up to 500 characters', () => {
+    const longest = 'https://work.example.com/fee?state='.padEnd(500, 'a');
+    expect(problem({ network_fee: longest })).toBe('accepted');
+    for (const network_fee of [
+      null, 1, '', longest + 'x', '/fee', 'http://work.example.com', 'https://work.example.com:443',
+      'https://sub.work.example.com', 'https://work.example.com.evil.test/', 'https://example.com/',
+      'https://user@work.example.com', 'https://work.example.com@evil.test', 'https://work.example.com/#',
+      'https://work.example.com/fee#x', 'https://evil.test\\@work.example.com', 'https://work.example.com/ fee',
+    ]) expect(problem({ network_fee })).toBe('network_fee');
+    expect(() => receiptRequestLink({ ...base, network_fee: 'https://other.example/' }, NOW)).toThrow('network_fee');
+  });
+
   it('RED: an unknown field refuses the whole request, also inside figures, and so do prototype keys', () => {
     expect(problem({ amount: 5 })).toBe('unknown_field');
     const withKey = (key: string): string => encode(JSON.stringify(base).replace('{', `{"${key}":{"app":"x"},`));

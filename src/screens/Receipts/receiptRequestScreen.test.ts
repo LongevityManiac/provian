@@ -8,7 +8,7 @@ const FIVE = 5n * 10n ** 18n;
 const h = vi.hoisted(() => ({
     params: { current: {} as Record<string, string> }, dispatch: vi.fn(), navigate: vi.fn(), goBack: vi.fn(), unreadable: vi.fn(), removeUnreadable: vi.fn(), focused: vi.fn(),
     findAsked: vi.fn(), makeAskedDraft: vi.fn(), recordsOpen: vi.fn(), readRecords: vi.fn(), returnToAsker: vi.fn(), declineRequest: vi.fn(), discardDraft: vi.fn(), projects: vi.fn(),
-    openDraft: vi.fn(), publishDraft: vi.fn(), alert: vi.fn(), refresh: vi.fn(),
+    receiptFunds: vi.fn(), openDraft: vi.fn(), publishDraft: vi.fn(), alert: vi.fn(), refresh: vi.fn(),
 }));
 vi.mock('react-native', async () => {
     const { createElement } = await import('react');
@@ -50,7 +50,7 @@ vi.mock('../../core/security/requireBiometric', () => ({ BiometricAuthError: cla
 vi.mock('../../core/receipts/receiptRuntime', () => ({
     findAsked: h.findAsked, makeAskedDraft: h.makeAskedDraft, recordsOpen: h.recordsOpen, readRecords: h.readRecords, projectsIn: h.projects,
     returnToAsker: h.returnToAsker, declineRequest: h.declineRequest, discardDraft: h.discardDraft, openDraft: h.openDraft, publishDraft: h.publishDraft,
-    receiptFloor: async () => FIVE, receiptFunds: async () => ({ pvt: 2n * FIVE, eth: 1n, gas: 0n }), buyEthOnBase: vi.fn(), refreshReceipt: h.refresh, downloadEvidence: vi.fn(),
+    receiptFloor: async () => FIVE, receiptFunds: h.receiptFunds, buyEthOnBase: vi.fn(), refreshReceipt: h.refresh, downloadEvidence: vi.fn(),
     receiptUnreadable: async () => false, unreadableReceipts: h.unreadable, removeUnreadable: h.removeUnreadable,
 }));
 vi.mock('../../core/receipts/receiptStore', () => ({ receiptStore: () => ({ save: vi.fn(async () => undefined) }) }));
@@ -89,6 +89,7 @@ const ask = (over: object = {}): Promise<void> => open(ReceiptRequestScreen, { r
 beforeEach(() => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     Object.values(h).forEach((f) => { if ('mockReset' in f) f.mockReset(); });
+    h.receiptFunds.mockResolvedValue({ pvt: 2n * FIVE, eth: 1n, gas: 0n });
     h.findAsked.mockResolvedValue(null);
     h.makeAskedDraft.mockResolvedValue({ made: { receiptId: 'rcp_1' }, leftOut: [] });
     h.recordsOpen.mockResolvedValue(true);
@@ -271,6 +272,39 @@ const receipt = (state: ReceiptState): Promise<void> => { h.openDraft.mockResolv
 const confirmRemoval = (): Promise<void> => act(async () => { await (h.alert.mock.calls[0][2] as { onPress?: () => void }[])[1].onPress?.(); });
 
 describe('its draft', () => {
+    const withFee = { ...draft, asker: { ...asker, network_fee: 'https://work.example.com/fee' } };
+    it('offers Publish without ETH, then Try again and the ETH card only after a failed fee call', async () => {
+        h.receiptFunds.mockResolvedValue({ pvt: FIVE, eth: 0n, gas: 10n });
+        await receipt(withFee);
+        expect(text()).toContain('Example pays the network fee.');
+        expect(text()).not.toContain(words.needEthTitle);
+        expect(button(BURN)).not.toBeNull();
+        h.publishDraft.mockRejectedValueOnce(new ReceiptPublishError('NEEDS_ETH', false));
+        await press(BURN);
+        expect(text()).toContain(words.feeFailed.replace('{{app}}', 'Example'));
+        expect(text()).not.toContain('Example pays the network fee.');
+        expect(text()).toContain(words.needEthTitle);
+        expect(text().indexOf(en.common.tryAgain)).toBeLessThan(text().indexOf(words.needEthTitle));
+        expect(button(BURN)).toBeNull();
+        h.publishDraft.mockResolvedValueOnce({ state: published, link: '' });
+        await press(en.common.tryAgain);
+        expect(h.publishDraft).toHaveBeenCalledTimes(2);
+        expect(h.returnToAsker).toHaveBeenCalledOnce();
+    });
+
+    it('still requires PVT for a fresh burn', async () => {
+        h.receiptFunds.mockResolvedValue({ pvt: 0n, eth: 0n, gas: 10n });
+        await receipt(withFee);
+        expect(page.querySelector('[data-testid="needs-pvt"]')).not.toBeNull();
+        expect(button(BURN)).toBeNull();
+    });
+
+    it('shows no fee offer for a saved burn', async () => {
+        await receipt({ ...withFee, burn, fixed: true });
+        expect(text()).not.toContain('Example pays the network fee.');
+        expect(button(words.finishButton)).not.toBeNull();
+    });
+
     it('says who gets it, which lines the app brought, and that nothing on it is proven', async () => {
         await receipt(draft);
         expect(page.querySelector('[data-testid="asker-host"]')?.textContent).toBe(HOST);

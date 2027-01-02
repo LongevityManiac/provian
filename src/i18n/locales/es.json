@@ -6144,6 +6144,8 @@
     },
     "publishTitle": "Publicar",
     "burnBody": "Publicar quema {{amount}} PVT de tu billetera. Una sola quema cubre todo el recibo. La transacción también usa un poco de ETH en Base.",
+    "feePaidBy": "{{app}} paga la comisión de red.",
+    "feeFailed": "{{app}} no ha podido pagar la comisión de red en este momento. Inténtalo de nuevo o añade un poco de ETH por tu cuenta.",
     "burnButton": "Quemar {{amount}} PVT y publicar",
     "finishBody": "Tu quema está guardada. Terminar este recibo no necesita una segunda quema.",
     "finishButton": "Terminar de publicar",
