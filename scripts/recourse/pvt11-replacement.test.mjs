@@ -33,6 +33,7 @@ import {
 import { localFork, minedReceipt, rehearse } from './pvt11-replacement-fork.mjs';
 import { main, outputPath, replacementFailure } from './pvt11-replacement-cli.mjs';
 import { parseEvents } from './pvt11-custody-inventory.mjs';
+import { buildPoolSnapshot } from './pool-snapshot.mjs';
 
 let testChain, options, artifacts, emergency, retire, replace, tx;
 vi.mock('./snapshot-cli.mjs', () => ({ snapshotRpcPort: () => options.port }));
@@ -724,14 +725,104 @@ test('a large inventory of closed exits never becomes a variadic call', () => {
   expect(buildReplacement(data).blockers).toHaveLength(positions.length);
 });
 
+async function lossAdmission() {
+  const { read, api } = predecessor();
+  const rule = await read(roles[8], 'monthlyRuleAt', 0);
+  const d = [hash('loss'), hash('owner'), hash('occurrence'), 1, hash('evidence'), 0, 1, options.lastGoodBlock, 1];
+  const evidence = [d, rule.signedRuleHash, 0, 1, 0];
+  const encode = proof => api(roles[8]).encodeFunctionData('admitLossEligibility', [proof, '0x' + 'ab'.repeat(65)]);
+  const normal = encode(evidence);
+  const short = normal.slice(0, -31 * 2);
+  const admit = (data = normal) => testChain.send({ from: addr(40), to: old[8], data });
+  return { d, evidence, encode, normal, short, admit };
+}
+
+test.each(['short', 'normal then short', 'short then normal'])('loss admission carries once with %s calldata', order =>
+  scoped(async () => {
+    const loss = await lossAdmission();
+    for (const form of order.split(' then ')) {
+      const receipt = await loss.admit(loss[form]);
+      expect(receipt.status).toBe('0x1');
+      expect((await options.port.transaction(receipt.transactionHash)).input).toBe(loss[form]);
+    }
+    const plan = buildReplacement(await input('retire'));
+    expect(plan.blockers).toEqual([]);
+    expect(plan.pool.entries.filter(r => r.kind === 11)).toHaveLength(1);
+  }),
+);
+
+async function poolArgs(port) {
+  const pin = live.contracts[roles[8]];
+  const { number: block, hash: blockHash } = await port.finalizedBlock();
+  return {
+    port,
+    pool: old[8],
+    kernel: old[0],
+    block,
+    blockHash,
+    deploymentBlock: pin.deployment.block,
+    expectedRuntimeHash: pin.runtimeHash,
+  };
+}
+
+test.each(['undecodable', 'truncated signature', 'invalid length', 'request', 'identity', 'digest'])(
+  'loss admission fault (%s) blocks until verified',
+  fault =>
+    scoped(async () => {
+      const { port } = options;
+      const { d, evidence, encode, normal, short, admit } = await lossAdmission();
+      const receipt = await admit();
+      const digest = await predecessor().read(roles[8], 'lossEligibilityDigest', evidence);
+      const changed = structuredClone(evidence);
+      if (fault === 'request') changed[0][0] = hash('other request');
+      if (fault === 'identity') changed[0][1] = hash('other identity');
+      if (fault === 'digest') changed[3] = 2;
+      let data = encode(changed);
+      if (fault === 'undecodable') data = '0x01';
+      if (fault === 'truncated signature') data = short.slice(0, -4);
+      // Ethers defers this error until the signature argument is read.
+      if (fault === 'invalid length') data = normal.slice(0, -256) + 'ff'.repeat(32) + normal.slice(-192);
+      const altered = {
+        ...port,
+        transaction: async h => {
+          const tx = await port.transaction(h);
+          return h === receipt.transactionHash ? { ...tx, input: data } : tx;
+        },
+      };
+      if (fault === 'digest') await expect(buildPoolSnapshot(await poolArgs(altered))).rejects.toThrow('pool_snapshot_loss_digest');
+      const plan = buildReplacement(await input('retire', { port: altered }));
+      expect(plan.blockers).toMatchObject([{ kind: 'loss_eligibility', id: d[0], parties: [d[1]], evidenceDigest: digest }]);
+      expect(plan.blockers[0].action).not.toMatch(/intermediary/i);
+      expect(plan.calls).toEqual([]);
+      expect(plan.pool.entries.filter(r => r.kind === 11)).toHaveLength(0);
+      await admit();
+      const verified = buildReplacement(await input('retire', { port: altered }));
+      expect(verified.blockers).toEqual([]);
+      expect(verified.pool.entries.filter(r => r.kind === 11)).toHaveLength(1);
+    }),
+);
+
+test('loss admission padding recovery is opt-in and propagates digest RPC failures', () =>
+  scoped(async () => {
+    const { port } = options;
+    const { short, admit } = await lossAdmission();
+    await admit(short);
+    const args = await poolArgs(port);
+    await expect(buildPoolSnapshot(args)).rejects.toThrow('data out-of-bounds');
+    const failure = Error('digest RPC unavailable');
+    const selector = artifacts[roles[8]].iface.getFunction('lossEligibilityDigest').selector;
+    const call = async (to, data, h) => {
+      if (to === old[8] && data.startsWith(selector)) throw failure;
+      return port.call(to, data, h);
+    };
+    await expect(buildPoolSnapshot({ ...args, port: { ...port, call }, reportIndirectLosses: true })).rejects.toBe(failure);
+  }));
+
 test('an indirect loss admission blocks only until its exact evidence is available', () =>
   scoped(async () => {
-    const { act, read } = predecessor();
+    const { read } = predecessor();
     const { port } = options;
-    const rule = await read(roles[8], 'monthlyRuleAt', 0);
-    const d = [hash('loss'), hash('owner'), hash('occurrence'), 1, hash('evidence'), 0, 1, options.lastGoodBlock, 1];
-    const evidence = [d, rule.signedRuleHash, 0, 1, 0];
-    const admit = () => act(addr(40), roles[8], 'admitLossEligibility', evidence, '0x01');
+    const { d, evidence, admit } = await lossAdmission();
     const receipt = await admit();
     // Model an intermediary whose outer transaction does not expose the pool arguments.
     const indirect = {
@@ -758,23 +849,12 @@ test('an indirect loss admission blocks only until its exact evidence is availab
       expect(buildReplacement(replacement).calls).toEqual([]);
       await execute(approved(replacement));
     });
-    const second = await admit();
+    await admit();
     const direct = buildReplacement(await input('retire'));
     const repeated = buildReplacement(await input('retire', { port: indirect }));
     expect(repeated.blockers).toEqual([]);
     expect(repeated.pool.entries.filter(r => r.kind === 11)).toHaveLength(1);
     expect(repeated.pool.root).toBe(direct.pool.root);
-    const mismatch = {
-      ...indirect,
-      transaction: async h => {
-        const tx = await indirect.transaction(h);
-        const changed = [d, rule.signedRuleHash, 0, 2, 0];
-        return h === second.transactionHash
-          ? { ...tx, input: artifacts[roles[8]].iface.encodeFunctionData('admitLossEligibility', [changed, '0x01']) }
-          : tx;
-      },
-    };
-    await expect(input('retire', { port: mismatch })).rejects.toThrow('pool_snapshot_loss_digest');
   }));
 
 test('retire requires prior history, while a plain survey remains available', async () => {

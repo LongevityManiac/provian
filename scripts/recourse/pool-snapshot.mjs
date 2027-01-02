@@ -1,4 +1,4 @@
-import { AbiCoder, Interface, ZeroHash, ZeroAddress, isAddress, keccak256, sha256 } from 'ethers';
+import { AbiCoder, Interface, ZeroHash, ZeroAddress, dataLength, isAddress, keccak256, sha256, zeroPadBytes } from 'ethers';
 import { merkle } from './snapshot.mjs';
 const coder=AbiCoder.defaultAbiCoder();
 const consent='tuple(uint256 nonce,uint256 generation,bool joined)';
@@ -44,6 +44,23 @@ export const poolSnapshotAbi=new Interface([
 ]);
 export const poolStateLeaf=(pool,block,kind,data)=>sha256(coder.encode(['string','address','uint256','uint8','bytes32'],['Provian pool succession',pool,block,kind,sha256(data)]));
 function ensure(ok,error){if(!ok)throw Error(error);}
+function directLossProof(input,reportIndirectLosses){
+ const decode=data=>poolSnapshotAbi.decodeFunctionData('admitLossEligibility',data);
+ if(!reportIndirectLosses)return decode(input)[0];
+ // Force deferred errors on both arguments, including the signature.
+ try{return decode(input).toArray()[0];}
+ catch(error){if(error.code!=='BUFFER_OVERRUN')return undefined;}
+ // Solidity accepts missing trailing ABI padding. Complete only the last
+ // word after the selector, never the signature itself.
+ try{
+  const paddedSize=n=>32*Math.ceil(n/32);
+  const size=dataLength(input),end=4+paddedSize(size-4);
+  if(end===size)return;
+  const [proof,signature]=decode(zeroPadBytes(input,end));
+  const length=dataLength(signature);
+  if(end-size<=paddedSize(length)-length)return proof;
+ }catch{return undefined;}
+}
 /** Enumerate keys from complete immutable event history, then read every value
  * at the same canonical block as the token custody snapshot. Imported histories
  * emit their encoded records, so a later succession needs no private database. */
@@ -91,14 +108,15 @@ export async function buildPoolSnapshot({port,pool,kernel,block,blockHash,deploy
    // determination. A repeated direct admission can supply the missing tuple.
    const admission=key(a.request,a.binding,a.digest);
    const proof=tx.to?.toLowerCase()===pool.toLowerCase()
-     ? poolSnapshotAbi.decodeFunctionData('admitLossEligibility',tx.input)[0] : lossProofs[a.digest];
-   if(reportIndirectLosses && proof===undefined){
+     ? directLossProof(tx.input,reportIndirectLosses) : lossProofs[a.digest];
+   const d=proof?.determination;
+   const matches=d&&d.request===a.request&&d.identity===a.binding&&await read('lossEligibilityDigest',[proof])===a.digest;
+   if(reportIndirectLosses && !matches){
     if(!verified.has(admission))indirect.set(admission,{request:a.request,binding:a.binding,digest:a.digest});
     continue;
    }
-   ensure(proof?.determination,'pool_snapshot_loss_evidence');
-   const d=proof.determination;
-   ensure(d.request===a.request&&d.identity===a.binding&&await read('lossEligibilityDigest',[proof])===a.digest,'pool_snapshot_loss_digest');
+   ensure(d,'pool_snapshot_loss_evidence');
+   ensure(matches,'pool_snapshot_loss_digest');
    verified.add(admission);indirect.delete(admission);
    include(11,[sha256(coder.encode([determination],[d]))]);
   }else if(e.name==='AddressBound')include(7,[a.account,a.identity]);

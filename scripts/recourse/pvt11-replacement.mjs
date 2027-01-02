@@ -183,7 +183,7 @@ function reconcile(input, emergency) {
       currency: 'PVT',
       disposition: 'blocked',
       action:
-        'The intermediary did not expose the loss determination. Its approval cannot be imported. Obtain a fresh attestation on the successor.',
+        'The transaction does not provide verifiable loss evidence. Its approval cannot be imported. Obtain a fresh attestation on the successor.',
     });
   }
   for (const intent of owners.entries.filter(e => e.kind === 'intent')) {
