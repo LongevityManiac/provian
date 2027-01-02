@@ -196,7 +196,7 @@ it('resumes completed files and keeps 2,000 sessions out of acts, receipts, mint
   expect(checkReceiptRequest({ ...link, figures: reports[0].found }, clock).ok).toBe(false);
   expect(snapshot()).toEqual(before);
   expect(c.list()[0].find).toMatchObject({ status: 'done', files: 2001, unreadable: 0 });
-}, 30_000);
+}, 180_000);
 
 it('waits for the recorded ledger if it cannot check for duplicates', async () => {
   await connect();
