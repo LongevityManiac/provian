@@ -312,10 +312,15 @@ function rehearsal({ rpc }, port, artifacts, prior, deployer) {
     }
     return { who, token, amount };
   };
-  return async (emergency, seeded, lateEscrow) => {
-    const get = (stage, args = {}) => replacementInputs({ stage, port, artifacts, deployer, prior, log: progress, ...args });
-    const initial = await get(lateEscrow ? 'retire' : 'survey');
-    const beforeCustody = buildReplacement(initial);
+  const get = (stage, args = {}) => replacementInputs({ stage, port, artifacts, deployer, prior, log: progress, ...args });
+  let initial, beforeCustody;
+  return async (emergency, scenario) => {
+    const lateEscrow = scenario === 'late escrow';
+    const seeded = scenario === 'custody' || lateEscrow;
+    // Every scenario starts at the same fork block after reverting the previous one.
+    initial ??= await get('retire');
+    beforeCustody ??= buildReplacement(initial);
+    check(beforeCustody.cutoff.hash === (await port.finalizedBlock()).hash, 'anvil_not_restored');
     check(!beforeCustody.blocked, 'baseline_blockers');
     const seed = seeded && (await createCustody(beforeCustody));
     let input, plan, escrowBlocker;
@@ -336,34 +341,19 @@ function rehearsal({ rpc }, port, artifacts, prior, deployer) {
       }
     }
     if (emergency) {
-      const epoch = await read(iface(0), old[0], 'lastOpenedEpoch');
-      const active = await read(iface(0), old[0], 'getEpochPolicy', epoch);
-      const events = await port.logs(old[0], live.contracts[roles[0]].deployment.block, (await port.finalizedBlock()).number);
-      const futureEpochs = new Set(
-        (prior.deployedHistoryState ?? prior.state).schedules.filter(s => s.treasuriesSet).map(s => BigInt(s.epoch)),
-      );
-      for (const log of events) {
-        const e = iface(0).parseLog(log);
-        if (e?.name === 'TreasuryDestinationsScheduled') futureEpochs.add(e.args[0]);
-      }
-      const schedules = await groups(
-        [...futureEpochs].filter(n => n > epoch),
-        async n => {
-          const [treasuriesSet, provianTreasury, foundationTreasury] = await read(iface(0), old[0], 'scheduledTreasuries', n);
-          return { treasuriesSet, provianTreasury, foundationTreasury };
-        },
-      );
+      const lastGoodBlock = (await port.finalizedBlock()).number;
+      if (scenario === 'retired') await execute(beforeCustody, initial);
       const accounts = Object.fromEntries(accountRoles.map(k => [k, id(k)]));
-      accounts.treasuries = Object.fromEntries(treasuryAddresses({ ...active.toObject(), schedules }).map(t => [t, id(t)]));
-      input = await get('emergency', { accounts, lastGoodBlock: (await port.finalizedBlock()).number });
+      accounts.treasuries = Object.fromEntries(treasuryAddresses(initial.snapshot.state).map(t => [t, id(t)]));
+      input = await get('emergency', { accounts, lastGoodBlock });
       const blocked = buildReplacement(input);
       check(blocked.blocked && !blocked.digest && !blocked.calls.length, 'ack_control');
       plan = buildReplacement({ ...input, acknowledge: blocked.blockerDigest });
     } else {
-      const retire = lateEscrow ? initial : await get('retire');
+      const retire = seeded && !lateEscrow ? await get('retire') : initial;
       await mustRejectPrior(retire, false, retire.config.identityAttestor);
-      const cutoffTx = await execute(lateEscrow ? beforeCustody : buildReplacement(retire), retire);
-      input = await get('replace', { cutoffTx });
+      const cutoffTx = await execute(retire === initial ? beforeCustody : buildReplacement(retire), retire);
+      input = await get('replace', { cutoffTx, batchApprover: id('replacement approver').slice(0, 42) });
       plan = buildReplacement(input);
       if (lateEscrow) {
         assert(plan.blocked && !plan.digest && !plan.calls.length);
@@ -373,6 +363,7 @@ function rehearsal({ rpc }, port, artifacts, prior, deployer) {
         assert.equal(plan.acknowledge, digest([escrowBlocker]));
       }
     }
+    assert.equal(plan.expectedRevision, live.revision + (emergency && scenario !== 'retired' ? 1 : 2));
     await execute(plan, input);
     if (seeded) {
       assert(plan.custody.seeds.escrows.some(s => s.escrowId === id('escrow1') && s.status === 1 && s.currency === 1));
@@ -416,9 +407,9 @@ export async function rehearse({ portNumber, urls, prior, mode }) {
     const run = rehearsal(local, port, replacementArtifacts(), prior, deployer);
     for (const name of mode ? [mode] : ['ordinary', 'emergency']) {
       const emergency = name === 'emergency';
-      for (const scenario of emergency ? ['baseline', 'custody'] : ['baseline', 'custody', 'late escrow']) {
+      for (const scenario of ['baseline', 'custody', emergency ? 'retired' : 'late escrow']) {
         progress(name + ' ' + scenario);
-        await scoped(rpc, () => run(emergency, scenario !== 'baseline', scenario === 'late escrow'));
+        await scoped(rpc, () => run(emergency, scenario));
         check(Number(await rpc('eth_blockNumber')) === number, 'anvil_not_restored');
         count++;
       }

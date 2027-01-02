@@ -1,9 +1,24 @@
-import { beforeAll, expect, test, vi } from 'vitest';
-import { ZeroAddress, ZeroHash, id } from 'ethers';
+import { beforeAll, describe, expect, test, vi } from 'vitest';
+import { computeAddress, getBytes, sha256, SigningKey, ZeroAddress, ZeroHash, id } from 'ethers';
+import {
+  recoveryCommitment,
+  recoverySigningRoot,
+  signRecoveryIntent,
+} from '../../provian-agent-sdk/src/recourse-hash-authorization.ts';
 import { stack, addr, hash } from './test-support/replacement-stack.mjs';
 import { buildReplacement } from './pvt11-replacement.mjs';
 import { readOwnerSnapshot, replacementInputs, retirementCheckpointV2 } from './pvt11-replacement-inputs.mjs';
-import { creation, digest, old, replacementArtifacts, roles, runtimeHash, unsigned } from './pvt11-replacement-runtime.mjs';
+import {
+  coder,
+  creation,
+  digest,
+  live,
+  old,
+  replacementArtifacts,
+  roles,
+  runtimeHash,
+  unsigned,
+} from './pvt11-replacement-runtime.mjs';
 import { localFork, minedReceipt, rehearse } from './pvt11-replacement-fork.mjs';
 import { main, outputPath, replacementFailure } from './pvt11-replacement-cli.mjs';
 import { parseEvents } from './pvt11-custody-inventory.mjs';
@@ -11,7 +26,8 @@ import { parseEvents } from './pvt11-custody-inventory.mjs';
 let testChain, options, artifacts, emergency, retire, replace, tx;
 vi.mock('./snapshot-cli.mjs', () => ({ snapshotRpcPort: () => options.port }));
 const copy = ({ artifacts, ...input }) => ({ ...structuredClone(input), artifacts });
-const input = (stage, changes = {}) => replacementInputs({ ...options, stage, ...changes });
+const input = (stage, changes = {}) =>
+  replacementInputs({ ...options, stage, batchApprover: stage === 'replace' ? addr(79) : undefined, ...changes });
 const approved = data => buildReplacement({ ...data, acknowledge: buildReplacement(data).blockerDigest });
 beforeAll(async () => {
   artifacts = replacementArtifacts();
@@ -88,7 +104,8 @@ test('replace requires the exact post-retirement blocker acknowledgement', () =>
   expect(plan.digest).toBeDefined();
 });
 
-test.each(['retire', 'survey'])('%s refuses even an exact acknowledgement', async stage => {
+test('survey refuses even an exact acknowledgement', async () => {
+  const stage = 'survey';
   const data = { ...retire, stage };
   await expect(main([stage, '--acknowledge', buildReplacement(data).blockerDigest])).rejects.toThrow('arguments');
   expect(() => buildReplacement({ ...data, acknowledge: buildReplacement(data).blockerDigest })).toThrow('wrong_acknowledgement');
@@ -189,7 +206,7 @@ test.each(['ordinary', 'emergency'])('%s is deterministic, complete and digest b
   expect(plan.addresses.ProvianOwnerSnapshot).toBeUndefined();
   expect(plan.owners.terminal.bindings).toHaveLength(1);
   expect(plan.owners.changes).toHaveLength(2);
-  expect(plan.owners.counts).toMatchObject({ reversals: 1, pendingIntents: 1 });
+  expect(plan.owners.counts).toMatchObject({ reversals: 1, pendingIntents: 0 });
   expect(plan.owners.recoveries[0]).toMatchObject({ restored: true });
   expect(plan.calls.length).toBeGreaterThan(30);
   expect(plan.calls.every(c => BigInt(c.gasLimit) <= 16777216n && c.data.startsWith('0x'))).toBe(true);
@@ -201,13 +218,7 @@ test('emergency blockers bind every unbound balance and curve bond party before 
   const result = buildReplacement(emergency);
   expect(result.calls).toEqual([]);
   expect(result.digest).toBeUndefined();
-  expect(result.blockers.map(x => x.kind)).toEqual([
-    'curve_party',
-    'curve_party',
-    'unbound_holder',
-    'unbound_holder',
-    'unbound_holder',
-  ]);
+  expect(result.blockers.map(x => x.kind)).toEqual(['curve_party', 'unbound_holder', 'unbound_holder', 'unbound_holder']);
   expect(result.blockerDigest).toBe(digest(result.blockers));
   expect(result.blockerTotals.PVT).toBe('1510');
   expect(result.supply).toEqual({ previous: '10000', atActivation: '1500', pendingRecovery: '7990', excluded: '510' });
@@ -328,7 +339,8 @@ test('owner constructor cannot be truncated or reconciled with a missing getter'
 });
 
 test('unfinalized last-good block and an unproved retirement receipt are refused', async () => {
-  await expect(input('emergency', { lastGoodBlock: options.lastGoodBlock + 1 })).rejects.toThrow('unfinalized_cutoff');
+  for (const lastGoodBlock of [live.activation.block - 1, options.lastGoodBlock + 1])
+    await expect(input('emergency', { lastGoodBlock })).rejects.toThrow('unfinalized_cutoff');
   await expect(
     retirementCheckpointV2(
       { ...options.port, receipt: async () => ({ ...tx, status: '0x0' }) },
@@ -435,22 +447,408 @@ test('ordinary and emergency, empty and funded custody, prove and revert all cal
     return { ok: true, json: () => (Array.isArray(rows) ? Promise.all(rows.map(local)) : local(rows)) };
   });
   try {
+    const scans = vi.spyOn(options.port, 'logs');
     const run = mode => rehearse({ portNumber: 9999, urls: [], prior: options.prior, mode });
     await expect(run('other')).rejects.toThrow('fork_mode');
     await expect(run()).rejects.toThrow('retire:marker:1 status=missing gas=missing');
     expect(await options.port.finalizedBlock()).toEqual(branch);
     for (const [mode, count] of [
-      [undefined, 5],
+      [undefined, 6],
       ['ordinary', 3],
-      ['emergency', 2],
+      ['emergency', 3],
     ]) {
+      scans.mockClear();
       expect(await run(mode)).toBe(count);
+      expect(scans.mock.calls.filter(([targets]) => Array.isArray(targets)).map(([targets]) => targets.length)).toEqual([10, 4]);
+      expect(scans.mock.calls.some(([target]) => target === old[0])).toBe(false);
       expect(await options.port.finalizedBlock()).toEqual(branch);
     }
     options.port.withHistoricalSnapshot = async () => {};
     await expect(run()).rejects.toThrow('empty_rehearsal');
   } finally {
+    options.port.logs.mockRestore();
     delete options.port.withHistoricalSnapshot;
     vi.unstubAllGlobals();
   }
 }, 60000);
+
+const scoped = async fn => {
+  const save = await testChain.rpc('evm_snapshot');
+  try {
+    return await fn();
+  } finally {
+    await testChain.rpc('evm_revert', save);
+  }
+};
+const execute = async plan => {
+  expect(plan.calls.length).toBeGreaterThan(0);
+  let last;
+  for (const call of plan.calls) last = await testChain.send(call);
+  return last.transactionHash;
+};
+function successor(plan) {
+  const api = name => artifacts[name].iface;
+  const read = async (name, method, ...args) => {
+    const to = plan.addresses[name],
+      data = api(name).encodeFunctionData(method, args);
+    const value = api(name).decodeFunctionResult(method, await testChain.rpc('eth_call', { to, data }, 'latest'));
+    return value.length === 1 ? value[0] : value;
+  };
+  const act = (from, name, method, ...args) =>
+    testChain.send({ from, to: plan.addresses[name], data: api(name).encodeFunctionData(method, args), label: method });
+  return { api, read, act };
+}
+const adminCall = (slot, method, ...args) =>
+  testChain.send({ from: addr(2), to: old[slot], data: artifacts[roles[slot]].iface.encodeFunctionData(method, args) });
+
+test('retire requires prior history, while a plain survey remains available', async () => {
+  const data = await input('survey', { prior: undefined });
+  expect(buildReplacement(data).calls).toEqual([]);
+  expect(data.snapshot.state).toBeUndefined();
+  await expect(input('retire', { prior: undefined })).rejects.toThrow('prior_required');
+  expect(() => buildReplacement({ ...data, stage: 'retire' })).toThrow('prior_required');
+});
+
+test.each(['retire', 'survey', 'replace'])('%s with prior rejects a future automatic cap', stage =>
+  scoped(async () => {
+    await adminCall(0, 'scheduleCapPolicy', 12, 0, 10n ** 18n, 0);
+    const cutoffTx = stage === 'replace' ? await execute(buildReplacement(retire)) : undefined;
+    await expect(input(stage, { cutoffTx })).rejects.toThrow('snapshot_future_fixed_cap_required');
+  }),
+);
+
+test.each(['retire', 'survey'])('%s runs the complete replacement encoder', stage => {
+  const data = { ...retire, stage, snapshot: { ...retire.snapshot, history: [] } };
+  expect(() => buildReplacement(data)).toThrow('history_population');
+  const name = roles[3],
+    contract = artifacts[name];
+  data.snapshot = retire.snapshot;
+  data.artifacts = { ...artifacts, [name]: { ...contract, bytecode: { object: '0x' + 'ff'.repeat(49153) } } };
+  expect(() => buildReplacement(data)).toThrow('initcode_too_large');
+});
+
+test('executed restoration intents do not block ordinary retirement', () => {
+  expect(retire.owners.terminal.intents[0].request).toBe(retire.owners.terminal.reversals[0].request);
+  expect(retire.owners.counts.pendingIntents).toBe(0);
+  expect(buildReplacement(retire).blockers).toEqual([]);
+});
+
+test('replacement requires an explicit nonzero batch approver', () =>
+  scoped(async () => {
+    const cutoffTx = await execute(buildReplacement(retire));
+    for (const batchApprover of [undefined, ZeroAddress]) {
+      await expect(input('replace', { cutoffTx, batchApprover })).rejects.toThrow('batch_approver');
+      expect(() => buildReplacement({ ...replace, batchApprover })).toThrow('batch_approver');
+    }
+  }));
+
+test('revocations and pre-existing holds are reported without reappointing the revoked approver', () =>
+  scoped(async () => {
+    const revoked = await adminCall(1, 'revokeBatchApprover');
+    const kernel = await adminCall(0, 'placeAdministrativeHold');
+    const verifier = await adminCall(1, 'placeAdministrativeHold');
+    const stopping = buildReplacement(await input('retire'));
+    const cutoffTx = await execute(stopping);
+    const plan = buildReplacement(await input('replace', { cutoffTx }));
+    expect(plan.configuration.batchApprover).toBe(addr(79));
+    expect(plan.predecessorSettings.batchApproverRevocations).toEqual([{ address: addr(9), block: Number(revoked.blockNumber) }]);
+    expect(plan.predecessorSettings.holds).toEqual({
+      kernel: [Number(kernel.blockNumber)],
+      verifier: [Number(verifier.blockNumber)],
+    });
+    expect(stopping.predecessorSettings).toMatchObject({
+      minter: old[9],
+      batchApprover: ZeroAddress,
+      kernelHeld: true,
+      verifierHeld: true,
+    });
+    expect(buildReplacement(retire).predecessorSettings.batchApprover).toBe(addr(9));
+    expect(plan.postImportChecks.join(' ')).toMatch(/omit.*last call.*held/i);
+    await execute({ ...plan, calls: plan.calls.slice(0, -1) });
+    const { read } = successor(plan);
+    expect((await read(roles[1], 'batchApprover')).toLowerCase()).toBe(addr(79));
+    expect(await read(roles[0], 'administrativeHold')).toBe(true);
+    await testChain.send(plan.calls.at(-1));
+  }));
+
+test('only known hash account code exempts an emergency bond party', async () => {
+  const { port } = options;
+  const pinned = await port.code(retire.pointerState.authority, retire.snapshot.blockHash);
+  for (const [code, unsafe] of [
+    ['0x60016000f3', true],
+    ['0xef0100' + addr(12).slice(2), true],
+    [pinned, false],
+    [artifacts.ProvianHashAccount.deployedBytecode.object, false],
+  ]) {
+    const data = await input('emergency', {
+      port: { ...port, code: (a, h) => (a.toLowerCase() === testChain.holder ? code : port.code(a, h)) },
+    });
+    const bonds = buildReplacement(data).blockers.filter(b => b.position === 'bond');
+    expect(bonds.map(b => b.curveParties)).toEqual(unsafe ? [[testChain.holder]] : []);
+  }
+});
+
+test('emergency rejects foreign markers even at the retirement revision', () =>
+  scoped(async () => {
+    const plan = buildReplacement(retire);
+    const targets = [...plan.components];
+    [targets[0], targets[1]] = [targets[1], targets[0]];
+    const data = artifacts.ProvianProtocolPointerV2.iface.encodeFunctionData('publish', [
+      live.revision,
+      targets,
+      plan.componentRuntimeHashes,
+    ]);
+    await execute({ ...plan, calls: [...plan.calls.slice(0, -1), { ...plan.calls.at(-1), data }] });
+    await expect(input('emergency')).rejects.toThrow('pointer_roles');
+  }));
+
+test.each(['before', 'after'])('emergency can use a finalized cutoff %s retirement', when =>
+  scoped(async () => {
+    await execute(buildReplacement(retire));
+    await testChain.rpc('evm_mine');
+    const lastGoodBlock = when === 'before' ? options.lastGoodBlock : (await options.port.finalizedBlock()).number;
+    await testChain.rpc('evm_mine');
+    const data = await input('emergency', { lastGoodBlock });
+    expect(() => buildReplacement({ ...data, pointerState: { ...data.pointerState, manifest: ZeroHash } })).toThrow(
+      'pointer_manifest',
+    );
+    expect(() => buildReplacement({ ...data, pointerState: { ...data.pointerState, revision: live.revision + 2 } })).toThrow(
+      'stale_revision',
+    );
+    const plan = approved(data);
+    expect(plan.expectedRevision).toBe(live.revision + 2);
+    expect(plan.cutoff.number).toBe(lastGoodBlock);
+    await execute(plan);
+  }),
+);
+
+test('retirement skips matching public deployments and refuses other code', () =>
+  scoped(async () => {
+    const first = buildReplacement(retire);
+    for (const c of first.calls.slice(0, 2)) await testChain.send({ ...c, from: addr(55) });
+    const resumed = buildReplacement(await input('retire'));
+    expect(resumed.calls).toEqual(first.calls.slice(2));
+    expect(resumed.runtimeHashes).toEqual(first.runtimeHashes);
+    await scoped(async () => {
+      const cutoffTx = await execute(resumed);
+      await execute(buildReplacement(await input('replace', { cutoffTx })));
+    });
+    await testChain.rpc('hardhat_setCode', first.calls[1].address, '0x6000');
+    await testChain.rpc('evm_mine');
+    await expect(input('retire')).rejects.toThrow('address_occupied');
+  }));
+
+test('CLI requires a nonzero replacement approver and accepts retirement acknowledgement', async () => {
+  const replaceArgs = ['replace', '--cutoff-tx', hash('cutoff')];
+  for (const value of [[], ['--batch-approver', ZeroAddress], ['--batch-approver', 'invalid']])
+    await expect(main([...replaceArgs, ...value])).rejects.toThrow('batch_approver');
+  await expect(main([...replaceArgs, '--batch-approver', addr(9)])).rejects.toThrow('output_required');
+  await expect(main(['retire', '--acknowledge', ZeroHash])).rejects.toThrow('output_required');
+  await expect(main(['survey', '--batch-approver', addr(9)])).rejects.toThrow('arguments');
+});
+
+describe('pending restoration', () => {
+  const identity = hash('owner'),
+    request = hash('pending'),
+    seed = getBytes(hash('test signing seed'));
+  const recoverySecret = hash('test recovery');
+  const guard = 'ProvianKernelOwnerGuard';
+  const ownerKey = new SigningKey(hash('test consent signer'));
+
+  let raw;
+  beforeAll(async () => {
+    // This stack has a pre-cutoff owner with a known test signer and an unexecuted request.
+    const saved = { live: structuredClone(live), old: [...old], testChain, options };
+    const root = await recoverySigningRoot(seed);
+    const commitment = recoveryCommitment(getBytes(recoverySecret), root);
+    testChain = await stack(artifacts, { root, commitment }, computeAddress(ownerKey).toLowerCase());
+    options = testChain.options;
+    raw = await input('retire');
+    return () => {
+      Object.assign(live, saved.live);
+      old.splice(0, old.length, ...saved.old);
+      testChain = saved.testChain;
+      options = saved.options;
+    };
+  }, 30000);
+
+  test('ordinary pending intent blocks and explains how to replace it', () => {
+    const plan = buildReplacement(raw);
+    expect(() => buildReplacement({ ...raw, snapshot: { ...raw.snapshot, history: [] } })).toThrow('history_population');
+    expect(plan.blockers).toHaveLength(1);
+    expect(plan.blockers[0]).toMatchObject({ kind: 'restoration_intent', id: request, disposition: 'blocked', held: '0' });
+    expect(plan.blockers[0].action).toContain('execute it before retirement, or have the owner sign a new one afterwards');
+    expect(plan.blockers[0].action).toMatch(/new request.*unbound/i);
+    expect(plan.calls).toEqual([]);
+  });
+
+  test('retire and replace independently require the exact acknowledgement', () =>
+    scoped(async () => {
+      let data = raw;
+      for (const stage of ['retire', 'replace']) {
+        const blocked = buildReplacement(data);
+        expect(() => buildReplacement({ ...data, acknowledge: ZeroHash })).toThrow('wrong_acknowledgement');
+        const plan = buildReplacement({ ...data, acknowledge: blocked.blockerDigest });
+        expect(blocked.blocked).toBe(true);
+        expect(blocked.calls).toEqual([]);
+        expect(blocked.digest).toBeUndefined();
+        expect(plan.acknowledge).toBe(digest(plan.blockers));
+        expect(plan.blockers.map(b => b.id)).toEqual([request]);
+        expect(plan.blockerTotals).toEqual({ PVT: '0', USDC: '0' });
+        const cutoffTx = await execute(plan);
+        if (stage === 'retire') data = await input('replace', { cutoffTx, batchApprover: addr(9) });
+      }
+    }));
+
+  test('break intent waits for a recovered hash account and never retains a curve payee', () =>
+    scoped(async () => {
+      const data = await input('emergency');
+      const report = buildReplacement(data);
+      expect(report.blockers.some(b => b.position === 'restoration_intent')).toBe(false);
+      const intent = report.accounting.find(p => p.kind === 'restoration_intent');
+      expect(intent).toMatchObject({ disposition: 'carried', parties: [identity] });
+      expect(intent.action).toMatch(/recovered hash account/i);
+      const plan = buildReplacement({ ...data, acknowledge: report.blockerDigest });
+      await execute(plan);
+      const intentState = await successor(plan).read(guard, 'kernelIntents', request);
+      expect(Array.from(intentState)).toEqual([identity, ZeroAddress, 3n, 0n, false]);
+    }));
+
+  async function ordinarySuccessor() {
+    const cutoffTx = await execute(approved(raw));
+    const plan = approved(await input('replace', { cutoffTx }));
+    await execute(plan);
+    return { plan, ...successor(plan) };
+  }
+  const [kernel, , , , , , , , pool, , auth, registry] = roles;
+  test('a previously bound owner can renew standing consent', () =>
+    scoped(async () => {
+      const { plan, read, act } = await ordinarySuccessor();
+      const { rpc, holder } = testChain;
+      const now = Number((await rpc('eth_getBlockByNumber', 'latest', false)).timestamp);
+      expect(await read(registry, 'ownerOf', holder)).toBe(identity);
+      const standing = 'RecourseStandingConsent';
+      const month = await read(pool, 'calendarMonth', now);
+      const rule = await read(pool, 'monthlyRule', month);
+      const consent = [
+        [identity, holder, 1, true, plan.expectedRevision, rule.signedRuleHash, now + 240],
+        false,
+        0,
+        0,
+        rule.earningsBps,
+        hash('new exit'),
+        hash('new salt'),
+        month,
+        [],
+      ];
+      const consentHash = await read(standing, 'standingConsentDigest', consent);
+      await expect(act(holder, standing, 'setStandingConsent', consent, '0x01', '0x01')).rejects.toThrow('setStandingConsent');
+      await act(holder, standing, 'setStandingConsent', consent, ownerKey.sign(consentHash).serialized, '0x01');
+      expect((await read(pool, 'addressConsent', identity)).nonce).toBe(2n);
+    }));
+
+  test.each(['direct consent', 'fresh intent'])(
+    'a pre-cutoff owner can authorize a reversal by %s',
+    mode =>
+      scoped(async () => {
+        const { plan, api, read, act } = await ordinarySuccessor();
+        const { rpc, holder } = testChain;
+        const token = plan.components[0],
+          revision = plan.expectedRevision;
+        const nonce = hash('bind');
+        const expires = (Number((await rpc('eth_getBlockByNumber', 'latest', false)).timestamp) + 240) * 1000;
+        expect(await read(registry, 'ownerOf', holder)).toBe(identity);
+        expect(await read(guard, 'ownerAuthorizationNonce', identity)).toBe(1n);
+        const proofFor = async op => {
+          const nextCommitment = hash('next commitment'),
+            nextSigningRoot = hash('next root');
+          const message = await read(guard, 'ownerAuthorizationDigest', identity, op, nextCommitment, nextSigningRoot);
+          const signed = await signRecoveryIntent(seed, message, { reserve: async () => {} });
+          return { ...signed, recoverySecret, nextCommitment, nextSigningRoot };
+        };
+        const executeIntent = api(auth).getFunction('executeRestorationIntent');
+        const reversalType = executeIntent.inputs[0];
+        const source = addr(4);
+        const restorationRevision = await read(auth, 'restorationRevision');
+        const reversalFor = (request, destination) => ({
+          request,
+          identity,
+          destination,
+          sources: [source],
+          amounts: [2],
+          sourceSequences: [0],
+          observationAccounts: [source],
+          observationSequences: [0],
+          poolShortfall: 0,
+          evidenceHash: hash('loss evidence'),
+          restorationRevision,
+        });
+        const admit = operation =>
+          act(
+            holder,
+            registry,
+            'admitTheftEvidence',
+            [token, operation, identity, holder, raw.snapshot.block, hash('checkpoint'), hash('membership'), revision, 0, 1],
+            '0x01',
+          );
+        const restore = call => act(plan.configuration.restorationAuthority, guard, 'executeRestoration', call);
+        const payload = (type, value) =>
+          coder.encode([type, 'uint256', 'bytes32', 'uint256', 'bytes'], [value, revision, nonce, expires, '0x01']);
+        if (mode === 'direct consent') {
+          const reversal = reversalFor(hash('direct'), holder);
+          const operation = sha256(coder.encode(['string', reversalType], ['Provian theft reversal', reversal]));
+          const proof = await proofFor(operation);
+          const body = coder.encode(['uint8', 'bytes'], [0, payload(reversalType, reversal)]);
+          const call = api(auth).encodeFunctionData('execute', [identity, operation, proof, body]);
+          await admit(operation);
+          await restore(call);
+          expect(await read(auth, 'reversalExecuted', reversal.request)).toBe(true);
+          expect(await read(guard, 'ownerAuthorizationNonce', identity)).toBe(2n);
+          return;
+        }
+        const inherited = await read(auth, 'restorationIntent', request);
+        expect(inherited.identity).toBe(identity);
+        expect(inherited.destination.toLowerCase()).toBe(holder);
+        for (const [method, key] of [
+          ['restorationIntent', request],
+          ['recoveredDestination', identity],
+        ]) {
+          const data = api(auth).encodeFunctionData(method, [key]);
+          await expect(rpc('eth_call', { to: live.contracts[guard].address, data }, 'latest')).rejects.toThrow();
+        }
+        // Only the fresh destination and attestor use the test ERC-1271 responder.
+        const destination = addr(75);
+        await rpc('hardhat_setCode', destination, await rpc('eth_getCode', addr(5), 'latest'));
+        const fresh = sha256(identity).slice(0, 34) + hash('new request').slice(34);
+        const intent = [fresh, identity, destination, hash('loss'), 3];
+        const type = api(auth).getFunction('restorationIntent').outputs[0];
+        const op = sha256(coder.encode(['string', type], ['Provian bounded restoration intent', intent]));
+        await act(
+          holder,
+          auth,
+          'execute',
+          identity,
+          op,
+          await proofFor(op),
+          coder.encode(['uint8', 'bytes'], [3, payload(type, intent)]),
+        );
+        expect(await read(guard, 'ownerAuthorizationNonce', identity)).toBe(2n);
+        expect((await read(pool, 'primaryAddress', identity)).toLowerCase()).toBe(destination);
+        const reverse = async (request, op) => {
+          const reversal = reversalFor(request, destination);
+          const operation = sha256(
+            coder.encode(['string', 'bytes32', reversalType], ['Provian scoped theft reversal', op, reversal]),
+          );
+          await admit(operation);
+          await restore(api(auth).encodeFunctionData(executeIntent, [reversal, revision, nonce, 0, '0x']));
+        };
+        const priorOp = sha256(coder.encode(['string', type], ['Provian bounded restoration intent', inherited]));
+        await expect(reverse(request, priorOp)).rejects.toThrow('executeRestoration');
+        await reverse(fresh, op);
+        expect(await read(auth, 'reversalExecuted', fresh)).toBe(true);
+        expect(await read(auth, 'reversalExecuted', request)).toBe(false);
+        expect(await read(kernel, 'balanceOf', destination)).toBe(2n);
+      }),
+    30000,
+  );
+});

@@ -5,14 +5,17 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { snapshotRpcPort } from './snapshot-cli.mjs';
 import { planReplacement } from './pvt11-replacement-inputs.mjs';
-import { accountRoles } from './pvt11-replacement.mjs';
+import { accountRoles, requireBatchApprover } from './pvt11-replacement.mjs';
 import { check } from './pvt11-replacement-runtime.mjs';
 
 const usage = `Run from the checkout with node --import ./provian-backend/node_modules/tsx/dist/loader.mjs scripts/recourse/pvt11-replacement-cli.mjs
-  survey | retire
-  replace --cutoff-tx HASH --prior FILE [--acknowledge DIGEST]
+  survey [--prior FILE]
+  retire --prior FILE [--acknowledge DIGEST]
+  replace --cutoff-tx HASH --prior FILE --batch-approver ADDRESS [--acknowledge DIGEST]
   emergency --last-good-block NUMBER --prior FILE --accounts FILE [--acknowledge DIGEST]
-Only replace and emergency can acknowledge the exact blocker digest from a blocked plan.
+With --prior, survey also checks whether replacement can follow retirement.
+Use the exact blocker digest from the blocked stage. Replace checks again and needs its own acknowledgement.
+Choose a nonzero batch approver for replace. Review revocations and holds before resuming settlement.
 Every command takes --out FILE outside the repository. Optional --deployer ADDRESS defaults to the original creator.
 Set BASE_RPC_URL and BASE_RPC_URL_SECONDARY to independent HTTPS operators.
 The accounts file contains a distinct bytes32 public commitment per field
@@ -40,7 +43,10 @@ export async function main(argv) {
     args: argv,
     allowPositionals: true,
     options: Object.fromEntries(
-      ['out', 'prior', 'deployer', 'cutoff-tx', 'last-good-block', 'accounts', 'acknowledge'].map(k => [k, { type: 'string' }]),
+      ['out', 'prior', 'deployer', 'cutoff-tx', 'batch-approver', 'last-good-block', 'accounts', 'acknowledge'].map(k => [
+        k,
+        { type: 'string' },
+      ]),
     ),
   });
   const [stage] = positionals;
@@ -48,10 +54,13 @@ export async function main(argv) {
   check(
     (stage === 'replace') === Boolean(v['cutoff-tx']) &&
       (stage === 'emergency' ? v.accounts && v['last-good-block'] : !v.accounts && !v['last-good-block']) &&
-      (v.acknowledge === undefined || stage === 'replace' || stage === 'emergency'),
+      (stage === 'replace' || v['batch-approver'] === undefined) &&
+      (v.acknowledge === undefined || stage !== 'survey'),
     'arguments',
   );
+  const batchApprover = stage === 'replace' ? requireBatchApprover(v['batch-approver']) : undefined;
   const out = outputPath(v.out);
+  const prior = stage === 'survey' && v.prior === undefined ? undefined : readPrior(v.prior ?? process.env.PVT11_PRIOR_SNAPSHOT);
   const port = snapshotRpcPort([process.env.BASE_RPC_URL, process.env.BASE_RPC_URL_SECONDARY], { requestSpacingMs: 200 });
   const plan = await planReplacement({
     port,
@@ -61,7 +70,8 @@ export async function main(argv) {
     acknowledge: v.acknowledge,
     lastGoodBlock: Number(v['last-good-block']),
     accounts: v.accounts && JSON.parse(readFileSync(v.accounts, 'utf8')),
-    prior: ['replace', 'emergency'].includes(stage) ? readPrior(v.prior ?? process.env.PVT11_PRIOR_SNAPSHOT) : undefined,
+    prior,
+    batchApprover,
     log: console.error,
   });
   writeFileSync(out, JSON.stringify(plan) + '\n', { flag: 'wx', mode: 0o600 });

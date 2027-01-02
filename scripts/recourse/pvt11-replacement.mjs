@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { ZeroAddress, ZeroHash, getCreateAddress, sha256 } from 'ethers';
+import { ZeroAddress, ZeroHash, getAddress, getCreateAddress, isAddress, sha256 } from 'ethers';
 import { breakInstitutionLeaf, breakOwnerLeaf } from './break-snapshot.mjs';
 import { poolRecordTypes, poolStateLeaf } from './pool-snapshot.mjs';
 import { merkle, verifyProof } from './snapshot.mjs';
@@ -21,6 +21,7 @@ import {
   institutionImmutables,
   json,
   live,
+  manifestHash,
   old,
   pointer,
   registryCreation,
@@ -55,6 +56,12 @@ export const accountRoles = [
   'operator',
   'feeRecipient',
 ];
+
+export function requireBatchApprover(value) {
+  const approver = isAddress(value) && getAddress(value);
+  check(approver && approver !== ZeroAddress, 'batch_approver');
+  return approver.toLowerCase();
+}
 
 export function validatePrior({ emergency, registry: current, priorRegistry = emergency ? ZeroAddress : old[11] }) {
   check(address(current) === old[11], 'registry_mismatch');
@@ -169,12 +176,14 @@ function reconcile(input, emergency) {
       kind: 'restoration_intent',
       source: old[10],
       id: intent.request,
-      parties: [address(intent.destination)],
+      parties: [emergency ? intent.identity : address(intent.destination)],
       amount: intent.maximumLoss,
       currency: 'PVT',
       held: 0n,
-      disposition: 'carried',
-      action: 'Preserve the authorized loss limit',
+      disposition: emergency ? 'carried' : 'blocked',
+      action: emergency
+        ? 'The intent pays the recovered hash account after owner recovery.'
+        : 'The successor guard cannot execute this intent. Please execute it before retirement, or have the owner sign a new one afterwards with a new request ID and an unbound destination.',
     });
   }
   const poolBindings = new Map();
@@ -364,45 +373,85 @@ function breakImports(entries, operation) {
   return calls;
 }
 
+function publish({ pointerState, artifacts }, targets, runtimes) {
+  return unsigned(
+    'pointer:publish',
+    'pointerAuthority',
+    pointerState.authority,
+    pointer,
+    artifacts.ProvianProtocolPointerV2.iface.encodeFunctionData('publish', [pointerState.revision, targets, runtimes]),
+  );
+}
+
+function retirementSteps(input) {
+  const { artifacts, deployer, config: c, deployed = {} } = input;
+  const reg = registryCreation(artifacts, deployer, c.identityAttestor, old[11]);
+  const markers = retirementMarkers(artifacts, deployer);
+  const calls = [],
+    hashes = {};
+  for (const tx of [reg, ...markers.calls]) {
+    hashes[tx.address] = tx.runtimeHash;
+    if (Object.hasOwn(deployed, tx.address)) check(deployed[tx.address] === tx.runtimeHash, 'address_occupied');
+    else calls.push(tx);
+  }
+  const stop = (i, method) =>
+    calls.push(
+      unsigned('retire:' + roles[i] + ':' + method, 'admin', c.admin, old[i], artifacts[roles[i]].iface.encodeFunctionData(method)),
+    );
+  if (!c.kernelHeld) stop(0, 'placeAdministrativeHold');
+  if (!c.verifierHeld) stop(1, 'placeAdministrativeHold');
+  if (c.minter !== ZeroAddress) stop(0, 'revokeOperationalMinter');
+  if (c.currentApprover !== ZeroAddress) stop(1, 'revokeBatchApprover');
+  calls.push(publish(input, markers.targets, markers.hashes));
+  const nextNonce = input.nonce + calls.filter(tx => tx.from === deployer).length;
+  return { reg, markers, calls, hashes, nextNonce };
+}
+
+// The reader needs the CREATE2 pins and the nonce after the remaining calls.
+export function retirementLayout(input) {
+  const { hashes, nextNonce } = retirementSteps(input);
+  return { hashes, nextNonce };
+}
+
+function seal(input, report, details) {
+  const plan = JSON.parse(
+    json({
+      ...report,
+      deployer: address(input.deployer),
+      nonce: input.nonce,
+      acknowledge: input.acknowledge,
+      expectedRevision: input.pointerState.revision + 1,
+      ...details,
+    }),
+  );
+  return { ...plan, digest: digest(plan) };
+}
+
 export function buildReplacement(input) {
-  const { artifacts, stage, snapshot: s, config: c, checkpoint, pointerState, priorRegistry, nonce, acknowledge } = input;
+  const { stage, snapshot: s, config: c, checkpoint, pointerState, priorRegistry, acknowledge } = input;
   const emergency = stage === 'emergency',
-    retired = stage === 'replace';
-  check(emergency || retired || ['survey', 'retire'].includes(stage), 'stage');
+    replace = stage === 'replace';
+  check(emergency || replace || ['survey', 'retire'].includes(stage), 'stage');
   validatePrior({ emergency, registry: c.registry, priorRegistry });
-  check(pointerState.revision === live.revision + Number(retired), 'stale_revision');
-  const deployer = address(input.deployer);
-  const { keys, order, addresses: a, destinations } = replacementLocations({ ...input, deployer });
-  const markers = retired || stage === 'retire' ? retirementMarkers(artifacts, deployer) : null;
-  // Both accepted ordinary arguments resolve to this registry. Encode it
-  // explicitly so CREATE2 and the later receipt check use one canonical salt and initcode.
-  const reg = !emergency && registryCreation(artifacts, deployer, c.identityAttestor, old[11]);
-  if (retired) {
+  if (stage === 'retire') check(s.state, 'prior_required');
+  if (pointerState.revision === live.revision) {
+    check(!replace, 'stale_revision');
+    const hashes = roles.map(name => (name ? live.contracts[name].runtimeHash : ZeroHash));
+    check(pointerState.manifest === manifestHash(live.revision, old, hashes), 'pointer_manifest');
+  } else {
+    check((replace || emergency) && pointerState.revision === live.revision + 1, 'stale_revision');
+    if (emergency) check(pointerState.manifest === retirementMarkers(input.artifacts, input.deployer).manifest, 'pointer_manifest');
+  }
+  if (replace) {
     check(
       checkpoint?.block === s.block &&
         checkpoint.blockHash === s.blockHash &&
-        checkpoint.registry === reg.address &&
-        checkpoint.manifest === markers.manifest &&
-        pointerState.manifest === markers.manifest &&
+        checkpoint.registry === registryCreation(input.artifacts, input.deployer, c.identityAttestor, old[11]).address &&
+        checkpoint.manifest === pointerState.manifest &&
         checkpoint.authority === pointerState.authority &&
         /^0x[0-9a-f]{64}$/i.test(checkpoint.transaction),
       'checkpoint',
     );
-    check(
-      c.kernelHeld && c.verifierHeld && c.minter === ZeroAddress && c.currentApprover === ZeroAddress && s.state.administrativeHold,
-      'shutdown',
-    );
-    a[registry] = reg.address;
-  }
-  const recoveries = emergency
-    ? treasuryAddresses(s.state).map(previous => ({ previous, successor: a['treasury:' + previous] }))
-    : [];
-  if (emergency) {
-    check(
-      recoveries.every(r => r.successor) && Object.keys(keys).length === accountRoles.length + recoveries.length,
-      'missing_treasury_recovery',
-    );
-    check(!Object.values(keys).includes(lower(input.authorityCommitment)), 'duplicate_commitment');
   }
   const report = {
     schema: 'provian.pvt11-replacement.v1',
@@ -414,73 +463,93 @@ export function buildReplacement(input) {
     authority: pointerState.authority,
     authorityCommitment: input.authorityCommitment,
     predecessor: old[0],
-    cutoff: { number: s.block, hash: s.blockHash, ...(retired ? { transaction: checkpoint.transaction } : {}) },
+    cutoff: { number: s.block, hash: s.blockHash, ...(replace ? { transaction: checkpoint.transaction } : {}) },
+    predecessorSettings: {
+      minter: c.minter,
+      batchApprover: c.currentApprover,
+      kernelHeld: c.kernelHeld,
+      verifierHeld: c.verifierHeld,
+      ...input.settingsHistory,
+    },
     ...reconcile(input, emergency),
     owners: input.owners,
     pool: input.pool,
     custody: input.custody,
   };
-  const finish = value => JSON.parse(json(value));
-  if (acknowledge !== undefined) check((emergency || retired) && acknowledge === report.blockerDigest, 'wrong_acknowledgement');
-  const blocked = report.blockers.length > 0 && acknowledge === undefined;
-  if (blocked || stage === 'survey') return finish({ ...report, blocked, calls: [] });
-  const calls = [],
-    hashes = {};
-  const revision = pointerState.revision;
-  const publish = (targets, runtimes) =>
-    unsigned(
-      'pointer:publish',
-      'pointerAuthority',
-      pointerState.authority,
-      pointer,
-      artifacts.ProvianProtocolPointerV2.iface.encodeFunctionData('publish', [revision, targets, runtimes]),
-    );
-  function seal(addresses, components, componentRuntimeHashes, details) {
-    const plan = finish({
-      ...report,
-      blocked: false,
-      deployer,
-      nonce,
-      acknowledge,
-      addresses,
-      components,
-      componentRuntimeHashes,
-      expectedRevision: revision + 1,
-      runtimeHashes: hashes,
-      calls,
-      ...details,
-    });
-    return { ...plan, digest: digest(plan) };
-  }
+  if (acknowledge !== undefined) check(stage !== 'survey' && acknowledge === report.blockerDigest, 'wrong_acknowledgement');
+  report.blocked = report.blockers.length > 0 && acknowledge === undefined;
+  if (stage === 'survey' && !s.state) return noCalls(report);
   if (!emergency) {
     check(address(c.activeAdmin) === c.admin && c.identityAttestor !== c.restorationAuthority, 'admin');
     check(c.bondExecutor === ZeroAddress || c.bondExecutor === c.admin, 'bond_executor');
   }
-  if (stage === 'retire') {
-    calls.push(reg, ...markers.calls);
-    for (const tx of calls) hashes[tx.address] = tx.runtimeHash;
-    const stop = (i, method) =>
-      calls.push(
-        unsigned(
-          'retire:' + roles[i] + ':' + method,
-          'admin',
-          c.admin,
-          old[i],
-          artifacts[roles[i]].iface.encodeFunctionData(method),
-        ),
-      );
-    if (!c.kernelHeld) stop(0, 'placeAdministrativeHold');
-    if (!c.verifierHeld) stop(1, 'placeAdministrativeHold');
-    stop(0, 'revokeOperationalMinter');
-    stop(1, 'revokeBatchApprover');
-    calls.push(publish(markers.targets, markers.hashes));
-    return seal({ [registry]: reg.address }, markers.targets, markers.hashes, {
+  if (stage === 'retire' || stage === 'survey') {
+    const { reg, markers, calls, hashes, nextNonce } = retirementSteps(input);
+    // Encode the whole successor against the projected shutdown. No receipt
+    // exists yet and none of these successor calls may leave the preview.
+    encodeSuccessor({
+      ...input,
+      stage: 'replace',
+      config: { ...c, kernelHeld: true, verifierHeld: true, minter: ZeroAddress, currentApprover: ZeroAddress },
+      pointerState: { ...pointerState, revision: pointerState.revision + 1, manifest: markers.manifest },
+      nonce: nextNonce,
+      // Nonzero encoding stand-in only. The operator chooses the actual approver at replace.
+      batchApprover: input.deployer,
+    });
+    if (report.blocked || stage === 'survey') return noCalls(report);
+    return seal(input, report, {
+      calls,
+      addresses: { [registry]: reg.address },
+      components: markers.targets,
+      componentRuntimeHashes: markers.hashes,
+      runtimeHashes: hashes,
       postImportChecks: [
         'Check registry ancestry, marker code, both holds and both revocations. Repeat custody survey immediately before publication.',
         'Use only the finalized marker publication receipt as the replacement cutoff.',
       ],
     });
   }
+  return encodeSuccessor(input, report);
+}
+
+function noCalls(report) {
+  return JSON.parse(json({ ...report, calls: [] }));
+}
+
+function encodeSuccessor(input, report) {
+  const { artifacts, stage, snapshot: s, config: c, pointerState, nonce } = input;
+  const emergency = stage === 'emergency';
+  const deployer = address(input.deployer);
+  const { keys, order, addresses: a, destinations } = replacementLocations({ ...input, deployer });
+  const calls = [],
+    hashes = {};
+  if (!emergency) {
+    check(
+      pointerState.revision === live.revision + 1 && pointerState.manifest === retirementMarkers(artifacts, deployer).manifest,
+      'pointer_manifest',
+    );
+    check(
+      c.kernelHeld && c.verifierHeld && c.minter === ZeroAddress && c.currentApprover === ZeroAddress && s.state.administrativeHold,
+      'shutdown',
+    );
+    const reg = registryCreation(artifacts, deployer, c.identityAttestor, old[11]);
+    a[registry] = reg.address;
+    hashes[reg.address] = reg.runtimeHash;
+  }
+  const w = emergency
+    ? { ...c, ...Object.fromEntries(accountRoles.map(k => [k, a[k]])), restorationAuthority: a.admin, bondExecutor: a.admin }
+    : { ...c, batchApprover: requireBatchApprover(input.batchApprover) };
+  const recoveries = emergency
+    ? treasuryAddresses(s.state).map(previous => ({ previous, successor: a['treasury:' + previous] }))
+    : [];
+  if (emergency) {
+    check(
+      recoveries.every(r => r.successor) && Object.keys(keys).length === accountRoles.length + recoveries.length,
+      'missing_treasury_recovery',
+    );
+    check(!Object.values(keys).includes(lower(input.authorityCommitment)), 'duplicate_commitment');
+  }
+  if (report?.blocked) return noCalls(report);
   check(
     s.chainId === 8453 &&
       s.mode === (emergency ? 'cryptographic-break' : 'ordinary') &&
@@ -492,9 +561,6 @@ export function buildReplacement(input) {
   check(s.historyCount > 0 && s.counts.claims > 0 && BigInt(s.counts.claims) === BigInt(s.state.nextCursor), 'history_count');
   const carried = remapPVT11Balances(s, destinations);
   check(!carried.balances.some(b => Object.values(a).includes(b.previousOwner)), 'occupied_destination');
-  const w = emergency
-    ? { ...c, ...Object.fromEntries(accountRoles.map(k => [k, a[k]])), restorationAuthority: a.admin, bondExecutor: a.admin }
-    : c;
   const { admin, identityAttestor, submitter, batchApprover } = w;
   const history = historyContract(emergency),
     token = a[kernel];
@@ -616,7 +682,6 @@ export function buildReplacement(input) {
     [importer]: { history: a[history], authorization: a[auth] },
     [settler]: { usdc: c.usdc, operator: w.operator, feeRecipient: w.feeRecipient, permit2Proxy: c.permit2Proxy, pvt: token },
   });
-  if (retired) hashes[a[registry]] = reg.runtimeHash;
   if (emergency) hashes[factory] = runtimeHash(artifacts.ProvianHashAccountFactory, {});
   a.RecourseStandingConsent = child(a[pool]);
   hashes[a.RecourseStandingConsent] = runtimeHash(artifacts.RecourseStandingConsent, { pool: a[pool] });
@@ -689,9 +754,15 @@ export function buildReplacement(input) {
   const targets = roles.map(name => (name ? a[name] : ZeroAddress));
   check(new Set(targets).size === 13 && targets.every((t, i) => i === 2 || !old.includes(t)), 'reused_role');
   const runtimes = targets.map(t => (t === ZeroAddress ? ZeroHash : hashes[t]));
-  calls.push(publish(targets, runtimes));
+  calls.push(publish(input, targets, runtimes));
   configure(kernel, 'resumeFromAdministrativeHold');
-  return seal(a, targets, runtimes, {
+  if (!report) return;
+  return seal(input, report, {
+    calls,
+    addresses: a,
+    components: targets,
+    componentRuntimeHashes: runtimes,
+    runtimeHashes: hashes,
     configuration: w,
     commitments: keys,
     recoveries,
@@ -706,7 +777,7 @@ export function buildReplacement(input) {
       'Compare every runtime and authority, including live hash account commitments. Require the expected pointer revision.',
       'Check every imported monetary record, history root, count and completion, epoch state, and restoration readiness.',
       'Reconcile supply, every destination, owner proof, custody seed, membership record and reserve total.',
-      'Confirm the armed kernel is held. Publish, verify all thirteen roles, then resume last.',
+      'Confirm the armed kernel is held. Publish and verify all thirteen roles. The last call ends the hold. Omit the last call to keep settlement held.',
     ],
   });
 }

@@ -22,7 +22,7 @@ function tree(entries) {
   return { root, rows: entries.map((e, i) => ({ ...e, proof: proofs[i] })) };
 }
 
-export async function stack(artifacts) {
+export async function stack(artifacts, pendingOwner, holder = addr(3)) {
   const provider = await createHardhatNetworkProvider(
     {
       hardfork: 'cancun',
@@ -76,7 +76,6 @@ export async function stack(artifacts) {
   };
   const deployer = addr(1),
     admin = addr(2),
-    holder = addr(3),
     other = addr(4),
     attestor = addr(5);
   const authority = (await send({ from: other, data: creation(artifacts.ProvianHashAccount, [hash('authority')]) }))
@@ -268,7 +267,7 @@ export async function stack(artifacts) {
     });
   const initialDigest = firstChangeover().digest;
   // These records exist only in constructor calldata, with no emitted logs.
-  ownerSnapshot.state.changes.push({ identity: id, commitment: hash('rotation'), root: hash('root 2'), nonce: 1 });
+  ownerSnapshot.state.changes.push({ identity: id, commitment: hash('rotation'), root: hash('root 2'), nonce: 1, ...pendingOwner });
   ownerSnapshot.state.recoveries.push({ identity: id, destination: holder, restored: true });
   ownerSnapshot.state.intents.push({
     request: hash('pending'),
@@ -278,7 +277,7 @@ export async function stack(artifacts) {
     maximumLoss: 3,
   });
   ownerSnapshot.state.reversals.push({
-    request: hash('done'),
+    request: hash(pendingOwner ? 'done' : 'pending'),
     evidence: { identity: id, shortfall: 1, evidenceHash: hash('evidence') },
   });
   const prior = firstChangeover();

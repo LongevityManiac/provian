@@ -19,9 +19,16 @@ import {
   replacementArtifacts,
   retirementMarkers,
   roles,
+  runtimeHash,
 } from './pvt11-replacement-runtime.mjs';
 import { accountRuntimeHash } from './pvt11-authority-pin.mjs';
-import { buildReplacement, replacementLocations, validatePrior } from './pvt11-replacement.mjs';
+import {
+  buildReplacement,
+  replacementLocations,
+  requireBatchApprover,
+  retirementLayout,
+  validatePrior,
+} from './pvt11-replacement.mjs';
 
 const authorityName = 'ProvianProtocolPointerV2';
 const guardName = 'ProvianKernelOwnerGuard';
@@ -61,11 +68,13 @@ async function receiptAt(port, hash) {
   return receipt;
 }
 
-export async function readPointer(port, artifacts, blockHash, revision) {
+export async function readPointer(port, artifacts, blockHash, expectedRevision) {
   check(keccak256(await port.code(pointer, blockHash)) === live.pointer.runtimeHash, 'pointer_code');
   const read = reader(port, artifacts, blockHash)(authorityName, pointer);
   const [current, manifest, targets, hashes] = await read('current');
-  check(current === BigInt(revision), 'stale_revision');
+  const revision = Number(current);
+  check(revision === live.revision || revision === live.revision + 1, 'stale_revision');
+  check(expectedRevision === undefined || revision === expectedRevision, 'stale_revision');
   check(manifestHash(current, targets, hashes) === manifest, 'pointer_manifest');
   const authority = address(await read('authority'));
   const expected = revision === live.revision ? old : retirementMarkers(artifacts, authority).targets;
@@ -273,19 +282,24 @@ async function eventPort(port, artifacts, block, blockHash) {
     .flat()
     .sort((a, b) => Number(a.blockNumber) - Number(b.blockNumber) || Number(a.logIndex) - Number(b.logIndex));
 
+  const holds = { kernel: [], verifier: [] },
+    batchApproverRevocations = [];
   for (const row of rows) {
-    const iface = interfaces.get(row.address.toLowerCase());
-    check(
-      iface &&
-        !row.removed &&
-        Number(row.blockNumber) >= start &&
-        Number(row.blockNumber) <= block &&
-        iface.getEvent(row.topics[0]),
-      'unknown_event',
-    );
+    const target = row.address.toLowerCase();
+    const iface = interfaces.get(target);
+    const event = iface?.getEvent(row.topics[0]);
+    check(event && !row.removed && Number(row.blockNumber) >= start && Number(row.blockNumber) <= block, 'unknown_event');
+    if (target !== old[0] && target !== old[1]) continue;
+    const height = Number(row.blockNumber);
+    if (event.name === 'AdministrativeHoldPlaced') holds[target === old[0] ? 'kernel' : 'verifier'].push(height);
+    if (target === old[1] && event.name === 'BatchApproverRevoked') {
+      const { previousApprover } = iface.parseLog(row).args;
+      if (previousApprover !== ZeroAddress) batchApproverRevocations.push({ address: address(previousApprover), block: height });
+    }
   }
   return {
     ...port,
+    settingsHistory: { holds, batchApproverRevocations },
     async logs(target, from, to, topics) {
       const keys = normalized([target].flat());
       if (topics || from < start || to > block || keys.some(k => !interfaces.has(k))) return port.logs(target, from, to, topics);
@@ -296,7 +310,7 @@ async function eventPort(port, artifacts, block, blockHash) {
   };
 }
 
-async function wiring(port, artifacts, block, blockHash, retired) {
+async function wiring(port, artifacts, blockHash, retired) {
   const read = reader(port, artifacts, blockHash);
   const kernel = read(roles[0]),
     verifier = read(roles[1]),
@@ -333,14 +347,8 @@ async function wiring(port, artifacts, block, blockHash, retired) {
   const kernelHeld = await kernel('administrativeHold'),
     verifierHeld = await verifier('administrativeHold');
   const minter = (await kernel('operationalMinter')).toLowerCase();
-  const currentApprover = await verifier('batchApprover');
-  let batchApprover = currentApprover;
-  if (retired) check(kernelHeld && verifierHeld && minter === ZeroAddress && batchApprover === ZeroAddress, 'shutdown');
-  if (batchApprover === ZeroAddress) {
-    const from = ref(roles[1]).deployment.block;
-    const events = parseEvents(artifacts[roles[1]].iface, await port.logs(old[1], from, block), old[1], from, block);
-    batchApprover = events.filter(e => e.name === 'BatchApproverRevoked' && e.args[0] !== ZeroAddress).at(-1)?.args[0];
-  }
+  const currentApprover = (await verifier('batchApprover')).toLowerCase();
+  if (retired) check(kernelHeld && verifierHeld && minter === ZeroAddress && currentApprover === ZeroAddress, 'shutdown');
   return {
     admin,
     activeAdmin: await kernel('activeAdmin'),
@@ -349,7 +357,6 @@ async function wiring(port, artifacts, block, blockHash, retired) {
     verifierHeld,
     minter,
     currentApprover,
-    batchApprover: address(batchApprover),
     registry: address(await kernel('registryOperator')),
     identityAttestor: address(await registry('identityAttestor')),
     submitter: address(await read(roles[9])('submitter')),
@@ -362,6 +369,27 @@ async function wiring(port, artifacts, block, blockHash, retired) {
     operator: address(await settler('operator')),
     feeRecipient: address(await settler('feeRecipient')),
     permit2Proxy: address(await settler('permit2Proxy')),
+  };
+}
+
+// Project only the four reads changed by shutdown. All other snapshot reads
+// (including the verifier identity) still come from the same finalized block.
+function projectedShutdown(port, artifacts, blockHash) {
+  const overrides = new Map();
+  for (const [i, role] of ['operationalMinter', 'batchApprover'].entries()) {
+    const api = artifacts[roles[i]].iface;
+    for (const [method, value] of [
+      ['administrativeHold', true],
+      [role, ZeroAddress],
+    ])
+      overrides.set(old[i] + api.encodeFunctionData(method), api.encodeFunctionResult(method, [value]));
+  }
+  return {
+    ...port,
+    call(to, data, hash) {
+      const result = overrides.get(to.toLowerCase() + data);
+      return hash === blockHash && result !== undefined ? result : port.call(to, data, hash);
+    },
   };
 }
 
@@ -404,22 +432,30 @@ export async function replacementInputs({
   deployer,
   lastGoodBlock,
   cutoffTx,
+  batchApprover,
   priorRegistry,
   log = () => {},
 }) {
   check(['survey', 'retire', 'replace', 'emergency'].includes(stage), 'stage');
   const emergency = stage === 'emergency',
     replace = stage === 'replace';
+  const preview = stage === 'retire' || (stage === 'survey' && prior !== undefined);
+  const full = stage !== 'survey' || preview;
+  if (stage === 'retire') check(prior, 'prior_required');
+  if (replace) batchApprover = requireBatchApprover(batchApprover);
+  if (full) check(prior?.block === live.snapshot.number && prior.blockHash === live.snapshot.hash, 'prior_domain');
   const head = await port.finalizedBlock();
   const checkpoint = replace ? await retirementCheckpointV2(port, artifacts, cutoffTx, head) : null;
   const block = emergency ? lastGoodBlock : checkpoint?.block ?? head.number;
   check(Number.isSafeInteger(block) && block >= live.activation.block && block <= head.number, 'unfinalized_cutoff');
   const blockHash = await port.blockHash(block);
-  const current = await readPointer(port, artifacts, head.hash, live.revision + Number(replace));
-  if (head.hash !== blockHash)
-    check(equal(current, await readPointer(port, artifacts, blockHash, current.revision)), 'pointer_changed');
+  const current = await readPointer(port, artifacts, head.hash, emergency ? undefined : live.revision + Number(replace));
+  if (head.hash !== blockHash) {
+    const atCutoff = await readPointer(port, artifacts, blockHash, emergency ? undefined : current.revision);
+    check(atCutoff.authority === current.authority && atCutoff.revision <= current.revision, 'pointer_changed');
+  }
   const get = reader(port, artifacts, head.hash);
-  if (stage === 'retire')
+  if (preview)
     check(keccak256(await port.code(POINTER_CREATE2_FACTORY, head.hash)) === POINTER_CREATE2_FACTORY_HASH, 'factory_runtime');
   if (replace && head.hash !== blockHash) {
     const kernel = get(roles[0]),
@@ -439,11 +475,7 @@ export async function replacementInputs({
   const sender = address(deployer ?? origin.from);
   const nonce = await port.nonce(sender, head.hash);
   check(Number.isSafeInteger(nonce) && nonce >= 0, 'nonce');
-  const layout = replacementLocations({ stage, accounts, deployer: sender, nonce });
-  if (emergency)
-    await groups(Object.values(layout.keys), async key =>
-      check(!(await get(hashAccount, current.authority)('usedCommitment', key)), 'duplicate_commitment'),
-    );
+
   const collect = async scoped => {
     const read = reader(scoped, artifacts, blockHash);
     await groups([...roles.filter(Boolean), snapshotName, guardName, settlerName, 'ProvianRecoveryHistory'], async name => {
@@ -461,20 +493,30 @@ export async function replacementInputs({
     });
     log('Reading deployment logs through ' + block);
     const source = await eventPort(scoped, artifacts, block, blockHash);
-    const config = await wiring(source, artifacts, block, blockHash, replace);
+    const config = await wiring(source, artifacts, blockHash, replace);
     validatePrior({ emergency, registry: config.registry, priorRegistry });
     if (replace && head.hash !== blockHash)
       check(address(await get(roles[0])('BOOTSTRAP_ADMIN')) === config.admin, 'predecessor_admin_changed');
-    if (stage !== 'survey') {
-      const targets =
-        stage === 'retire'
-          ? [
-              registryCreation(artifacts, sender, config.identityAttestor, old[11]).address,
-              ...retirementMarkers(artifacts, sender).calls.map(c => c.address),
-            ]
-          : Object.values(layout.addresses);
-      await groups(targets, async target => check((await scoped.code(target, head.hash)) === '0x', 'address_occupied'));
+    const deployed = {};
+    let successorNonce = nonce;
+    if (preview) {
+      const retirement = { artifacts, config, deployer: sender, nonce, pointerState: current, deployed };
+      const { hashes } = retirementLayout(retirement);
+      await groups(Object.keys(hashes), async target => {
+        const code = await scoped.code(target, head.hash);
+        if (code !== '0x') deployed[target] = keccak256(code);
+      });
+      successorNonce = retirementLayout(retirement).nextNonce;
     }
+    const layout = replacementLocations({ stage, accounts, deployer: sender, nonce: successorNonce });
+    if (emergency)
+      await groups(Object.values(layout.keys), async key =>
+        check(!(await get(hashAccount, current.authority)('usedCommitment', key)), 'duplicate_commitment'),
+      );
+    if (full)
+      await groups(Object.values(layout.addresses), async target =>
+        check((await scoped.code(target, head.hash)) === '0x', 'address_occupied'),
+      );
     const epoch = await read(roles[0])('currentEpoch');
     const args = { port: source, block, blockHash };
     log('Reconciling custody, registry and membership');
@@ -502,38 +544,30 @@ export async function replacementInputs({
       ownerKeys(source, artifacts, block, blockHash, terminal),
     ]);
     log('Reconciling balances and issuance');
-    if (emergency || replace)
-      check(prior?.block === live.snapshot.number && prior.blockHash === live.snapshot.hash, 'prior_domain');
-    const snapshot =
-      emergency || replace
-        ? await buildSuccessionSnapshot({
-            ...args,
-            kernelAbi: artifacts[roles[0]].abi,
-            predecessor: old[0],
-            mode: emergency ? 'cryptographic-break' : 'ordinary',
-            deploymentBlock: ref(roles[0]).deployment.block,
-            expectedRuntimeHash: ref(roles[0]).runtimeHash,
-            institutions: old.slice(3, 9),
-            destinations: layout.destinations,
-            verifierDestinations: { [old[1]]: layout.addresses[roles[1]] },
-            historyPin: { ...ref('ProvianRecoveryHistory'), iface: artifacts.ProvianRecoveryHistory.iface },
-            priorSnapshot: prior,
-          })
-        : await surveyBalances(source, artifacts, block, blockHash);
+    const snapshot = full
+      ? await buildSuccessionSnapshot({
+          ...args,
+          port: preview ? projectedShutdown(source, artifacts, blockHash) : source,
+          kernelAbi: artifacts[roles[0]].abi,
+          predecessor: old[0],
+          mode: emergency ? 'cryptographic-break' : 'ordinary',
+          deploymentBlock: ref(roles[0]).deployment.block,
+          expectedRuntimeHash: ref(roles[0]).runtimeHash,
+          institutions: old.slice(3, 9),
+          destinations: layout.destinations,
+          verifierDestinations: { [old[1]]: layout.addresses[roles[1]] },
+          historyPin: { ...ref('ProvianRecoveryHistory'), iface: artifacts.ProvianRecoveryHistory.iface },
+          priorSnapshot: prior,
+        })
+      : await surveyBalances(source, artifacts, block, blockHash);
     const parties = [
-      ...new Set([
-        ...custody.inventory.flatMap(r => r.positions.filter(p => p.disposition === 'carried').flatMap(p => p.parties)),
-        ...owners.entries.filter(e => e.kind === 'intent').map(e => address(e.destination)),
-      ]),
+      ...new Set(custody.inventory.flatMap(r => r.positions.filter(p => p.disposition === 'carried').flatMap(p => p.parties))),
     ];
+    const knownAccounts = [accountRuntimeHash, runtimeHash(artifacts[hashAccount], {})];
     const curveParties = emergency
-      ? (
-          await groups(parties, async a => {
-            const code = await source.code(a, blockHash);
-            // Delegating code does not remove an EOA's curve signing authority.
-            return code === '0x' || /^0xef0100[0-9a-f]{40}$/i.test(code) ? a : null;
-          })
-        ).filter(Boolean)
+      ? (await groups(parties, async a => (knownAccounts.includes(keccak256(await source.code(a, blockHash))) ? null : a))).filter(
+          Boolean,
+        )
       : [];
     return {
       artifacts,
@@ -545,6 +579,9 @@ export async function replacementInputs({
       pointerState: current,
       authorityCommitment,
       checkpoint,
+      batchApprover,
+      deployed,
+      settingsHistory: source.settingsHistory,
       config,
       snapshot,
       custody,
