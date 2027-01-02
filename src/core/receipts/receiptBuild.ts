@@ -78,6 +78,7 @@ export interface ReceiptAsker {
     /** The host the answer goes to. */
     readonly host: string;
     readonly return_url: string;
+    readonly network_fee?: string;
     readonly state: string;
     /** The projects the person chose, which the app is told. Absent when the receipt takes everything in its dates. */
     readonly records?: readonly string[];
@@ -498,6 +499,7 @@ export function draftReceipt(input: {
         ...(asked !== undefined ? {
             asker: {
                 app: asked.request.app, host: asked.host, return_url: asked.request.return_url, state: asked.request.state,
+                ...(asked.request.network_fee !== undefined ? { network_fee: asked.request.network_fee } : {}),
                 ...(asked.records !== undefined ? { records: asked.records } : {}),
             },
         } : {}),

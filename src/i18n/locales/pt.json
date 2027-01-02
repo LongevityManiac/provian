@@ -6144,6 +6144,8 @@
     },
     "publishTitle": "Publicar",
     "burnBody": "Publicar queima {{amount}} PVT da sua carteira. Uma queima cobre o recibo inteiro. A transação também usa um pouco de ETH na Base.",
+    "feePaidBy": "{{app}} paga a taxa de rede.",
+    "feeFailed": "{{app}} não conseguiu pagar a taxa de rede agora. Tente novamente ou adicione um pouco de ETH por conta própria.",
     "burnButton": "Queimar {{amount}} PVT e publicar",
     "finishBody": "Sua queima está salva. Terminar este recibo não precisa de uma segunda queima.",
     "finishButton": "Terminar de publicar",

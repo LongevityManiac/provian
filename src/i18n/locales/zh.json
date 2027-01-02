@@ -6145,6 +6145,8 @@
     },
     "publishTitle": "发布",
     "burnBody": "发布会从你的钱包销毁 {{amount}} PVT。一次销毁涵盖整份凭据。这笔交易还会用到 Base 上的少量 ETH。",
+    "feePaidBy": "网络费由 {{app}} 支付。",
+    "feeFailed": "{{app}} 刚才未能支付网络费。请重试，或自行添加少量 ETH。",
     "burnButton": "销毁 {{amount}} PVT 并发布",
     "finishBody": "你的销毁已保存。完成这份凭据不需要再次销毁。",
     "finishButton": "完成发布",

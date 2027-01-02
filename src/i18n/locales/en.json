@@ -6144,6 +6144,8 @@
     },
     "publishTitle": "Publish",
     "burnBody": "Publishing burns {{amount}} PVT from your wallet. One burn covers the whole receipt. The transaction also uses a little ETH on Base.",
+    "feePaidBy": "{{app}} pays the network fee.",
+    "feeFailed": "{{app}} couldn't pay the network fee just now. Try again, or add a little ETH yourself.",
     "burnButton": "Burn {{amount}} PVT and publish",
     "finishBody": "Your burn is saved. Finishing this receipt needs no second burn.",
     "finishButton": "Finish publishing",

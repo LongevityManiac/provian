@@ -8,6 +8,9 @@ import { resolve } from 'node:path';
 import { Wallet } from 'ethers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const feePost = vi.hoisted(() => vi.fn());
+vi.mock('expo/fetch', () => ({ fetch: feePost }));
+
 // The relay's packages are not installed for the app's tests. Its receipt code runs over the relay's
 // own in-memory Firestore; only the store's encryption and the packages it opens are left out.
 vi.mock('firebase-admin/firestore', () => ({ Timestamp: { fromMillis: (ms: number) => ({ toMillis: () => ms }) }, FieldValue: { delete: () => null } }));
@@ -164,6 +167,7 @@ async function world(request: Partial<DraftRequest> = {}, options: { verified?: 
     const storage = memory();
     const app: PublishDeps = {
         store, address: ADDRESS, accountId: async () => USER, approve: chain.approve, burnOutcome: chain.outcome, burnStorage: storage,
+        baseBalance: async () => 10n ** 15n,
         funds: async () => ({ pvt: 6n * 10n ** 18n, eth: 10n ** 15n, gas: 10n ** 12n }), shownFloorAtomic: FIVE,
         openBatches: async (hashes) => ({
             missing: new Set(hashes.filter((h) => !fake.store.has(`meter_batches_v1/${h}`))),
@@ -292,6 +296,138 @@ describe('nothing is burned for a receipt that can\'t be published', () => {
         await w.store.save(broken);
         expect(await code(w.publish(s.receipt_id))).toBe('WOULD_NOT_VERIFY');
         expect(w.chain.prompts).toBe(0);
+    });
+});
+
+describe('a receipt request with a network fee', () => {
+    const host = 'studio.example';
+    const url = 'https://studio.example/fee';
+    const make = () => w.make({ asked: { host, request: {
+        v: 1, app: 'Studio', state: 'invoice-1', network_fee: url, return_url: 'https://studio.example/back',
+        from_ms: WINDOW.fromMs, to_ms: NOW, client: 'Private client',
+    } } });
+    const short = { pvt: FIVE, eth: 1n, gas: 11n };
+    const funded = { ...short, eth: short.gas };
+    beforeEach(() => { feePost.mockReset(); });
+
+    it('two presses wait for Base together, repeat only a waiting call, recheck and approve once', async () => {
+        const draft = await make();
+        expect((await w.store.load(draft.receipt_id))?.asker?.network_fee).toBe(url);
+        const order: string[] = [];
+        for (const status of ['waiting', 'sent']) feePost.mockImplementationOnce(async () => {
+            order.push(status);
+            return Response.json({ v: 1, status });
+        });
+        let reads = 0;
+        const deps: Partial<PublishDeps> = {
+            openBatches: (hashes) => { order.push('proofs'); return w.app.openBatches(hashes); },
+            funds: async () => { order.push('funds'); return reads < 3 ? short : funded; },
+            baseBalance: async (address) => {
+                order.push(address);
+                return ++reads < 3 ? 1n : 11n;
+            },
+            approve: (run, amount) => { order.push('approval'); return w.app.approve(run, amount); },
+        };
+        const first = w.publish(draft.receipt_id, deps);
+        expect(w.publish(draft.receipt_id, deps)).toBe(first);
+        await first;
+        const wallet = draft.issuer.address;
+        expect(order).toEqual(['proofs', 'funds', 'waiting', wallet, 'sent', wallet, wallet, 'proofs', 'funds', 'approval']);
+        expect(w.calls.filter((call) => call === 'POST /preflight')).toHaveLength(2);
+        expect(feePost.mock.calls.map(([at, init]) => [at, JSON.parse(init.body)])).toEqual(
+            Array(2).fill([url, { v: 1, state: 'invoice-1', address: wallet, need_wei: '11' }]),
+        );
+        expect([w.chain.prompts, w.chain.burns]).toEqual([1, 1]);
+    });
+
+    it.each(['unknown', 'not_covered', 'no_pvt', 'try_later', 'offline', 'enough'])('only the wallet decides after %s', async (answer) => {
+        const { receipt_id } = await make();
+        feePost.mockImplementation(async () => {
+            if (answer === 'offline') throw new Error('offline');
+            return Response.json(answer === 'enough' ? { v: 1, status: answer } : { error: answer });
+        });
+        expect(await code(w.publish(receipt_id, { funds: async () => short }))).toBe('NEEDS_ETH');
+        expect([w.chain.prompts, w.chain.burns]).toEqual([0, 0]);
+        expect(await code(w.publish(receipt_id, { funds: async () => funded }))).toBe('published');
+        expect(feePost).toHaveBeenCalledTimes(2);
+        expect([w.chain.prompts, w.chain.burns]).toEqual([1, 1]);
+    });
+
+    it('makes no call on a failed preflight, missing proof, bad rehearsal or PVT shortage', async () => {
+        const s = await make();
+        const run = (over: Partial<PublishDeps>) => code(w.publish(s.receipt_id, over));
+        expect(await run({ shownFloorAtomic: FIVE * 2n })).toBe('FLOOR_CHANGED');
+        expect(await run({ openBatches: async () => null })).toBe('RELAY_UNREACHABLE');
+        expect(await run({ funds: async () => ({ ...short, pvt: FIVE - 1n }) })).toBe('NOT_ENOUGH_PVT');
+        await w.store.save({ ...s, acts: s.acts.map((a, i) => i === 0 ? { ...a, act: { ...a.act, timestamp: a.act.timestamp + 1 } } : a) });
+        expect(await run({})).toBe('WOULD_NOT_VERIFY');
+        expect(feePost).not.toHaveBeenCalled();
+        expect(w.chain.prompts).toBe(0);
+    });
+
+    it('stops before approval when the ETH never arrives, and allows a retry', async () => {
+        const { receipt_id } = await make();
+        feePost.mockImplementation(async () => Response.json({ v: 1, status: 'sent' }));
+        const sleep = vi.fn(async (_ms: number) => undefined);
+        const baseBalance = vi.fn(async () => 1n);
+        expect(await code(w.publish(receipt_id, { funds: async () => short, baseBalance, sleep }))).toBe('NEEDS_ETH');
+        expect(sleep.mock.calls.reduce((sum, [ms]) => sum + ms, 0)).toBe(60_000);
+        expect(feePost).toHaveBeenCalledTimes(1);
+        expect([w.chain.prompts, w.chain.burns]).toEqual([0, 0]);
+        expect(await code(w.publish(receipt_id))).toBe('published');
+        expect([w.chain.prompts, w.chain.burns]).toEqual([1, 1]);
+    });
+
+    it('a sent reply cannot override a new shortage or a changed minimum', async () => {
+        const { receipt_id } = await make();
+        feePost.mockImplementation(async () => Response.json({ v: 1, status: 'sent' }));
+        for (const [after, problem] of [[short, 'NEEDS_ETH'], [{ ...funded, pvt: 0n }, 'NOT_ENOUGH_PVT']] as const) {
+            const funds = vi.fn().mockResolvedValueOnce(short).mockResolvedValueOnce(after);
+            expect(await code(w.publish(receipt_id, { funds }))).toBe(problem);
+        }
+        feePost.mockImplementationOnce(async () => {
+            w.setLeast(FIVE * 2n);
+            return Response.json({ v: 1, status: 'sent' });
+        });
+        expect(await code(w.publish(receipt_id))).toBe('FLOOR_CHANGED');
+        expect([w.chain.prompts, w.chain.burns]).toEqual([0, 0]);
+    });
+
+    it('never asks again for a burn saved before a crash, even when Base does not know it yet', async () => {
+        const { receipt_id } = await make();
+        feePost.mockResolvedValueOnce(Response.json({ v: 1, status: 'enough' }));
+        w.chain.onSend = () => { throw new Error('app closed'); };
+        expect(await code(w.publish(receipt_id))).toBe('BURN_NOT_FINISHED');
+        w.chain.onSend = () => undefined;
+        w.chain.mined.clear();
+        expect(await code(w.publish(receipt_id, { funds: async () => short }))).toBe('NEEDS_ETH burned');
+        expect(await code(w.publish(receipt_id))).toBe('published');
+        expect(await code(w.publish(receipt_id))).toBe('published');
+        expect(feePost).toHaveBeenCalledTimes(1);
+        expect([w.chain.byOperation.size, w.chain.burns]).toEqual([1, 1]);
+    });
+
+    it('makes the identical burn and owner signature with or without the fee offer', async () => {
+        const draft = await make();
+        if (!draft.asker) throw Error();
+        const { network_fee: _fee, ...asker } = draft.asker;
+        const control = await world();
+        for (const [key, row] of w.fake.store) control.fake.store.set(key, row);
+        await control.store.save({ ...draft, asker });
+        // Match the random IV of the private names across the two independent stores.
+        const random = crypto.getRandomValues.bind(crypto);
+        vi.spyOn(crypto, 'getRandomValues').mockImplementation((bytes) =>
+            bytes instanceof Uint8Array && bytes.length === 12 ? Object.assign(bytes, new Uint8Array(12)) : random(bytes));
+        const plain = await control.publish(draft.receipt_id);
+        expect(feePost).not.toHaveBeenCalled();
+        feePost.mockResolvedValueOnce(Response.json({ v: 1, status: 'sent' }));
+        const paid = await w.publish(draft.receipt_id);
+        expect(feePost).toHaveBeenCalledTimes(1);
+        expect(control.chain.byOperation.size).toBe(1);
+        expect(w.chain.byOperation).toEqual(control.chain.byOperation);
+        expect(plain.state.signed?.signature).toMatch(/^0x[0-9a-f]{130}$/);
+        expect(paid.state.burn).toEqual(plain.state.burn);
+        expect(paid.state.signed).toEqual(plain.state.signed);
     });
 });
 

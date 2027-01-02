@@ -6144,6 +6144,8 @@
     },
     "publishTitle": "Xuất bản",
     "burnBody": "Xuất bản sẽ đốt {{amount}} PVT từ ví của bạn. Một lần đốt dùng cho cả biên nhận. Giao dịch cũng dùng một ít ETH trên Base.",
+    "feePaidBy": "{{app}} trả phí mạng.",
+    "feeFailed": "Hiện tại {{app}} chưa thể trả phí mạng. Hãy thử lại hoặc tự thêm một ít ETH.",
     "burnButton": "Đốt {{amount}} PVT và xuất bản",
     "finishBody": "Lần đốt của bạn đã được lưu. Hoàn tất biên nhận này không cần đốt lần nữa.",
     "finishButton": "Hoàn tất xuất bản",

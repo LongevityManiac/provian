@@ -48,6 +48,7 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
     const [doubt, setDoubt] = useState(false);
     // A publish started before this screen was reopened still runs, and holds it.
     const [stage, setStage] = useState(() => publishStageOf(initial.receipt_id));
+    const [feeFailed, setFeeFailed] = useState(false);
     const [lost, setLost] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
     const [copied, setCopied] = useState(false);
@@ -141,6 +142,7 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
                 const made = await findAsked(initial.asker).catch(() => null);
                 if (made !== null && 'deleted' in made) setEarlier(made.deleted);
             }
+            setFeeFailed(code === 'NEEDS_ETH');
             setLost(code !== null && BURN_AGAIN.includes(code));
             if (code !== null) {
                 // The card for a short wallet says it, with the balance.
@@ -249,7 +251,8 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
     const { burned } = plan;
     const amount = plan.amount === null ? '' : pvtText(plan.amount);
     // While it publishes the burn may already be gone from the balance.
-    const short = busy ? null : plan.short;
+    const payer = state.burn === undefined && asker?.network_fee !== undefined ? asker.app : null;
+    const short = busy || (payer !== null && !feeFailed && plan.short === 'NEEDS_ETH') ? null : plan.short;
 
     if (asker !== undefined && earlier !== null) {
         return <AskedAnswer title={t('workReceipts.request.title')} app={asker.app} host={asker.host} receipt={earlier} unneeded={!gone} onBack={onBack} />;
@@ -329,10 +332,17 @@ export default function ReceiptDraft({ initial, onBack, onPublished }: {
                     : floor === null ? <>
                         <Text style={styles.text}>{t('workReceipts.error.FLOOR_UNKNOWN')}</Text>
                         <SecondaryAction label={t('common.tryAgain')} onPress={() => void readWallet()} />
-                    </> : <Text style={styles.text}>{t('workReceipts.burnBody', { amount })}</Text>}
+                    </> : <>
+                        <Text style={styles.text}>{t('workReceipts.burnBody', { amount })}</Text>
+                        {payer !== null && short !== 'NEEDS_ETH' && <Text style={styles.text}>{t('workReceipts.feePaidBy', { app: payer })}</Text>}
+                    </>}
             {short === 'NOT_ENOUGH_PVT' && funds !== null && <View style={styles.card} testID="needs-pvt">
                 <Text style={styles.text}>{t('workReceipts.notEnoughPvt', { amount, held: pvtText(funds.pvt) })}</Text>
             </View>}
+            {short === 'NEEDS_ETH' && payer !== null && <>
+                <Text accessibilityRole="alert" style={styles.problem}>{t('workReceipts.feeFailed', { app: payer })}</Text>
+                {!deleting && <PrimaryAction label={t('common.tryAgain')} onPress={() => void publish()} testID="retry-fee" />}
+            </>}
             {short === 'NEEDS_ETH' && <View style={styles.card} testID="needs-eth">
                 <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: '700' }}>{t('workReceipts.needEthTitle')}</Text>
                 <Text style={styles.text}>{t('workReceipts.needEthBody')}</Text>

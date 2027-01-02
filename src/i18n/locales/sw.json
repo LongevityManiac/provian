@@ -6144,6 +6144,8 @@
     },
     "publishTitle": "Chapisha",
     "burnBody": "Kuchapisha huchoma PVT {{amount}} kutoka kwenye pochi yako. Uchomaji mmoja unahusu risiti nzima. Muamala pia hutumia ETH kidogo kwenye Base.",
+    "feePaidBy": "{{app}} inalipa ada ya mtandao.",
+    "feeFailed": "{{app}} haikuweza kulipa ada ya mtandao kwa sasa. Jaribu tena au uongeze ETH kidogo mwenyewe.",
     "burnButton": "Choma PVT {{amount}} na uchapishe",
     "finishBody": "Uchomaji wako umehifadhiwa. Kumaliza risiti hii hakuhitaji uchomaji wa pili.",
     "finishButton": "Maliza kuchapisha",

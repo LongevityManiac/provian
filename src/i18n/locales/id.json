@@ -6144,6 +6144,8 @@
     },
     "publishTitle": "Terbitkan",
     "burnBody": "Menerbitkan membakar {{amount}} PVT dari dompet Anda. Satu pembakaran mencakup seluruh tanda terima. Transaksinya juga memakai sedikit ETH di Base.",
+    "feePaidBy": "{{app}} membayar biaya jaringan.",
+    "feeFailed": "{{app}} belum bisa membayar biaya jaringan saat ini. Coba lagi atau tambahkan sedikit ETH sendiri.",
     "burnButton": "Bakar {{amount}} PVT dan terbitkan",
     "finishBody": "Pembakaran Anda tersimpan. Menyelesaikan tanda terima ini tidak perlu pembakaran kedua.",
     "finishButton": "Selesaikan penerbitan",

@@ -6144,6 +6144,8 @@
     },
     "publishTitle": "Publier",
     "burnBody": "Publier détruit {{amount}} PVT de votre portefeuille. Une seule destruction couvre tout le reçu. La transaction utilise aussi un peu d’ETH sur Base.",
+    "feePaidBy": "{{app}} paie les frais de réseau.",
+    "feeFailed": "{{app}} n’a pas pu payer les frais de réseau pour le moment. Réessayez ou ajoutez vous-même un peu d’ETH.",
     "burnButton": "Détruire {{amount}} PVT et publier",
     "finishBody": "Votre destruction est enregistrée. Terminer ce reçu n’en demande pas de seconde.",
     "finishButton": "Terminer la publication",

@@ -102,6 +102,17 @@ describe('one request, one receipt', () => {
         expect(new Set([a, c, d].map(idOf)).size).toBe(3);
     });
 
+    it('keeps the first fee URL with the encrypted draft for that state', async () => {
+        const network_fee = `https://${HOST}/fee`;
+        const first = await runtime.makeAskedDraft(collected, { ...request, network_fee }, HOST, undefined);
+        await runtime.makeAskedDraft(collected, { ...request, network_fee: `https://${HOST}/other` }, HOST, undefined);
+        const kept = await store.load(idOf(first) ?? '');
+        expect(kept?.asker).toMatchObject({ network_fee, state: request.state });
+        expect([...files.held.values()].join('')).not.toContain(network_fee);
+        if (kept === null) throw Error();
+        expect(JSON.stringify(sealDraft(kept))).not.toContain(network_fee);
+    });
+
     it('RED: a later request with the same state can\'t change where a draft goes back to', async () => {
         const first = await runtime.makeAskedDraft(collected, request, HOST, undefined);
         await runtime.makeAskedDraft(collected, { ...request, return_url: `https://${HOST}/elsewhere`, client: 'Someone else' }, HOST, undefined);

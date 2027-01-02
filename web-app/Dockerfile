@@ -10,4 +10,5 @@ RUN test -s /usr/share/nginx/html/index.html && ls /usr/share/nginx/html/_expo/s
 RUN test -s /usr/share/nginx/html/.well-known/apple-app-site-association && test -s /usr/share/nginx/html/.well-known/assetlinks.json
 # Refuse an image without the camera's QR decoder.
 RUN ls /usr/share/nginx/html/vendor/jsqr-*.js >/dev/null
+RUN test -s /usr/share/nginx/html/receipt-fee-worker.js
 EXPOSE 8080
