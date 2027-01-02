@@ -636,9 +636,9 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   }
 
   /** Whether the recorder's rows were written too. */
-  private save(): boolean {
+  private save(midPass = false): boolean {
     // Its rows first: the state says how far was read.
-    const kept = this.recording(() => this.activity?.flush());
+    const kept = this.recording(() => this.activity?.flush(false, midPass));
     writeLocal(this.statePath, this.state);
     return kept;
   }
@@ -1181,7 +1181,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       if (seen.size > TABLE_SEEN_ROWS) seen.delete(seen.keys().next().value as string);
       let record: unknown = null;
       try { record = JSON.parse(text); } catch { continue; }
-      this.consume(source, record, text, rowid, window);
+      this.consume(source, record, text, rowid, window, row.k);
       consumed = true;
     }
     const open = this.open.get(source);
@@ -1451,12 +1451,12 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   }
 
   /** One record: extend, close or open the source's response. `lineStart` is the record's byte offset. */
-  private consume(source: string, record: unknown, text: string, lineStart: number, window: ReadWindow): void {
+  private consume(source: string, record: unknown, text: string, lineStart: number, window: ReadWindow, bubbleKey?: string): void {
     if (record === null) return;
     this.recordsRead++;
     const ctx = this.context.get(source) ?? { model: null, cwd: null, host: null };
     const reading = readProviderRecord(record);
-    if (this.activity) this.recordActivity(this.activity, source, record, reading, lineStart, window);
+    if (this.activity) this.recordActivity(this.activity, source, record, reading, lineStart, window, bubbleKey);
     const tw = this.toolOf(source);
     if (tw) {
       tw.lastReadAt = this.now();
@@ -1536,7 +1536,8 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   private close(source: string): void {
     const p = this.open.get(source);
     this.open.delete(source);
-    if (p && this.activity && !p.refusal) {
+    // Table records are counted by chat at read time. Their shared mint source is never a chat.
+    if (p && this.activity && !p.refusal && !this.state.tables?.[source]) {
       const kept = this.recording(() => this.activity?.response(source, {
         provider: p.provider, responseId: p.responseId, item: p.item, start: p.start, end: p.end, model: p.model,
         input: p.input, output: p.output, cwd: p.cwd, digest: p.content.copy().digest('hex'), position: p.startOrdinal,
@@ -1548,12 +1549,21 @@ export class ProviderSessionPlugin implements ObserverPlugin {
   }
 
   /** The recorder keeps a record under the same time checks a mint does. */
-  private recordActivity(activity: SessionActivity, source: string, record: unknown, reading: RecordReading, lineStart: number, window: ReadWindow): void {
+  private recordActivity(activity: SessionActivity, source: string, record: unknown, reading: RecordReading, lineStart: number, window: ReadWindow, bubbleKey?: string): void {
     const own = recordTime(record);
     const again = lineStart < window.rereadEnd;
-    if (own === null || this.liveness(own, lineStart, window)) return;
     const label = this.state.files[source]?.label ?? (this.state.tables?.[source] ? GROK_BUILD_DESKTOP_LABEL : '');
-    if (reading.kind === 'response' && !again && !aiToolsForStore([label], this.aiTools).length) this.state.unlistedAt = this.now();
+    const live = (time: number) => this.liveness(time, lineStart, window) === null;
+    if (reading.kind === 'response' && !again && own !== null && live(own) && !aiToolsForStore([label], this.aiTools).length) this.state.unlistedAt = this.now();
+    const db = this.state.tables?.[source] && this.paths.get(source);
+    if (db) {
+      if (!again && !this.recording(() => activity.desktop({
+        db, bubbleKey, record, reading, own, settleMs: RESPONSE_SETTLE_MS,
+        live,
+      }))) this.recordLost = true;
+      return;
+    }
+    if (own === null || !live(own)) return;
     const kept = this.recording(() => activity.record({
       source, file: this.paths.get(source), position: lineStart, label,
       record, at: own, again,
@@ -1669,7 +1679,7 @@ export class ProviderSessionPlugin implements ObserverPlugin {
       windowStart: p.start, windowEnd: Math.max(p.end, p.start + 1), occurredAtMs: p.end,
       identityDecided: true, idempotencyKey, ...(project ? { projectRefs: [project] } : {}),
     };
-    this.state.pending[idempotencyKey] = pe; this.queue.push(pe); this.save();
+    this.state.pending[idempotencyKey] = pe; this.queue.push(pe); this.save(true);
     this.ledger().settle(turnId);
     this.emitted++; this.lastCapture = this.now();
   }

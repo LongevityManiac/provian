@@ -2,7 +2,7 @@
  * The activity ledger: what happened on this computer, as counts and times, kept for good.
  *
  * One append-only file a month under `~/.provian/recorder/activity`, one short JSON row per model
- * response, person's message and commit. Nothing is rewritten: what turns out different later (a response
+ * response, person's message, save and commit. Nothing is rewritten: what turns out different later (a response
  * that grew, a commit that was amended) is a row of its own that adds or takes away the difference. A row holds times, counts, a tool, a model, a project's
  * random ref and hashes. It never holds a prompt, code, a command, a file name, a path or a
  * conversation. It is the source of the figures an app is sent and of a receipt's `measure` lines.
@@ -16,6 +16,7 @@ import fs from 'fs';
 import path from 'path';
 import type { ReceiptMeasures } from '../receipt-wire';
 import { appendLines, dayStartMs, monthOf, nextDay, recorderDir, utcDay } from './home';
+import { HandsOnTime } from './hands-on-time';
 import { modelLabel } from './labels';
 
 /** A gap between two moments of a session counts as active time up to this long. */
@@ -61,8 +62,9 @@ export interface CommitRow extends RowBase {
   readonly a: number;
   readonly r: number;
 }
-export type ActivityRow = SessionRow | CommitRow;
-export type NewRow = Omit<SessionRow, 'w'> | Omit<CommitRow, 'w'>;
+export interface SaveRow extends RowBase { readonly k: 'f'; readonly p: string }
+export type ActivityRow = SessionRow | CommitRow | SaveRow;
+export type NewRow = Omit<SessionRow, 'w'> | Omit<CommitRow, 'w'> | Omit<SaveRow, 'w'>;
 
 export function rowId(...parts: readonly (string | number)[]): string {
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 20);
@@ -107,6 +109,7 @@ export class ActivityLedger {
   private readonly loaded = new Set<string>();
   /** For each month's file: positions, and the latest time of any row before each. */
   private readonly marks = new Map<string, { read: number; latest: number; at: Array<{ pos: number; latest: number }> }>();
+  private readonly saves = new Map<string, number>();
   private readonly messages: Array<{ s: string; at: number }> = [];
 
   constructor(dir: string = recorderDir(), private readonly now: () => number = Date.now) {
@@ -134,9 +137,10 @@ export class ActivityLedger {
   }
 
   private keep(r: NewRow): void {
+    if (r.k === 'f') this.saves.set(r.p, Math.max(r.at, this.saves.get(r.p) ?? -Infinity));
     const of = r.k === 'u' && r.of ? this.recent.get(r.of) : undefined;
     if (of && r.k === 'u') this.recent.set(r.of!, { ...of, i: (of.i ?? 0) + (r.i ?? 0), o: (of.o ?? 0) + (r.o ?? 0) });
-    this.recent.set(r.id, { at: r.at, ...(r.p ? { p: r.p } : {}), ...(r.k !== 'c' && r.i !== undefined ? { i: r.i } : {}), ...(r.k !== 'c' && r.o !== undefined ? { o: r.o } : {}) });
+    this.recent.set(r.id, { at: r.at, ...(r.p ? { p: r.p } : {}), ...('i' in r && r.i !== undefined ? { i: r.i } : {}), ...('o' in r && r.o !== undefined ? { o: r.o } : {}) });
     while (this.recent.size > RECENT_ROWS) this.recent.delete(this.recent.keys().next().value as string);
   }
 
@@ -150,6 +154,13 @@ export class ActivityLedger {
     // Under the response's own time and project, so it adds to the day and project the response is in.
     const e = row.e ?? row.at;
     return { k: 'u', id: rowId('u', row.id, (had.i ?? 0) + i, (had.o ?? 0) + o), of: row.id, at: had.at, ...(e > had.at ? { e } : {}), s: row.s, t: row.t, ...(had.p ? { p: had.p } : {}), ...(i ? { i } : {}), ...(o ? { o } : {}) };
+  }
+
+  /** The observer may have restarted during a save's thirty seconds. */
+  lastSave(ref: string): number {
+    this.loadRecent(monthOf(this.now() - 30_000));
+    this.loadRecent(monthOf(this.now()));
+    return this.saves.get(ref) ?? -Infinity;
   }
 
   /** The person's messages among the rows last written before this process started, by session hash. */
@@ -206,6 +217,28 @@ export class ActivityLedger {
     return rows.size > 0;
   }
 
+  /** A slow automatic writer can be recognized after its first rows were already sent.
+   * Keep corrections apart from the append-only saves. Only project refs and times are needed. */
+  withdrawSaves(p: string, times: number[], before: number): void {
+    const byMonth = new Map<string, string[]>();
+    for (let i = 0; i < times.length; i++) {
+      const at = times[i], prev = i ? times[i - 1] : Number.isFinite(before) ? before : null;
+      const month = monthOf(at), lines = byMonth.get(month) ?? [];
+      lines.push(JSON.stringify({ p, at, prev }));
+      byMonth.set(month, lines);
+    }
+    for (const [month, lines] of byMonth) appendLines(this.file(month) + '.withdrawn', lines);
+  }
+
+  *withdrawals(month: string, from = 0): Generator<{ p: string; at: number; prev: number | null; end: number }> {
+    for (const { text, end } of linesFrom(this.file(month) + '.withdrawn', from)) {
+      try {
+        const { p, at, prev } = JSON.parse(text) as { p: string; at: number; prev: number | null };
+        if (typeof p === 'string' && Number.isFinite(at)) yield { p, at, prev, end };
+      } catch { /* incomplete line */ }
+    }
+  }
+
   /** The rows of one month's file from a position, and the position after the last whole one. */
   *read(month: string, from = 0): Generator<{ row: ActivityRow | null; end: number }> {
     for (const { text, end } of linesFrom(this.file(month), from)) yield { row: parseRow(text), end };
@@ -217,7 +250,7 @@ export class ActivityLedger {
     if (!m || m.read > this.size(month)) this.marks.set(month, m = { read: 0, latest: -Infinity, at: [{ pos: 0, latest: -Infinity }] });
     if (this.size(month) > m.read) for (const { row, end } of this.read(month, m.read)) {
       m.read = end;
-      if (row) m.latest = Math.max(m.latest, row.at, row.k === 'c' ? 0 : row.e ?? 0);
+      if (row) m.latest = Math.max(m.latest, row.at, 'e' in row ? row.e ?? 0 : 0);
       if (end - m.at[m.at.length - 1].pos >= MARK_BYTES) m.at.push({ pos: end, latest: m.latest });
     }
     let pos = 0;
@@ -250,7 +283,7 @@ class Tally {
   rows = 0;
   constructor(readonly fromMs: number, readonly toMs: number) {}
 
-  add(r: ActivityRow): void {
+  add(r: SessionRow | CommitRow): void {
     this.rows++;
     if (r.k === 'c') { this.commits += r.n ?? 1; this.files += r.f; this.added += r.a; this.removed += r.r; return; }
     this.sessions.add(r.s);
@@ -306,23 +339,52 @@ class Tally {
   }
 }
 
+type HandsSpan = (project: string, a: number, b: number, ai: boolean) => void;
+
 interface Moment { at: number; p: string | undefined }
 
 /** Feeds every row of [fromMs, toMs] to the tally it belongs to, and each session's active time. */
-function tallyRows(ledger: ActivityLedger, fromMs: number, toMs: number, tallyFor: (project: string | undefined, ms: number) => Tally | null, spanFor: (project: string | undefined, a: number, b: number) => void): void {
+function tallyRows(ledger: ActivityLedger, fromMs: number, toMs: number, tallyFor: (project: string | undefined, ms: number) => Tally | null, spanFor: (project: string | undefined, a: number, b: number) => void, hands?: HandsSpan): void {
+  const previous = new Map<string, number>();
   let carried = new Map<string, Moment[]>();
   const first = monthOf(fromMs - ACTIVE_GAP_MS), last = monthOf(toMs);
   for (const month of ledger.months()) {
-    if (month < first || month > last) continue;
+    if (month < first) continue;
+    // Read across midnight for the AI buffer, and until the next save closes a gap.
+    if (month > last && (!hands || (!previous.size && month > monthOf(toMs + ACTIVE_GAP_MS)))) break;
+    const withdrawn = new Set<string>();
+    if (hands) for (const { p, at } of ledger.withdrawals(month)) withdrawn.add(rowId('f', p, at));
+    const saves = new Map<string, number[]>();
     const moments = carried; carried = new Map();
     for (const { row } of ledger.read(month, ledger.positionFor(month, fromMs - ACTIVE_GAP_MS))) {
       if (!row) continue;
+      if (row.k === 'f') {
+        if (hands && !withdrawn.has(row.id) && row.at >= fromMs - ACTIVE_GAP_MS && (month <= last || previous.has(row.p))) {
+          const times = saves.get(row.p) ?? [];
+          times.push(row.at);
+          saves.set(row.p, times);
+        }
+        continue;
+      }
+      if (hands && row.p && row.k !== 'c') {
+        hands(row.p, row.at - ACTIVE_GAP_MS, row.at + ACTIVE_GAP_MS, true);
+        if (row.e) hands(row.p, row.e - ACTIVE_GAP_MS, row.e + ACTIVE_GAP_MS, true);
+      }
+      if (month > last) continue;
       if (row.at >= fromMs && row.at <= toMs) tallyFor(row.p, row.at)?.add(row);
       if (row.k === 'c') continue;
       const list = moments.get(row.s) ?? [];
       list.push({ at: row.at, p: row.p });
       if (row.e !== undefined && row.e > row.at) list.push({ at: row.e, p: row.p });
       moments.set(row.s, list);
+    }
+    for (const [p, times] of saves) {
+      let prev = previous.get(p);
+      for (const at of times.sort((a, b) => a - b)) {
+        if (prev !== undefined) hands!(p, prev, Math.min(at, prev + ACTIVE_GAP_MS), false);
+        if (at > toMs) { previous.delete(p); break; }
+        previous.set(p, prev = at);
+      }
     }
     for (const [session, list] of moments) {
       list.sort((a, b) => a.at - b.at);
@@ -341,12 +403,31 @@ export function recorderMeasures(input: { projectRef?: string; fromMs: number; t
   return t.result();
 }
 
-export interface DayActivity extends RecorderMeasures { readonly day: string; readonly project_ref: string }
+export interface ReportFigures extends RecorderMeasures {
+  readonly measures: ReceiptMeasures & { readonly hands_on_ms?: number };
+}
+
+/** Today's local figures. Like AI time, simultaneous hands-on stretches count once. */
+export function localFigures(ledger: ActivityLedger, from: number, to: number): ReportFigures {
+  const t = new Tally(from, to);
+  const projects = new Map<string, HandsOnTime>();
+  tallyRows(ledger, from, to, () => t, (_, a, b) => t.span(a, b), (p, a, b, ai) => {
+    let h = projects.get(p);
+    if (!h) projects.set(p, h = new HandsOnTime(from, to + 1));
+    h.add(a, b, ai);
+  });
+  const figures = t.result();
+  const hands_on_ms = HandsOnTime.combined(projects.values());
+  return { ...figures, measures: { ...figures.measures, hands_on_ms } };
+}
+
+export interface DayActivity extends ReportFigures { readonly day: string; readonly project_ref: string }
 
 /** Each project's figures for each of these UTC days, counting only what came at or after `sinceMs(project)`. */
-export function dailyActivity(ledger: ActivityLedger, days: ReadonlySet<string>, sinceMs: ReadonlyMap<string, number>): DayActivity[] {
+export function dailyActivity(ledger: ActivityLedger, days: ReadonlySet<string>, sinceMs: ReadonlyMap<string, number>, handsSince?: number, corrected?: ReadonlySet<string>): DayActivity[] {
   const sorted = [...days].sort();
   if (!sorted.length || !sinceMs.size) return [];
+  const hands = new Map<Tally, HandsOnTime>();
   const tallies = new Map<string, Tally>();
   const tally = (p: string | undefined, day: string): Tally | null => {
     const since = p === undefined ? undefined : sinceMs.get(p);
@@ -357,10 +438,33 @@ export function dailyActivity(ledger: ActivityLedger, days: ReadonlySet<string>,
     if (!t) tallies.set(key, t = new Tally(Math.max(from, since), to));
     return t;
   };
+  const record: HandsSpan = (p, a, b, ai) => {
+    // Every AI active span starts at a session moment and lasts at most ACTIVE_GAP_MS,
+    // so the window around that moment also excludes the entire active span.
+    if (handsSince === undefined || b <= handsSince || (!ai && a < Math.max(handsSince, sinceMs.get(p) ?? Infinity))) return;
+    for (const day of new Set([utcDay(a), utcDay(b)])) {
+      const t = tally(p, day);
+      if (!t || t.toMs < handsSince) continue;
+      let h = hands.get(t);
+      if (!h) hands.set(t, h = new HandsOnTime(Math.max(t.fromMs, handsSince), t.toMs + 1));
+      h.add(a, b, ai);
+    }
+  };
   tallyRows(ledger, dayStartMs(sorted[0]), dayStartMs(nextDay(sorted[sorted.length - 1])) - 1,
     (p, ms) => { const t = tally(p, utcDay(ms)); return t && ms >= t.fromMs ? t : null; },
-    (p, a, b) => { tally(p, utcDay(a))?.span(a, b); if (utcDay(b) !== utcDay(a)) tally(p, utcDay(b))?.span(a, b); });
-  return [...tallies].filter(([, t]) => t.rows > 0 || t.result().measures.active_ms! > 0)
-    .map(([key, t]) => ({ day: key.slice(0, 10), project_ref: key.slice(11), ...t.result() }))
+    (p, a, b) => { tally(p, utcDay(a))?.span(a, b); if (utcDay(b) !== utcDay(a)) tally(p, utcDay(b))?.span(a, b); },
+    handsSince === undefined ? undefined : record);
+  // A formerly positive day may now have no rows at all. Send a replacement zero.
+  if (corrected && handsSince !== undefined) for (const key of corrected) {
+    const day = key.slice(0, 10);
+    if (days.has(day) && dayStartMs(nextDay(day)) > handsSince) tally(key.slice(11), day);
+  }
+  return [...tallies].flatMap(([key, t]) => {
+    const figures = t.result(), total = hands.get(t)?.total();
+    if (!t.rows && !figures.measures.active_ms && total === undefined && !corrected?.has(key)) return [];
+    const measures = handsSince !== undefined && t.toMs >= handsSince
+      ? { ...figures.measures, hands_on_ms: total ?? 0 } : figures.measures;
+    return [{ day: key.slice(0, 10), project_ref: key.slice(11), ...figures, measures }];
+  })
     .sort((a, b) => a.day.localeCompare(b.day) || a.project_ref.localeCompare(b.project_ref));
 }

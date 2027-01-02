@@ -7,7 +7,7 @@ import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProviderSessionPlugin, PROVIDER_SESSION_DISCOVERY_MS, RESPONSE_SETTLE_MS } from '../observer/plugins/transcript/ProviderSessionPlugin';
 import { RECEIPT_MEASURES } from '../receipt-wire';
 import { verifySignedRequest } from '../http-signature';
@@ -16,6 +16,7 @@ import { RecorderConnections, appHostOf } from './connections';
 import { runRecorderCommand } from './cli';
 import { addRecorderProject, connectRecorder, moveRecorderProject, recorderMeasures, recorderStatus } from './index';
 import { ActivityLedger, dailyActivity, rowId, type NewRow, type SessionRow } from './activity-ledger';
+import { SaveFilter } from './save-filter';
 import { ProjectStore } from './projects';
 import { noteProof, proofSince } from './proof';
 import { createRecorder } from './reporter';
@@ -344,12 +345,16 @@ interface Sent { url: string; body: string; headers: Record<string, string> }
 /** An app that takes what a recorder sends, reached the way any app is. */
 function fakeApp(over: { answer?: (s: Sent, n: number) => Response | null; about?: Record<string, unknown> } = {}) {
   const sent: Sent[] = [];
+  let discoveries = 0;
   const ok = (v: unknown) => new Response(JSON.stringify(v), { status: 200 });
   const net = {
     resolveHost: async () => ['93.184.216.34'],
     fetchFn: (async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
-      if (url.endsWith('/.well-known/provian-recorder')) return ok({ v: 1, name: 'Work', connect_url: 'https://app.example.com/c', reports_url: 'https://app.example.com/r', actions_url: 'https://app.example.com/a', ...over.about });
+      if (url.endsWith('/.well-known/provian-recorder')) {
+        discoveries++;
+        return ok({ v: 1, name: 'Work', connect_url: 'https://app.example.com/c', reports_url: 'https://app.example.com/r', actions_url: 'https://app.example.com/a', ...over.about });
+      }
       const s = { url, body: String(init?.body), headers: init?.headers as Record<string, string> };
       sent.push(s);
       const custom = over.answer?.(s, sent.length);
@@ -357,7 +362,7 @@ function fakeApp(over: { answer?: (s: Sent, n: number) => Response | null; about
       return ok(url.endsWith('/c') ? { connection_id: 'con_1', account: 'ana@example.com' } : { last_seq: JSON.parse(s.body).seq });
     }) as typeof fetch,
   };
-  return { sent, net, to: (p: string) => sent.filter((s) => s.url.endsWith(p)).map((s) => JSON.parse(s.body)) };
+  return { sent, net, discoveries: () => discoveries, to: (p: string) => sent.filter((s) => s.url.endsWith(p)).map((s) => JSON.parse(s.body)) };
 }
 
 /** Run the session lane over what is in the home, as the recorder-only observer does. */
@@ -442,6 +447,104 @@ describe('connections', () => {
     clock += 1_000;
     return { app, c: new RecorderConnections(opts(app)) };
   }
+
+  const saves = (c: RecorderConnections, ...times: number[]) => c.ledger.append(times.map((at) =>
+    ({ k: 'f', p: c.projects.list()[0].ref, at, id: rowId('f', at) })));
+  const host = 'app.example.com';
+
+  it('a legacy app sees no extra field, day or report, even on a day already sent', async () => {
+    const { app, c } = await connected({ about: { measures: ['unknown'] } });
+    work('one');
+    await c.send(host);
+    saves(c, clock, clock + MIN);
+    expect((await c.send(host)).status).toBe('nothing_new');
+    clock += 86_400_000;
+    saves(c, clock, clock + MIN);
+    expect((await c.send(host)).status).toBe('nothing_new');
+    expect(app.to('/r')).toHaveLength(1);
+    expect(app.to('/r')[0].days[0].measures).not.toHaveProperty('hands_on_ms');
+  });
+
+  it('accepts a hands-only day, caps a gap, and corrects it for late AI moments on this project alone', async () => {
+    const { app, c } = await connected({ about: { measures: ['later', 'hands_on_ms'] } });
+    const start = clock;
+    saves(c, start);
+    await c.send(host);
+    expect(app.to('/r')[0].days).toEqual([]);
+    clock += 20 * MIN;
+    saves(c, start + 10 * MIN, start + 15 * MIN, clock);
+    c.ledger.append([{ k: 'h', id: 'other', p: 'not-this-project', at: start + 3 * MIN, s: 'else', t: 'codex' }]);
+    await c.send(host);
+    expect(app.to('/r')[1].days[0].measures).toMatchObject({ active_ms: 0, sessions: 0, hands_on_ms: 15 * MIN });
+    work('late', start + 8 * MIN);
+    work('again', start + 11 * MIN);
+    await c.send(host);
+    expect(app.to('/r')[2].days[0].measures).toMatchObject({ active_ms: 3 * MIN, hands_on_ms: 7 * MIN });
+    expect(recorderStatus(opts(app)).today.measures.hands_on_ms).toBe(7 * MIN);
+    expect(recorderMeasures({ fromMs: start, toMs: clock }, opts(app)).measures).not.toHaveProperty('hands_on_ms');
+  });
+
+  it('withdraws even early saves of a slow steady writer and corrects the app after a restart', async () => {
+    const { app, c } = await connected({ about: { measures: ['hands_on_ms'] } });
+    const writer = new SaveFilter(c.projects.list()[0].ref, c.ledger, now, () => { throw new Error('failed'); });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      for (let i = 0; i < 21; i++) {
+        writer.save('program', clock);
+        clock += MIN;
+        vi.advanceTimersByTime(MIN);
+        if (i === 4) await c.send(host);
+      }
+    } finally { writer.close(); vi.useRealTimers(); }
+    expect(app.to('/r')[0].days[0].measures.hands_on_ms).toBe(4 * MIN);
+    expect(recorderStatus(opts(app)).today.measures.hands_on_ms).toBe(0);
+    await new RecorderConnections(opts(app)).send(host);
+    expect(app.to('/r')[1].days[0].measures.hands_on_ms).toBe(0);
+  });
+
+  it('a session across a month boundary can reduce an already sent hands-only day to zero', async () => {
+    const { app, c } = await connected({ about: { measures: ['hands_on_ms'] } });
+    clock = Date.parse('2027-01-01T00:01:00Z');
+    saves(c, clock - 3 * MIN, clock);
+    await c.send(host);
+    expect(app.to('/r')[0].days.map((d: { measures: { hands_on_ms: number } }) => d.measures.hands_on_ms)).toEqual([2 * MIN, MIN]);
+    work('late');
+    await c.send(host);
+    expect(app.to('/r')[1].days[0]).toMatchObject({ day: '2026-12-31', measures: { hands_on_ms: 0 } });
+  });
+
+  it('refreshes once daily across restarts, refuses a changed host and starts only at successful discovery', async () => {
+    const about: Record<string, unknown> = {};
+    const { app, c } = await connected({ about });
+    const send = () => new RecorderConnections(opts(app)).send(host);
+    work('old');
+    await send();
+    about.measures = ['hands_on_ms'];
+    about.status_url = 'https://evil.example/s';
+    clock += 86_400_000;
+    await send();
+    expect(app.discoveries()).toBe(2);
+    delete about.status_url;
+    saves(c, clock, clock + MIN);
+    await send();
+    expect(app.discoveries()).toBe(2);
+    expect(app.to('/r')).toHaveLength(1);
+    clock += 86_400_000;
+    work('morning', clock - 2 * MIN);
+    saves(c, clock - 3 * MIN, clock - MIN);
+    await send();
+    expect(app.discoveries()).toBe(3);
+    expect(app.to('/r')[1].days).toMatchObject([{ day: '2026-12-12', measures: { hands_on_ms: 0, model_responses: 1 } }]);
+    saves(c, clock + 10 * MIN, clock + 11 * MIN);
+    clock += 11 * MIN;
+    await send();
+    expect(app.to('/r')[2].days[0].measures.hands_on_ms).toBe(MIN);
+    about.measures = [];
+    clock += 86_400_000;
+    work('after');
+    await send();
+    expect(app.to('/r')[3].days[0].measures).not.toHaveProperty('hands_on_ms');
+  });
 
   it('connects with a code and a key of its own, kept private; every request is signed by it', async () => {
     const { app, c } = await connected();

@@ -71,11 +71,14 @@ async function connected() {
 
 test('a person signs in by email, connects a computer and sees its project', async () => {
   const about = await (await fetch(`${base}/.well-known/provian-recorder`)).json()
-  assert.deepEqual(about, { v: 1, name: 'Work', connect_url: `${ORIGIN}/recorder/connect`, reports_url: `${ORIGIN}/recorder/reports`, actions_url: `${ORIGIN}/recorder/actions`, status_url: `${ORIGIN}/recorder/status` })
+  assert.deepEqual(about, { v: 1, name: 'Work', measures: ['hands_on_ms'], connect_url: `${ORIGIN}/recorder/connect`, reports_url: `${ORIGIN}/recorder/reports`, actions_url: `${ORIGIN}/recorder/actions`, status_url: `${ORIGIN}/recorder/status` })
   const { cookie, pc, id } = await connected()
-  assert.deepEqual(await (await pc.post('/recorder/reports', report(id, 1, 3_600_000))).json(), { last_seq: 1 })
+  const first = report(id, 1, 3_600_000)
+  first.days[0].measures.hands_on_ms = 900_000
+  assert.deepEqual(await (await pc.post('/recorder/reports', first)).json(), { last_seq: 1 })
   const html = await (await fetch(base, { headers: { cookie } })).text()
-  assert.match(html, /1 h 0 min/)
+  assert.match(html, /AI time<.*1 h 0 min/)
+  assert.match(html, /Hands-on time<.*15 min/)
   // A name is shown as text, never as markup.
   assert.match(html, /&lt;b&gt;Shop&lt;\/b&gt;/)
   assert.doesNotMatch(html, /<b>Shop/)

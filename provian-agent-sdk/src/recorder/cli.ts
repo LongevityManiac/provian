@@ -56,7 +56,7 @@ export async function runRecorderCommand(
     const { projects } = recorderStatus(deps);
     return {
       connected: connection, observer,
-      sends: 'active time, sessions, AI tools and models, tokens, commits, files and lines changed, and how much you directed, for the projects you add',
+      sends: 'AI time, hands-on time for apps that take it, sessions, AI tools and models, tokens, commits, files and lines changed, and how much you directed, for the projects you add',
       never_sends: 'prompts, code, commands, file names or conversations',
       ...(projects.length ? { projects } : { next: `Say which folder belongs to which project: ${cliCommand('recorder project add <folder> --name "<project>"')}` }),
     };

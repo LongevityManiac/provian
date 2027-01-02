@@ -514,7 +514,7 @@ export async function runObserverDaemon(argv: string[] = process.argv.slice(2)):
   let otherSessions: SessionReader | null = null;
   const shutdown = async (signal: string) => {
     console.log(`[observer] received ${signal}, shutting down`);
-    await stopObserverBounded({ stop: async () => { await Promise.all([observer.stop(), otherSessions?.stop()]); } });
+    await stopObserverBounded({ stop: async () => { recorder.stop(); await Promise.all([observer.stop(), otherSessions?.stop()]); } });
     releaseClaim();
     process.exit(0);
   };

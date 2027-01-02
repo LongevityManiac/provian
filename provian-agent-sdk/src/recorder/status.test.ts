@@ -110,9 +110,13 @@ describe('who gets it', () => {
   it('a computer connected before the app took status can turn it on; an address elsewhere is refused', async () => {
     const app = fakeApp({ status: null });
     await connectRecorder({ app: APP, code: 'AAAA-BBBB' }, opts(app));
+    clock += 86_400_000;
     app.about.status_url = 'https://evil.example/s';
     await expect(shareRecorderStatus(APP, true, {}, opts(app))).rejects.toThrow(/status_url/);
     app.about.status_url = `https://${APP}/s`;
+    // Even an explicit status request cannot cause a second discovery on the same day.
+    await expect(shareRecorderStatus(APP, true, {}, opts(app))).rejects.toThrow(/does not take/);
+    clock += 86_400_000;
     await shareRecorderStatus(APP, true, {}, opts(app));
     await recorderFor(app).sendStatus();
     expect(app.status()).toHaveLength(1);

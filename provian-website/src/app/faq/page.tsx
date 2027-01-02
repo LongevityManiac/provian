@@ -63,7 +63,7 @@ const SECTIONS: { title: string; items: Item[] }[] = [
         a: 'The signed policy gives each kind of work a weight. The evidence matters too. A registered device can witness a commit on your computer. A code host can confirm that the commit arrived. If both witnessed the same act, it mints once at the better-supported value. The rules are public.',
       },
       {
-        q: 'Do my turns in Claude Code, Codex or Grok Build earn?',
+        q: 'Do my turns in Claude Code, Codex or Grok Build (formerly Cursor) earn?',
         a: 'Yes. On your registered computer, a model response that calls a tool earns PVT once, even if it calls several tools. A commit earns separately. Its receipt lists the turns that produced it. Tools that save the provider’s own responses need no additional setup. The observer may read the session file. The receipt records facts such as tool names, timing and token counts without including your prompts, code or results.',
         more: { label: 'Set up the desktop app', href: route.daemon },
       },

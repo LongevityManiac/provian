@@ -1,6 +1,6 @@
 # The recorder
 
-The recorder keeps a record of a person's work with AI tools on their own computer: how long, with which tools, and what came of it. It sends the figures to the apps the person connects. It sends them straight to the app. Provian's relay is not involved.
+The recorder keeps a record of the work a person does on their own computer, with AI tools and by hand. It counts the two separately. It sends the figures to the apps the person connects. It sends them straight to the app. Provian's relay is not involved.
 
 A person needs no wallet and no Provian account. They need the app, which may know them by an email address and nothing else.
 
@@ -10,7 +10,8 @@ This page says what the recorder does and defines the contract an app implements
 
 | Figure | Field | How it is counted |
 |---|---|---|
-| Active time | `active_ms` | The time between recorded moments in a session, where a gap counts for at most 5 minutes. Sessions that overlap count once. |
+| AI active time | `active_ms` | The time between recorded moments in a session, where a gap counts for at most 5 minutes. Sessions that overlap count once. |
+| Hands-on time | `hands_on_ms` | Time between saves in a project, with the same 5-minute limit on each gap. Time near an AI session in that project is left out. |
 | Sessions | `sessions` | Sessions of an AI tool with anything recorded in them. |
 | Model responses | `model_responses` | Complete answers from a model. |
 | Tokens | `input_tokens`, `output_tokens` | As the AI tool recorded them. Input includes tokens the provider wrote to or read from its cache. |
@@ -21,11 +22,23 @@ This page says what the recorder does and defines the contract an app implements
 
 `person_messages` and `directed_share_bps` are known for Claude Code and Codex, in sessions a person opened. Their records tell a person's message from one a program wrote. For any other tool the recorder does not guess: the tool is named in `person_unknown`, and the share covers only the responses it could judge.
 
-The recorder reads the session files AI tools write on the computer, such as those of Claude Code, Codex and Grok Build. A tool that keeps no session file it knows is not recorded. Neither is a tool whose file gives no times. Work done in a browser is not recorded.
+The recorder reads the session files AI tools write on the computer, such as those of Claude Code, Codex and Grok Build (formerly Cursor). A tool that keeps no session file it knows is not recorded. Neither is a tool whose file gives no times. Work done in a browser is not recorded.
 
-On a computer that also makes Provenance Envelopes, some programs are witnessed another way: from a described session store, through OpenTelemetry, through the model proxy, or by the commands they run. The recorder reads their session files too, when it knows the format, and that changes nothing about how they are witnessed. Some keep no such file. Then only their commits are counted, and `provian recorder status` names them under `sessions_not_counted`.
+In the Grok Build app, the recorder reads each chat with its folder, when the app gives one, and counts it toward that folder's project.
+
+On a computer that also makes Provenance Envelopes, some programs are witnessed another way: from a described session store, through OpenTelemetry, through the model proxy, or by the commands they run. The recorder reads their session files too, when it knows the format, and that changes nothing about how they are witnessed. Some keep no such file. Then their sessions go uncounted, and `provian recorder status` names them under `sessions_not_counted`.
 
 It starts when the person sets it up. Work from before then is not read.
+
+### Coding by hand
+
+Give a folder to a project and the recorder watches for saves there and in the same part of the repository's other worktrees. It looks at when a file changed, without reading the code. It keeps a time, the project's ref and a hash, never the file's name, path or extension.
+
+It follows the folder's `.gitignore` files. It skips hidden folders, dependencies, build output, logs, lock files and temporary files. It waits four seconds to leave out a burst of more than five files in two seconds and saves within three seconds of Git changing the worktree's head or index. It also stops counting a file written more than twenty times in a row at a steady beat. It keeps at most one save per project every 30 seconds.
+
+One save alone counts no time. Save again two minutes later and that counts two minutes. Come back an hour later and the gap counts five minutes. The recorder takes out the time an AI tool was active in the same project and the five minutes on either side of every moment in its session. A session read late can change a day the app already has.
+
+This is an estimate. A program can save files too. Time without a save goes unseen, and accepting a completion in an editor looks like typing. Hands-on time never makes a Provenance Envelope or earns PVT. It stays out of work receipts.
 
 ## What never leaves the computer
 
@@ -83,7 +96,7 @@ provian recorder project move ~/code/zebra --to "Zebra maintenance"
 
 A name that is new makes a new project. Work is stamped with its project when it is recorded. After a move, new work goes to the new project and recorded work stays where it was.
 
-Work in a folder that belongs to no project is counted on the computer and sent to no one.
+AI sessions and commits outside projects are counted on the computer and sent to no one. The recorder watches for saves only in project folders.
 
 A project goes to one app: the one that is connected, or the one named with `--app` when there are several. Run `project add` again with another `--app` to report it to a second app too. An app gets work from the moment the project was given to it.
 
@@ -117,6 +130,8 @@ From then on that app gets a row for each tool call: when, what kind of action, 
 `--off` stops it and deletes what was waiting to be sent.
 
 ## Whether it is recording
+
+Run `provian recorder status` to see today's `active_ms` and `hands_on_ms`. If the recorder can't watch a project, `hands_on_not_counted` gives its ref and the reason. On Linux the recorder uses at most 4,000 directory watches across all projects. It tries again on a later turn. These details stay on this computer.
 
 Reports go out only when there is something new. An app that hears nothing can't tell a quiet day from a recorder that stopped. To let one app see the difference:
 
@@ -154,7 +169,7 @@ Proof is separate. With it, each act gets a Provenance Envelope that anyone can 
 
 Work from before that day stays recorded. It is never turned into proof and never shown as proven. Reports say when proof began, in `proof_since_ms`. The projects and connections stay as they are.
 
-A person can put both in a [work receipt](https://provian.ai/docs-md/work-receipts.md): the proven acts as `work` lines, and the recorder's figures as a `measure` line.
+A person can put both in a [work receipt](https://provian.ai/docs-md/work-receipts.md): the proven acts as `work` lines, and the recorder's figures apart from hands-on time as a `measure` line.
 
 ---
 
@@ -170,6 +185,7 @@ An app publishes one document, shows a person a code and answers signed requests
 {
   "v": 1,
   "name": "Example",
+  "measures": ["hands_on_ms"],
   "connect_url": "https://app.example.com/recorder/connect",
   "reports_url": "https://app.example.com/recorder/reports",
   "actions_url": "https://app.example.com/recorder/actions",
@@ -180,7 +196,8 @@ An app publishes one document, shows a person a code and answers signed requests
 - `<app>` is the host name the person types. Every address must be `https`, on that host or a name below it, with no port and no user name.
 - `actions_url` is only for an app that takes actions, and `status_url` only for one that takes the recorder's status. An app without them gets neither.
 - `name` is shown to the person, up to 80 characters.
-- The recorder reads this once, when it connects. It reads it again when the person turns on status and the app had no `status_url` before. It does not follow redirects. To move an address later, keep the old one answering.
+- `measures` is an optional list of strings. Include `hands_on_ms` to receive hands-on time. The recorder ignores names it doesn't know. Leave it out and you get the same reports as before, with no row for a day of hands-on work alone.
+- The recorder reads this document at connection and checks it again at most once a day. A failed check changes nothing. It does not follow redirects. Keep the original addresses answering.
 - The recorder refuses addresses on a private network, `localhost` included. To try an app from your own machine, give it a public `https` address.
 
 ## 2. Show a code
@@ -196,7 +213,7 @@ The recorder makes an Ed25519 key for this connection only and POSTs to `connect
   "v": 1,
   "code": "ABCD-EFGH-JKLM",
   "public_key": { "kty": "OKP", "crv": "Ed25519", "x": "…" },
-  "recorder_version": "1.34.0",
+  "recorder_version": "1.35.0",
   "scope": "activity"
 }
 ```
@@ -247,7 +264,7 @@ The recorder POSTs to `reports_url` when there is something new. It looks every 
   "connection_id": "con_5b1e…",
   "seq": 12,
   "sent_at_ms": 1798761600000,
-  "recorder_version": "1.34.0",
+  "recorder_version": "1.35.0",
   "proof_since_ms": null,
   "projects": [ { "ref": "prj_9a41…", "name": "Zebra website" } ],
   "days": [
@@ -255,7 +272,7 @@ The recorder POSTs to `reports_url` when there is something new. It looks every 
       "day": "2026-12-31",
       "project_ref": "prj_9a41…",
       "measures": {
-        "active_ms": 5400000, "sessions": 3, "model_responses": 81,
+        "active_ms": 5400000, "hands_on_ms": 1200000, "sessions": 3, "model_responses": 81,
         "input_tokens": 912000, "output_tokens": 48000,
         "commits": 4, "files_changed": 11, "lines_added": 320, "lines_removed": 95,
         "person_messages": 14, "directed_share_bps": 7200
@@ -274,6 +291,7 @@ The recorder POSTs to `reports_url` when there is something new. It looks every 
 - `day` is a UTC day. `from_ms` and `to_ms` are the part of the day the row covers. A project given to the app at noon starts at noon.
 - `projects` is the full list this app may see, with today's names. `ref` is `prj_` and 32 hex characters. It is random and never changes. Only the name can.
 - Names in `tools`, `models` and `person_unknown` are 1 to 80 printable ASCII characters, up to 20 in each list.
+- `active_ms` is always AI time. When you start taking `hands_on_ms`, the recorder counts saves from the moment it learns of the change. It can send that day's row again with the new figure. Earlier days stay as they were.
 - Every measure is a whole number. A measure that is missing is unknown. It is not zero.
 - `person_unknown` names the tools whose responses `directed_share_bps` does not cover.
 - `proof_since_ms` is when this computer started making Provenance Envelopes, or null while it makes none.
@@ -322,7 +340,7 @@ Only when the person turned it on, the recorder POSTs to `status_url` every five
   "connection_id": "con_5b1e…",
   "seq": 288,
   "sent_at_ms": 1798761600000,
-  "recorder_version": "1.34.0",
+  "recorder_version": "1.35.0",
   "name": "Studio Mac",
   "agent_host": "atlas.provian.ai",
   "agent_proof": { "keyid": "…", "signature": "…" },

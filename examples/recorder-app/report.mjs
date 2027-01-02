@@ -1,6 +1,6 @@
 /** The shapes a recorder sends. A field that is not here makes the whole request invalid. */
 const MEASURES = [
-  'active_ms', 'sessions', 'model_responses', 'input_tokens', 'output_tokens', 'commits',
+  'active_ms', 'hands_on_ms', 'sessions', 'model_responses', 'input_tokens', 'output_tokens', 'commits',
   'files_changed', 'lines_added', 'lines_removed', 'person_messages', 'directed_share_bps',
 ]
 const ACTION_TYPES = ['command', 'read', 'edit', 'web', 'mcp', 'agent', 'other']

@@ -175,6 +175,17 @@ function grokBuildCall(format: ProviderFormat, toolCallId: string, name: string,
   };
 }
 
+/** Decode the value of a desktop bubble once its store or record has identified it. */
+export function readGrokBuildBubble(o: Record<string, unknown>): RecordReading {
+  const tf = isObj(o.toolFormerData) ? o.toolFormerData : null;
+  if (tf) {
+    if (tf.status !== 'completed' || !str(tf.toolCallId)) return { kind: 'other', model: null, cwd: null, host: 'grok-build-desktop', boundary: false };
+    return { kind: 'response', response: grokBuildCall('grok_build_desktop', tf.toolCallId as string, str(tf.name) ?? 'tool', tf.params ?? null, null), cwd: null, host: 'grok-build-desktop' };
+  }
+  const info = isObj(o.modelInfo) ? o.modelInfo : {};
+  return { kind: 'other', model: modelIdOrNull(info.modelName), cwd: null, host: 'grok-build-desktop', boundary: o.type !== 1 };
+}
+
 /**
  * One Grok Build record (null: not one). A terminal-tool update is an Agent Client Protocol
  * `session/update`; only a `tool_call` (the model's call, once) is a response, never its later
@@ -197,15 +208,7 @@ function readGrokBuildRecord(o: Record<string, unknown>): RecordReading | null {
     }
     return { kind: 'other', model, cwd: null, host: 'grok-build', boundary: false };
   }
-  if (typeof o.bubbleId === 'string' && typeof o._v === 'number') {
-    const tf = isObj(o.toolFormerData) ? o.toolFormerData : null;
-    if (tf) {
-      if (tf.status !== 'completed' || !str(tf.toolCallId)) return { kind: 'other', model: null, cwd: null, host: 'grok-build-desktop', boundary: false };
-      return { kind: 'response', response: grokBuildCall('grok_build_desktop', tf.toolCallId as string, str(tf.name) ?? 'tool', tf.params ?? null, null), cwd: null, host: 'grok-build-desktop' };
-    }
-    const info = isObj(o.modelInfo) ? o.modelInfo : {};
-    return { kind: 'other', model: modelIdOrNull(info.modelName), cwd: null, host: 'grok-build-desktop', boundary: o.type !== 1 };
-  }
+  if (typeof o.bubbleId === 'string' && typeof o._v === 'number') return readGrokBuildBubble(o);
   if (typeof o.role === 'string' && Array.isArray(o.content) && isAgentHostMessage(o)) {
     const parts = o.content.filter(isObj);
     const model = parts.reduce<string | null>((m, p) => m ?? modelIdOrNull(isObj(p.providerOptions) && isObj(p.providerOptions.cursor) ? p.providerOptions.cursor.modelName : null), null);

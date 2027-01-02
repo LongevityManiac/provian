@@ -67,7 +67,7 @@ export const DAEMON_WITNESSES: readonly DaemonWitness[] = [
   {
     icon: 'Sparkles',
     title: 'Model turns',
-    body: 'Suppose Claude Code, Codex, Grok Build or another coding tool calls three tools in one response. That is one turn and it mints once, even if a tool returns an error. A response without a tool call earns nothing here. A commit earns separately and lists the turns that led to it. The observer uses one source per program, starting with saved sessions, then a local proxy or OpenTelemetry where needed. On an agent’s own computer, if none of those sources is available, the operating system can witness individual commands. The agent earns for its own work. Changing models, providers or sign-in does not add another witness.',
+    body: 'Suppose Claude Code, Codex, Grok Build (formerly Cursor) or another coding tool calls three tools in one response. That is one turn and it mints once, even if a tool returns an error. A response without a tool call earns nothing here. A commit earns separately and lists the turns that led to it. The observer uses one source per program, starting with saved sessions, then a local proxy or OpenTelemetry where needed. On an agent’s own computer, if none of those sources is available, the operating system can witness individual commands. The agent earns for its own work. Changing models, providers or sign-in does not add another witness.',
   },
 ]
 

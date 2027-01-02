@@ -1,6 +1,6 @@
 # Recorder app
 
-A small app that receives a person's work figures from the [Provian recorder](../../docs/RECORDER.md). A person signs in with a code sent to their email, gets one line to paste into a terminal, and sees their projects with the hours, tools and commits behind them. It uses only what [the recorder's page](../../docs/RECORDER.md) describes. Copy it, or read it beside that page and write your own.
+A small app that receives a person's work figures from the [Provian recorder](../../docs/RECORDER.md). A person signs in with a code sent to their email, gets one line to paste into a terminal, and sees their projects with AI time and hands-on time shown separately, along with tools and commits. It uses only what [the recorder's page](../../docs/RECORDER.md) describes. Copy it, or read it beside that page and write your own.
 
 It needs Node.js 20 or newer.
 

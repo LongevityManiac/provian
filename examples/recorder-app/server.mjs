@@ -263,7 +263,7 @@ export function createApp({ origin, name = 'Recorder app', store, mailer, now = 
       const url = new URL(req.url, origin)
       forRecorder = Object.hasOwn(api, url.pathname)
       if (req.method === 'GET' && url.pathname === '/.well-known/provian-recorder') {
-        return json(200, { v: 1, name, connect_url: `${site.origin}/recorder/connect`, reports_url: `${site.origin}/recorder/reports`, actions_url: `${site.origin}/recorder/actions`, status_url: `${site.origin}/recorder/status` })
+        return json(200, { v: 1, name, measures: ['hands_on_ms'], connect_url: `${site.origin}/recorder/connect`, reports_url: `${site.origin}/recorder/reports`, actions_url: `${site.origin}/recorder/actions`, status_url: `${site.origin}/recorder/status` })
       }
       if (forRecorder) {
         if (req.method !== 'POST') throw new Answer(405, 'post_only')

@@ -25,7 +25,7 @@ const problem = (text) => (text ? `<p class="error" role="alert">${esc(text)}</p
 
 export const messagePage = (name, text) => page(name, `<h1>${esc(name)}</h1><p>${esc(text)}</p><p><a href="/">Start page</a></p>`)
 
-export const signInPage = (name, error) => page(name, `<h1>${esc(name)}</h1><p>See the work you do with AI tools, by project.</p>${problem(error)}
+export const signInPage = (name, error) => page(name, `<h1>${esc(name)}</h1><p>See time with AI tools and time coding by hand, by project.</p>${problem(error)}
 <form method="post" action="/sign-in"><label for="email">Your email</label><input id="email" name="email" type="email" autocomplete="email" required><button>Email me a code</button></form>`)
 
 export const codePage = (name, email, error) => page(name, `<h1>Enter your code</h1><p>We sent a 6-digit code to ${esc(email)}. It works for 10 minutes.</p>${problem(error)}
@@ -62,7 +62,9 @@ export function projectTotals(connections, days) {
 function projectBlock(p) {
   const m = p.measures
   const figures = [
-    ['Active time', time(m.active_ms ?? 0)], ['Sessions', count(m.sessions ?? 0)], ['Model responses', count(m.model_responses ?? 0)],
+    ['AI time', time(m.active_ms ?? 0)],
+    ...(m.hands_on_ms !== undefined ? [['Hands-on time', time(m.hands_on_ms)]] : []),
+    ['Sessions', count(m.sessions ?? 0)], ['Model responses', count(m.model_responses ?? 0)],
     ...(m.input_tokens !== undefined ? [['Tokens in', count(m.input_tokens)]] : []), ...(m.output_tokens !== undefined ? [['Tokens out', count(m.output_tokens)]] : []),
     ['Commits', count(m.commits ?? 0)], ['Files changed', count(m.files_changed ?? 0)], ['Lines added', count(m.lines_added ?? 0)], ['Lines removed', count(m.lines_removed ?? 0)],
     ...(m.person_messages !== undefined ? [['Messages you wrote', count(m.person_messages)]] : []), ...(p.judged ? [['Directed by you', `${Math.round(p.directed / p.judged / 100)}%`]] : []),

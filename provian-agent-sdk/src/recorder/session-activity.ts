@@ -16,6 +16,7 @@ import path from 'path';
 import { aiToolsForStore } from '../observer/ai-tools';
 import { modelIdOrNull } from '../observer/model-usage';
 import { DIRECTED_WINDOW_MS, rowId, type ActivityLedger, type NewRow } from './activity-ledger';
+import { GrokActivity, type DesktopRecord } from './grok-activity';
 import { SeenCalls } from './calls';
 import { codexOwnFrom, codexUsageBefore, runningTotal } from './codex-file';
 import { modelLabel, toolLabel } from './labels';
@@ -185,6 +186,7 @@ export class SessionActivity {
   private wrote: Map<string, number[]> | null = null;
   private readonly pending = new Map<string, PendingCall>();
   private rows: NewRow[] = [];
+  private readonly grok = new GrokActivity();
   private actions: ActionRow[] = [];
   private seenCalls: SeenCalls | null = null;
   /** How each session reader's latest pass went, and when. */
@@ -272,11 +274,21 @@ export class SessionActivity {
       this.noteMessage(row.s, r.at);
     }
     if (this.pending.size) for (const { id, result } of toolResultsOf(rec)) this.settle(id, result);
-    if (r.calls.length && this.deps.wantsActions?.()) for (const c of r.calls) {
+    this.calls(src.tool, rec, r.at, r.calls);
+  }
+
+  /** The desktop app's chat identity and folder never enter the provider source map. */
+  desktop(input: DesktopRecord): void {
+    if (!this.deps.enabled()) return;
+    this.grok.record(input, this.now(), (at, calls) => this.calls('grok-build', {}, at, calls));
+  }
+
+  private calls(agent: string, rec: Obj, at: number, calls: SessionRecord['calls']): void {
+    if (calls.length && this.deps.wantsActions?.()) for (const c of calls) {
       // A session that was forked holds its parent's calls again.
       if (c.id && !(this.seenCalls ??= new SeenCalls(path.dirname(this.deps.ledger.dir))).add(c.id)) continue;
       const name = calledTool(rec, c.name);
-      const call: PendingCall = { at: r.at, type: actionTypeOf(name), tool: toolLabel(name), agent: src.tool };
+      const call: PendingCall = { at, type: actionTypeOf(name), tool: toolLabel(name), agent };
       if (c.id) this.pending.set(c.id, call); else this.act(call, 'unknown');
     }
   }
@@ -362,7 +374,9 @@ export class SessionActivity {
   }
 
   /** Write what was read, or throw. Called before the reader saves its place, so a crash repeats rows (which are recognized) and never loses them. */
-  flush(all = false): void {
+  flush(all = false, midPass = false): void {
+    // A pass can save many individual acts. Consult the two chat indexes together once at its end.
+    if (!midPass) this.grok.flush(this.rows, this.deps.projects, this.now(), all);
     // Rows that could not be written are kept for the next try.
     if (this.rows.length > ROWS_HELD_MAX) this.rows = this.rows.slice(-ROWS_HELD_MAX);
     if (this.rows.length) { this.deps.ledger.append(this.rows); this.rows = []; }

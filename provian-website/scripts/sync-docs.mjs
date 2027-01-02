@@ -165,7 +165,7 @@ const DOCS = [
     title: 'The Recorder',
     group: 'build',
     description:
-      'How a person records their work with AI tools and sends the figures to an app with only an email account, what never leaves their computer, and the contract any app can implement.',
+      'How a person records their work with AI tools and by hand and sends the figures to an app with only an email account, what never leaves their computer, and the contract any app can implement.',
   },
   {
     slug: 'attestation',

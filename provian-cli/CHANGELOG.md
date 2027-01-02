@@ -1,5 +1,9 @@
 # @provian/cli release notes
 
+## 1.25.0
+
+`provian recorder status` shows hands-on coding time separately from AI time. Apps that ask for it receive `hands_on_ms` in daily reports.
+
 ## 1.24.3
 
 Updates the WebSocket library to a patched version. Uses @provian/agent-sdk 1.34.5.

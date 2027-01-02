@@ -68,6 +68,12 @@ interface ConnectionFile {
 
 interface Pending { readonly seq: number; readonly body: string; readonly days: readonly string[]; readonly projects: string }
 interface StateFile {
+  checked_ms?: number;
+  hands_since_ms?: number;
+  /** Last save by project, so even a long gap closes the right UTC day. */
+  last_save?: Record<string, number>;
+  withdrawn?: Record<string, number>;
+  corrected?: string[];
   seq: number;
   /** How far of each month's ledger was looked at. */
   read: Record<string, number>;
@@ -153,7 +159,7 @@ async function post(url: string, body: string, key: RequestKey, net: RecorderNet
 }
 
 /** Read what the app publishes about itself. */
-async function discover(app: string, net: RecorderNet): Promise<{ name: string; connect_url: string; reports_url: string; actions_url?: string; status_url?: string }> {
+async function discover(app: string, net: RecorderNet): Promise<{ hands: boolean; name: string; connect_url: string; reports_url: string; actions_url?: string; status_url?: string }> {
   let res: Response;
   try {
     res = await guardedFetcher(net.fetchFn, net.resolveHost)(`https://${app}${RECORDER_WELL_KNOWN}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
@@ -164,7 +170,11 @@ async function discover(app: string, net: RecorderNet): Promise<{ name: string; 
     doc = await answerOf(res);
   } catch (err) { throw new RecorderInputError(`${app} does not accept a recorder (${(err as Error).message})`, 'APP_INVALID'); }
   if (doc.v !== 1) throw new RecorderInputError(`${app} asks for a recorder version this one does not know`, 'APP_INVALID');
+  if (doc.measures !== undefined && (!Array.isArray(doc.measures) || !doc.measures.every((m) => typeof m === 'string'))) {
+    throw new RecorderInputError(`${app} does not publish a usable measures list`, 'APP_INVALID');
+  }
   return {
+    hands: Array.isArray(doc.measures) && doc.measures.includes('hands_on_ms'),
     name: label(doc.name, 80) ?? app,
     connect_url: urlOnHost(doc.connect_url, app, 'connect_url'),
     reports_url: urlOnHost(doc.reports_url, app, 'reports_url'),
@@ -247,6 +257,7 @@ export class RecorderConnections {
     const at = this.now();
     const firstApp = this.apps().length === 0;
     const state: StateFile = {
+      checked_ms: at, ...(about.hands ? { hands_since_ms: at } : {}),
       seq: 0, read: Object.fromEntries(this.ledger.months().map((m) => [m, this.ledger.size(m)])), due: [], projects: '',
       pending: null, last_ok_ms: null, last_error: null, actions: null,
     };
@@ -412,13 +423,16 @@ export class RecorderConnections {
     };
     if (on) {
       // An app may have begun to take it after this computer was connected.
-      const status_url = c.status_url ?? (await discover(app, this.net)).status_url;
-      if (!status_url) throw new RecorderInputError(`${app} does not take the recorder's status`, 'APP_INVALID');
+      if (!c.status_url) {
+        const release = tryAcquireFileLock(path.join(this.root, `${app}.lock`), { timeoutMs: 0, staleMs: 10 * 60_000, syncOnly: false });
+        if (!release) throw new RecorderInputError(`${app} is busy. Try again shortly`, 'APP_BUSY');
+        try { await this.refresh(c, this.state(app), true); } finally { release(); }
+        if (!this.load(app)?.status_url) throw new RecorderInputError(`${app} does not take the recorder's status`, 'APP_INVALID');
+      }
       const called = name === undefined ? undefined : label(name, 80);
       if (called === null) throw new RecorderInputError('That name has nothing in it that can be shown');
       this.change(c, (s) => {
         if (this.load(app)?.connection_id !== c.connection_id) return;
-        if (!c.status_url) atomicReplacePrivateFile(path.join(this.dirOf(app), 'connection.json'), JSON.stringify({ ...c, status_url }));
         s.status ??= { since_ms: this.now(), last_ok_ms: null, last_error: null };
         if (called) s.status.name = called;
       });
@@ -464,6 +478,36 @@ export class RecorderConnections {
 
   // ─── sending ─────────────────────────────────────────────────────────────────
 
+  /** Keep the approved destinations. A new document must pass all the original checks, even
+   * for addresses we won't use. Remember failed attempts too, across restarts and CLI calls. */
+  private async refresh(c: ConnectionFile, s: StateFile, requestedStatus = false): Promise<void> {
+    const now = this.now();
+    if (s.checked_ms !== undefined && now - s.checked_ms < 86_400_000) return;
+    s.checked_ms = now;
+    this.save(c, s);
+    let about: Awaited<ReturnType<typeof discover>>;
+    try { about = await discover(c.app, this.net); }
+    catch (err) { if (requestedStatus) throw err; return; }
+    if (this.load(c.app)?.connection_id !== c.connection_id) return;
+    if (!c.status_url && about.status_url) {
+      atomicReplacePrivateFile(path.join(this.dirOf(c.app), 'connection.json'), JSON.stringify({ ...c, status_url: about.status_url }));
+    }
+    if (about.hands === (s.hands_since_ms !== undefined)) return;
+    if (about.hands) {
+      s.hands_since_ms = this.now();
+      const today = utcDay(s.hands_since_ms);
+      if (!s.due.includes(today)) s.due.push(today);
+    } else {
+      delete s.hands_since_ms;
+      delete s.last_save;
+      delete s.corrected;
+    }
+    // A sequence may already have been accepted. Never change its body in flight.
+    // Rebuild outstanding days under a fresh number with the new set of fields.
+    if (s.pending) { s.seq = s.pending.seq; s.pending = null; }
+    this.save(c, s);
+  }
+
   /** Send one app everything it has not acknowledged. */
   async send(app: string): Promise<{ app: string; status: 'sent' | 'nothing_new' | 'ended' | 'busy' | 'failed'; detail?: string }> {
     let sent = false;
@@ -475,6 +519,10 @@ export class RecorderConnections {
         const c = this.load(app);
         if (!c) return { app, status: 'ended' };
         const s = this.state(app);
+        if (!n) {
+          await this.refresh(c, s);
+          if (this.load(app)?.connection_id !== c.connection_id) return { app, status: 'ended' };
+        }
         const report = this.dueReport(c, s);
         const actions = report ? null : this.dueActions(c, s);
         if (!report && !actions) return { app, status: sent ? 'sent' : 'nothing_new' };
@@ -493,6 +541,7 @@ export class RecorderConnections {
         if (report) {
           s.seq = report.seq; s.pending = null; s.projects = report.projects;
           s.due = s.due.filter((d) => !report.days.includes(d));
+          if (s.corrected) s.corrected = s.corrected.filter((key) => !report.days.includes(key.slice(0, 10)));
           s.last_ok_ms = this.now();
         } else if (s.actions?.pending) {
           const p = s.actions.pending;
@@ -521,15 +570,16 @@ export class RecorderConnections {
   /** The report to send now: the one still unacknowledged, or a new one, written down before it is sent. */
   private dueReport(c: ConnectionFile, s: StateFile): Pending | null {
     if (s.pending) return s.pending;
-    this.lookForWork(s);
+
     const mine = this.projects.list().filter((p) => p.apps[c.app] !== undefined);
     const projects = mine.map((p) => ({ ref: p.ref, name: p.name }));
     const proof = proofSince(path.dirname(this.root));
     const projectsText = JSON.stringify([projects, proof]);
     const since = new Map(mine.map((p) => [p.ref, Math.max(p.apps[c.app], c.connected_at_ms)]));
+    this.lookForWork(s, since);
     // Whole days until the report is full. A single day is never split.
     const days: string[] = [], rows: DayActivity[] = [];
-    const all = dailyActivity(this.ledger, new Set(s.due), since);
+    const all = dailyActivity(this.ledger, new Set(s.due), since, s.hands_since_ms, new Set(s.corrected));
     for (const day of [...s.due].sort()) {
       const of = all.filter((r) => r.day === day);
       if (days.length && rows.length + of.length > REPORT_DAYS_MAX) break;
@@ -551,19 +601,49 @@ export class RecorderConnections {
   }
 
   /** Only what was written since the last look is read, to learn which days changed. */
-  private lookForWork(s: StateFile): void {
+  private lookForWork(s: StateFile, since: ReadonlyMap<string, number>): void {
     const due = new Set(s.due);
     for (const month of this.ledger.months()) {
       let at = s.read[month] ?? 0;
-      if (this.ledger.size(month) <= at) continue;
-      for (const { row, end } of this.ledger.read(month, at)) {
+      if (this.ledger.size(month) > at) for (const { row, end } of this.ledger.read(month, at)) {
         at = end;
         if (!row) continue;
+        if (row.k === 'f') {
+          if (s.hands_since_ms === undefined || !since.has(row.p) || row.at < Math.max(s.hands_since_ms, since.get(row.p)!)) continue;
+          const last = s.last_save ??= {};
+          const prev = last[row.p];
+          if (prev !== undefined) {
+            due.add(utcDay(prev));
+            due.add(utcDay(Math.min(row.at, prev + ACTIVE_GAP_MS)));
+          }
+          last[row.p] = Math.max(row.at, prev ?? 0);
+          continue;
+        }
+        if (s.hands_since_ms !== undefined && row.k !== 'c' && row.p && since.has(row.p)) {
+          for (const ms of [row.at, row.e ?? row.at]) {
+            for (const edge of [ms - ACTIVE_GAP_MS, ms + ACTIVE_GAP_MS]) {
+              if (edge >= s.hands_since_ms) due.add(utcDay(edge));
+            }
+          }
+        }
         due.add(utcDay(row.at));
         // Work just after midnight also ends the active time of the day before.
         due.add(utcDay(row.at - ACTIVE_GAP_MS));
       }
       s.read[month] = at;
+      if (s.hands_since_ms === undefined) continue;
+      for (const { p, prev, at: save, end } of this.ledger.withdrawals(month, s.withdrawn?.[month])) {
+        (s.withdrawn ??= {})[month] = end;
+        const start = Math.max(s.hands_since_ms, since.get(p) ?? Infinity);
+        if (save < start) continue;
+        if (s.last_save?.[p] === save) delete s.last_save[p];
+        if (prev === null || prev < start) continue;
+        for (const day of [utcDay(prev), utcDay(Math.min(save, prev + ACTIVE_GAP_MS))]) {
+          due.add(day);
+          const key = day + ' ' + p;
+          if (!(s.corrected ??= []).includes(key)) s.corrected.push(key);
+        }
+      }
     }
     s.due = [...due].sort();
   }

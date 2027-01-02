@@ -57,7 +57,7 @@ export default function DownloadPage() {
           <p className="mt-5 max-w-2xl leading-8 text-text-secondary">
             Pair your phone and computer in two steps. The desktop app runs in the background and
             witnesses your work. Each commit and each response that calls a tool in Claude Code,
-            Codex, Grok Build or another coding tool leaves a signed receipt. Your code and prompts
+            Codex, Grok Build (formerly Cursor) or another coding tool leaves a signed receipt. Your code and prompts
             stay out of the receipt.
           </p>
           <div className="mt-7">

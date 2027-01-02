@@ -104,9 +104,9 @@
       "slug": "recorder",
       "title": "The Recorder",
       "group": "build",
-      "description": "How a person records their work with AI tools and sends the figures to an app with only an email account, what never leaves their computer, and the contract any app can implement.",
+      "description": "How a person records their work with AI tools and by hand and sends the figures to an app with only an email account, what never leaves their computer, and the contract any app can implement.",
       "sourcePath": "docs/RECORDER.md",
-      "sizeKB": 23
+      "sizeKB": 25
     },
     {
       "slug": "attestation",

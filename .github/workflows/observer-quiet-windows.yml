@@ -40,6 +40,10 @@ jobs:
         working-directory: provian-agent-sdk
         run: npx vitest run src/windows-durable-writes.test.ts src/durable-sync.test.ts
 
+      - name: Hands-on time on Windows (real folder watching)
+        working-directory: provian-agent-sdk
+        run: npx vitest run src/recorder/save-watcher.test.ts
+
       - name: The local MCP server's durable writes on Windows (credentials, registrations)
         working-directory: provian-mcp
         run: |

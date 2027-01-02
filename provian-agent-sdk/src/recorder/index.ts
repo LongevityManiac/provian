@@ -3,11 +3,12 @@
  * they connect. Docs: docs/RECORDER.md. The `provian recorder` command and the SDK run these functions.
  */
 import { projectActs } from './acts';
-import { recorderMeasures as measuresFrom, ActivityLedger, type RecorderMeasures } from './activity-ledger';
+import { recorderMeasures as measuresFrom, ActivityLedger, localFigures, type ReportFigures, type RecorderMeasures } from './activity-ledger';
 import { RecorderConnections, type ConnectionView, type RecorderNet } from './connections';
 import { dayStartMs, recorderConfigured, recorderDir, utcDay } from './home';
 import { proofSince } from './proof';
 import { type Project } from './projects';
+import { requestWatchRefresh, watchIssues, type WatchIssue } from './save-watcher';
 import { uncountedPrograms, type UncountedProgram } from './session-reader';
 
 export interface RecorderOptions {
@@ -42,6 +43,7 @@ export function shareRecorderStatus(app: string, on: boolean, input: { name?: st
 /** Send every connected app what it has not had yet. */
 export async function reportRecorderNow(opts: RecorderOptions = {}): Promise<RecorderReportOutcome[]> {
   const c = new RecorderConnections(opts);
+  requestWatchRefresh(opts.dir ?? recorderDir());
   const out: RecorderReportOutcome[] = [];
   for (const app of c.apps()) out.push(await c.send(app));
   return out;
@@ -84,7 +86,8 @@ export interface RecorderStatus {
   readonly apps: readonly ConnectionView[];
   readonly projects: readonly Project[];
   /** Today's figures (UTC) for everything here, projects or not. */
-  readonly today: RecorderMeasures;
+  readonly today: ReportFigures;
+  readonly hands_on_not_counted?: readonly WatchIssue[];
   /** Programs at work here whose sessions are not in any figure: no session file the recorder can read was found for them. Their commits are. */
   readonly sessions_not_counted: readonly UncountedProgram[];
 }
@@ -92,9 +95,11 @@ export interface RecorderStatus {
 export function recorderStatus(opts: RecorderOptions = {}): RecorderStatus {
   const dir = opts.dir ?? recorderDir(), now = (opts.now ?? Date.now)();
   const c = new RecorderConnections(opts);
+  const issues = watchIssues(dir);
   return {
     set_up: recorderConfigured(dir), proof_since_ms: proofSince(dir), apps: c.list(), projects: c.projects.list(),
-    today: recorderMeasures({ fromMs: dayStartMs(utcDay(now)), toMs: now }, opts),
+    today: localFigures(c.ledger, dayStartMs(utcDay(now)), now),
+    ...(issues.length ? { hands_on_not_counted: issues } : {}),
     sessions_not_counted: uncountedPrograms(dir),
   };
 }
