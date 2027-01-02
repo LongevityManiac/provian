@@ -1,5 +1,16 @@
 import { beforeAll, describe, expect, test, vi } from 'vitest';
-import { computeAddress, getBytes, sha256, SigningKey, ZeroAddress, ZeroHash, id } from 'ethers';
+import {
+  computeAddress,
+  getBytes,
+  getCreateAddress,
+  Interface,
+  MaxUint256,
+  sha256,
+  SigningKey,
+  ZeroAddress,
+  ZeroHash,
+  id,
+} from 'ethers';
 import {
   recoveryCommitment,
   recoverySigningRoot,
@@ -501,6 +512,271 @@ function successor(plan) {
 const adminCall = (slot, method, ...args) =>
   testChain.send({ from: addr(2), to: old[slot], data: artifacts[roles[slot]].iface.encodeFunctionData(method, args) });
 
+const predecessor = () => successor({ addresses: Object.fromEntries(roles.map((name, i) => [name, old[i]])) });
+
+test('retirement requires the registry in an earlier block than publication', () =>
+  scoped(async () => {
+    const plan = buildReplacement(retire);
+    expect(plan.postImportChecks.join(' ')).toMatch(/registry.*earlier block.*marker publication/i);
+    const cutoffTx = await execute(plan);
+    const { port } = options;
+    const before = await port.blockHash((await port.finalizedBlock()).number - 1);
+    const code = (a, h) => (a === plan.addresses[roles[11]] && h === before ? '0x' : port.code(a, h));
+    await expect(input('replace', { cutoffTx, port: { ...port, code } })).rejects.toThrow('retirement_registry');
+  }));
+
+test('carried positions describe the old exits only once the pointer has retired', () =>
+  scoped(async () => {
+    await predecessor().act(testChain.holder, roles[3], 'createEscrow', ZeroHash, old[5], 1, MaxUint256, 1);
+    const stopping = buildReplacement(await input('retire'));
+    const cutoffTx = await execute(stopping);
+    const plan = buildReplacement(await input('replace', { cutoffTx }));
+    const action = (p, kind) => p.accounting.find(b => b.kind === kind).action;
+    expect(action(stopping, 'escrow')).toBe('Import escrow seed');
+    expect(action(stopping, 'bond')).toBe('Import bond seed');
+    expect(action(stopping, 'holder')).toBe('Import balance');
+    expect(action(plan, 'escrow')).toMatch(/import.*old escrow.*closed/i);
+    expect(action(plan, 'bond')).toMatch(/import.*cannot withdraw/i);
+    expect(action(plan, 'holder')).toMatch(/import.*transfers and burns.*closed/i);
+  }));
+
+test.each(['before', 'after'])('one unit at the fixed registry %s retirement planning survives activation', when =>
+  scoped(async () => {
+    const initial = buildReplacement(retire);
+    const registry = initial.addresses[roles[11]];
+    await predecessor().act(testChain.holder, roles[0], 'transfer', registry, 1);
+    const stopping = when === 'before' ? buildReplacement(await input('retire')) : initial;
+    const cutoffTx = await execute(stopping);
+    const plan = buildReplacement(await input('replace', { cutoffTx }));
+    expect(plan.snapshot.balances).toContainEqual(
+      expect.objectContaining({ previousOwner: registry, destination: registry, amount: '1' }),
+    );
+    await execute(plan);
+    const { read } = successor(plan);
+    expect(await read(roles[0], 'balanceOf', registry)).toBe(1n);
+    expect(await read(roles[0], 'totalSupply')).toBe(BigInt(plan.snapshot.supply));
+    expect(await read(roles[0], 'administrativeHold')).toBe(false);
+  }),
+);
+
+test('nonce-derived deployments including the standing consent child still refuse existing PVT', async () => {
+  const ordinary = buildReplacement(replace);
+  for (const destination of [ordinary.components[0], ordinary.addresses.RecourseStandingConsent]) {
+    await scoped(async () => {
+      await predecessor().act(testChain.holder, roles[0], 'transfer', destination, 1);
+      const data = await input('retire');
+      expect(() => buildReplacement(data)).toThrow('occupied_destination');
+      const cutoffTx = await execute(buildReplacement(retire));
+      const next = await input('replace', { cutoffTx });
+      expect(() => buildReplacement(next)).toThrow('occupied_destination');
+      expect(buildReplacement(await input('replace', { cutoffTx, deployer: addr(88) })).calls.length).toBeGreaterThan(0);
+    });
+  }
+  const { components } = approved(emergency);
+  for (const destination of [components[11], getCreateAddress({ from: components[10], nonce: 1 })]) {
+    await scoped(async () => {
+      await predecessor().act(testChain.holder, roles[0], 'transfer', destination, 1);
+      const data = await input('emergency', { lastGoodBlock: (await options.port.finalizedBlock()).number });
+      expect(() => approved(data)).toThrow('occupied_destination');
+    });
+  }
+});
+
+const seedLimit = (1n << 128n) - 1n;
+async function createLargeEscrows() {
+  const { act } = predecessor();
+  const create = (key, amount, currency) =>
+    act(testChain.holder, roles[3], 'createEscrow', key, testChain.holder, amount, MaxUint256, currency);
+  // Default fee multiplies by five before division. The next amount overflows on creation.
+  const maximum = MaxUint256 / 5n;
+  for (const unit of [0, 1]) {
+    await expect(create(hash('too large'), maximum + 1n, unit)).rejects.toThrow();
+    for (let i = 0; i < 6; i++) await create(hash([unit, i]), maximum, unit);
+    await create(hash(['over', unit]), seedLimit + 1n, unit);
+    await create(hash(['limit', unit]), seedLimit, unit);
+  }
+  await create(ZeroHash, 1n, 1);
+}
+function checkLargeEscrows(data) {
+  const blocked = buildReplacement(data);
+  expect(blocked.calls).toEqual([]);
+  const large = blocked.blockers.filter(b => b.source === old[3] && b.kind !== 'curve_party');
+  expect(large).toHaveLength(14);
+  for (const currency of ['USDC', 'PVT']) {
+    expect(large.filter(b => b.currency === currency).map(b => BigInt(b.amount))).toEqual([
+      ...Array(6).fill(MaxUint256 / 5n),
+      seedLimit + 1n,
+    ]);
+  }
+  for (const b of large) {
+    expect(b).toMatchObject({ disposition: 'blocked', held: '0', status: 0 });
+    expect(b.action).toMatch(/can never be funded.*left behind/i);
+  }
+  expect(blocked.custody.seeds.escrows.map(e => e.escrowId)).toEqual([hash(['limit', 0]), hash(['limit', 1]), ZeroHash]);
+  return buildReplacement({ ...data, acknowledge: blocked.blockerDigest });
+}
+async function checkEscrowImports(plan) {
+  await execute(plan);
+  const { read } = successor(plan);
+  for (const key of [hash(['limit', 0]), hash(['limit', 1]), ZeroHash]) {
+    const escrow = await read(roles[3], 'escrows', key);
+    expect(escrow.amount).toBe(key === ZeroHash ? 1n : seedLimit);
+    expect(escrow.autoReleaseAt).toBe(MaxUint256);
+  }
+  expect((await read(roles[3], 'escrows', hash([0, 0]))).depositor).toBe(ZeroAddress);
+}
+test.each(['before', 'after'])('oversized unfunded escrows created %s retirement planning', when =>
+  scoped(async () => {
+    const initial = buildReplacement(retire);
+    await createLargeEscrows();
+    const stopping = when === 'before' ? checkLargeEscrows(await input('retire')) : initial;
+    const cutoffTx = await execute(stopping);
+    const plan = checkLargeEscrows(await input('replace', { cutoffTx }));
+    expect(plan.blockerTotals).toEqual({ PVT: '0', USDC: '0' });
+    await checkEscrowImports(plan);
+  }),
+);
+
+test.each(['live', 'retired'])('emergency skips oversized unfunded escrows with the pointer %s', state =>
+  scoped(async () => {
+    await createLargeEscrows();
+    if (state === 'retired') await execute(buildReplacement(retire));
+    const lastGoodBlock = (await options.port.finalizedBlock()).number;
+    await checkEscrowImports(checkLargeEscrows(await input('emergency', { lastGoodBlock })));
+  }),
+);
+
+test('retired exits match old promise, project, escrow and bond calls even with a pre-retirement emergency cutoff', () =>
+  scoped(async () => {
+    const { act, read } = predecessor();
+    const who = testChain.holder;
+    const usdc = await read(roles[3], 'usdc');
+    const api = new Interface(['function approve(address,uint256)', 'function transfer(address,uint256)']);
+    const token = (method, ...args) => testChain.send({ from: who, to: usdc, data: api.encodeFunctionData(method, args) });
+    const call = (i, method, ...args) => act(who, roles[i], method, ...args);
+    const deadline = Number((await testChain.rpc('eth_getBlockByNumber', 'latest', false)).timestamp) + 1000;
+    for (const slot of [3, 4, 5]) {
+      await call(0, 'approve', old[slot], MaxUint256);
+      await token('approve', old[slot], MaxUint256);
+    }
+    await call(0, 'transferFrom', ZeroAddress, addr(100), 0n);
+    await call(0, 'burnFrom', ZeroAddress, 0n);
+    for (const destination of old.slice(3, 9)) await call(0, 'transfer', destination, 1n);
+    await token('transfer', old[3], 1n);
+    for (const unit of [0, 1]) {
+      await call(4, 'createPromise', hash(['cancel', unit]), 1, 1, MaxUint256, unit);
+      await call(4, 'createPromise', hash(unit), 1, 1, deadline, unit);
+      await call(4, 'fundPromise', hash(unit));
+      await call(5, 'createPool', hash(unit), who, 10, deadline, unit);
+      await call(5, 'contribute', hash(unit), 1);
+      await call(5, 'withdrawContribution', hash(unit));
+      await call(5, 'contribute', hash(unit), 1);
+      await call(5, 'contribute', hash(unit), 1);
+    }
+    await call(3, 'createEscrow', ZeroHash, who, 1, MaxUint256, 0);
+    await call(3, 'fundEscrow', ZeroHash, false);
+    await call(6, 'coverClaim', addr(12), hash('coverage'), [addr(13), addr(14), addr(15)]);
+    const data = await input('retire');
+    const pre = buildReplacement(data);
+    expect(pre.blockers.find(b => b.kind === 'usdc_escrow').action).toMatch(/before retirement/);
+    const cutoffTx = await execute(approved(data));
+    const next = await input('replace', { cutoffTx });
+    const post = buildReplacement(next);
+    const emergencyPlan = buildReplacement(await input('emergency', { lastGoodBlock: data.snapshot.block }));
+    for (const p of [post, emergencyPlan]) {
+      const action = (kind, unit, status) =>
+        p.accounting.find(b => b.kind === kind && b.currency === unit && (status === undefined || Number(b.status) === status))
+          .action;
+      expect(action('usdc_escrow', 'USDC')).toMatch(/locked/i);
+      expect(action('project_contribution', 'USDC')).toMatch(/old.*withdrawContribution/i);
+      expect(action('project_contribution', 'PVT')).toMatch(/refundPool.*credit.*cannot/i);
+      expect(action('open_promise', 'PVT', 0)).toMatch(/cancel.*old/i);
+      expect(action('open_promise', 'USDC', 1)).toMatch(/settlePromise.*false/i);
+      expect(action('open_promise', 'PVT', 1)).toMatch(/cannot settle.*markDefault/i);
+      expect(action('claim_coverage', 'PVT')).toMatch(/cannot withdraw/i);
+      expect(action('bond', 'PVT')).toMatch(/cannot withdraw/i);
+      expect(JSON.stringify(p.custody)).not.toMatch(/before retirement/);
+      expect(p.custody.inventory[0].positions.find(b => b.currency === 'USDC' && b.kind === 'surplus').action).toMatch(/locked/i);
+    }
+    expect(post.blockerDigest).not.toBe(pre.blockerDigest);
+    await expect(call(3, 'releaseEscrow', ZeroHash)).rejects.toThrow();
+    await expect(call(6, 'withdrawBond')).rejects.toThrow();
+    await expect(call(4, 'settlePromise', hash(1), false)).rejects.toThrow();
+    await call(4, 'settlePromise', hash(0), false);
+    for (const unit of [0, 1]) await call(4, 'cancelPromise', hash(['cancel', unit]));
+    await call(5, 'withdrawContribution', hash(0));
+    await expect(call(5, 'withdrawContribution', hash(1))).rejects.toThrow();
+    await adminCall(5, 'refundPool', hash(1));
+    expect(await read(roles[5], 'pendingRefunds', hash(1), who)).toBe(2n);
+    await expect(call(5, 'claimPendingRefund', hash(1))).rejects.toThrow();
+    await testChain.rpc('evm_setNextBlockTimestamp', deadline);
+    await call(4, 'markDefault', hash(1));
+    await execute(approved(await input('replace', { cutoffTx })));
+  }));
+
+test('a large inventory of closed exits never becomes a variadic call', () => {
+  const data = copy(replace);
+  const { digest: previous, ...custody } = data.custody;
+  const positions = custody.inventory[1].positions;
+  const entry = { kind: 'open_promise', disposition: 'blocked', held: '0', currency: 'PVT' };
+  for (let i = 0; i < 131072; i++) positions.push({ ...entry, id: String(i) });
+  data.custody.digest = digest(custody);
+  expect(buildReplacement(data).blockers).toHaveLength(positions.length);
+});
+
+test('an indirect loss admission blocks only until its exact evidence is available', () =>
+  scoped(async () => {
+    const { act, read } = predecessor();
+    const { port } = options;
+    const rule = await read(roles[8], 'monthlyRuleAt', 0);
+    const d = [hash('loss'), hash('owner'), hash('occurrence'), 1, hash('evidence'), 0, 1, options.lastGoodBlock, 1];
+    const evidence = [d, rule.signedRuleHash, 0, 1, 0];
+    const admit = () => act(addr(40), roles[8], 'admitLossEligibility', evidence, '0x01');
+    const receipt = await admit();
+    // Model an intermediary whose outer transaction does not expose the pool arguments.
+    const indirect = {
+      ...port,
+      transaction: async h => {
+        const tx = await port.transaction(h);
+        return h === receipt.transactionHash ? { ...tx, to: addr(72), input: '0x' } : tx;
+      },
+    };
+    const missing = { ...port, transaction: h => (h === receipt.transactionHash ? null : port.transaction(h)) };
+    await expect(input('retire', { port: missing })).rejects.toThrow('pool_snapshot_loss_transaction');
+    const data = await input('retire', { port: indirect });
+    expect(buildReplacement(data).blockers).toMatchObject([
+      {
+        kind: 'loss_eligibility',
+        id: d[0],
+        held: '0',
+        evidenceDigest: await read(roles[8], 'lossEligibilityDigest', evidence),
+      },
+    ]);
+    await scoped(async () => {
+      const cutoffTx = await execute(approved(data));
+      const replacement = await input('replace', { cutoffTx, port: indirect });
+      expect(buildReplacement(replacement).calls).toEqual([]);
+      await execute(approved(replacement));
+    });
+    const second = await admit();
+    const direct = buildReplacement(await input('retire'));
+    const repeated = buildReplacement(await input('retire', { port: indirect }));
+    expect(repeated.blockers).toEqual([]);
+    expect(repeated.pool.entries.filter(r => r.kind === 11)).toHaveLength(1);
+    expect(repeated.pool.root).toBe(direct.pool.root);
+    const mismatch = {
+      ...indirect,
+      transaction: async h => {
+        const tx = await indirect.transaction(h);
+        const changed = [d, rule.signedRuleHash, 0, 2, 0];
+        return h === second.transactionHash
+          ? { ...tx, input: artifacts[roles[8]].iface.encodeFunctionData('admitLossEligibility', [changed, '0x01']) }
+          : tx;
+      },
+    };
+    await expect(input('retire', { port: mismatch })).rejects.toThrow('pool_snapshot_loss_digest');
+  }));
+
 test('retire requires prior history, while a plain survey remains available', async () => {
   const data = await input('survey', { prior: undefined });
   expect(buildReplacement(data).calls).toEqual([]);
@@ -681,6 +957,15 @@ describe('pending restoration', () => {
     expect(plan.blockers[0].action).toMatch(/new request.*unbound/i);
     expect(plan.calls).toEqual([]);
   });
+
+  test('a retired intent only offers a new signature on the successor', () =>
+    scoped(async () => {
+      const cutoffTx = await execute(approved(raw));
+      const blocked = buildReplacement(await input('replace', { cutoffTx }));
+      expect(blocked.blockers[0].action).toMatch(/cannot execute.*new request.*unbound/i);
+      expect(blocked.blockers[0].action).not.toMatch(/before retirement/);
+      expect(blocked.blockerDigest).not.toBe(buildReplacement(raw).blockerDigest);
+    }));
 
   test('retire and replace independently require the exact acknowledgement', () =>
     scoped(async () => {

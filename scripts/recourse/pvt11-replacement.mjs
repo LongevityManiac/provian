@@ -168,9 +168,24 @@ function reconcile(input, emergency) {
   for (const [i, row] of body.inventory.entries()) {
     check(row.source === old[i + 3] && row.name === roles[i + 3] && balance(row.source) === BigInt(row.PVT), 'custody_balance');
     reconcileCustody(row);
-    positions.push(...row.positions);
+    for (const position of row.positions) positions.push(position);
   }
   checkSeeds(positions, custody.seeds);
+  for (const loss of p.indirectLosses ?? []) {
+    positions.push({
+      kind: 'loss_eligibility',
+      source: old[8],
+      id: loss.request,
+      parties: [loss.binding],
+      evidenceDigest: loss.digest,
+      amount: 0n,
+      held: 0n,
+      currency: 'PVT',
+      disposition: 'blocked',
+      action:
+        'The intermediary did not expose the loss determination. Its approval cannot be imported. Obtain a fresh attestation on the successor.',
+    });
+  }
   for (const intent of owners.entries.filter(e => e.kind === 'intent')) {
     positions.push({
       kind: 'restoration_intent',
@@ -183,6 +198,8 @@ function reconcile(input, emergency) {
       disposition: emergency ? 'carried' : 'blocked',
       action: emergency
         ? 'The intent pays the recovered hash account after owner recovery.'
+        : input.stage === 'replace'
+        ? 'The retired kernel and the successor guard cannot execute this intent. Have the owner sign a fresh intent on the successor with a new request ID and an unbound destination.'
         : 'The successor guard cannot execute this intent. Please execute it before retirement, or have the owner sign a new one afterwards with a new request ID and an unbound destination.',
     });
   }
@@ -274,7 +291,13 @@ function reconcile(input, emergency) {
       held: amount,
       currency: 'PVT',
       disposition: emergency && !bound ? 'blocked' : 'carried',
-      action: !emergency ? 'Import balance' : bound ? 'Locked until owner recovery' : 'No proof of ownership after a break',
+      action: !emergency
+        ? input.stage === 'replace'
+          ? 'Import balance. Old PVT transfers and burns are closed.'
+          : 'Import balance'
+        : bound
+        ? 'Locked until owner recovery'
+        : 'No proof of ownership after a break',
     });
   }
   const bound = sum(owned),
@@ -504,6 +527,7 @@ export function buildReplacement(input) {
       componentRuntimeHashes: markers.hashes,
       runtimeHashes: hashes,
       postImportChecks: [
+        'Deploy the registry first. Verify the registry was mined in an earlier block than marker publication. The checkpoint checks its code in the preceding block.',
         'Check registry ancestry, marker code, both holds and both revocations. Repeat custody survey immediately before publication.',
         'Use only the finalized marker publication receipt as the replacement cutoff.',
       ],
@@ -560,7 +584,14 @@ function encodeSuccessor(input, report) {
   );
   check(s.historyCount > 0 && s.counts.claims > 0 && BigInt(s.counts.claims) === BigInt(s.state.nextCursor), 'history_count');
   const carried = remapPVT11Balances(s, destinations);
-  check(!carried.balances.some(b => Object.values(a).includes(b.previousOwner)), 'occupied_destination');
+  // Only nonce-derived addresses can move. The ordinary CREATE2 registry
+  // keeps its own balance like any other holder.
+  const factory = emergency ? child(a[auth]) : ZeroAddress;
+  a.RecourseStandingConsent = child(a[pool]);
+  const moving = new Set(order.map(name => a[name]));
+  moving.add(a.RecourseStandingConsent);
+  if (emergency) moving.add(factory);
+  check(!carried.balances.some(b => moving.has(b.previousOwner)), 'occupied_destination');
   const { admin, identityAttestor, submitter, batchApprover } = w;
   const history = historyContract(emergency),
     token = a[kernel];
@@ -587,7 +618,6 @@ function encodeSuccessor(input, report) {
   const root = emergency ? restoration.root : carried.balanceRoot;
   const total = emergency ? input.owners.snapshotBalance : s.supply;
   const previousAuthorization = emergency ? ZeroAddress : old[10];
-  const factory = emergency ? child(a[auth]) : ZeroAddress;
   const poolState = {
     predecessor: old[8],
     blockNumber: s.block,
@@ -683,7 +713,6 @@ function encodeSuccessor(input, report) {
     [settler]: { usdc: c.usdc, operator: w.operator, feeRecipient: w.feeRecipient, permit2Proxy: c.permit2Proxy, pvt: token },
   });
   if (emergency) hashes[factory] = runtimeHash(artifacts.ProvianHashAccountFactory, {});
-  a.RecourseStandingConsent = child(a[pool]);
   hashes[a.RecourseStandingConsent] = runtimeHash(artifacts.RecourseStandingConsent, { pool: a[pool] });
   for (const [i, name] of order.entries()) {
     const artifact = artifacts[keys[name] ? account : name];
@@ -725,7 +754,7 @@ function encodeSuccessor(input, report) {
       operation(history, 'importEconomicEntry', [e.index, e.data, e.proof]),
       operation(history, 'applyEconomicEntry', [token, e.index]),
     );
-  if (emergency) calls.push(...breakImports(restoration.entries, operation));
+  if (emergency) for (const call of breakImports(restoration.entries, operation)) calls.push(call);
   for (const [name, plan] of Object.entries(custody))
     for (const row of plan.rows) calls.push(operation(name, 'importCustodySeed', [row.index, row.data, row.proof]));
   for (const e of input.pool.entries) calls.push(operation(pool, 'importPoolState', [e.kind, e.data, e.proof]));

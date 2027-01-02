@@ -6,14 +6,23 @@ import { old } from './pvt11-replacement-runtime.mjs';
 const [a, b, c] = old.slice(3, 6),
   key = id('position');
 const event = (args, name = 'record') => ({ name, args });
-async function inventory(slot, events, facts, { PVT = 0n, USDC = 0n, encumberedPVT = PVT } = {}) {
+async function inventory(slot, events, facts, { PVT = 0n, USDC = 0n, encumberedPVT = PVT, retired = false } = {}) {
   const seeds = { escrows: [], bonds: [], bps: [] };
   const read = async (name, ...args) => {
     if (name.startsWith('active') && !(name in facts)) return [false, 0n];
     if (!(name in facts)) throw Error('Missing fixture for ' + name);
     return typeof facts[name] === 'function' ? facts[name](...args) : facts[name];
   };
-  const positions = await custodyPositions({ slot, sources: { 3: [], 6: [], [slot]: events }, read, seeds, epoch: 2n, PVT, USDC });
+  const positions = await custodyPositions({
+    slot,
+    sources: { 3: [], 6: [], [slot]: events },
+    read,
+    seeds,
+    epoch: 2n,
+    PVT,
+    USDC,
+    retired,
+  });
   reconcileCustody({ positions, PVT, USDC, encumberedPVT });
   return { positions, seeds };
 }
@@ -60,6 +69,43 @@ test.each([0n, 1n])('unpaid principal in currency %s blocks publication', async 
 test('unpaid fee is an independent USDC creditor', async () => {
   const { positions } = await escrow(4n, 0n, { USDC: 3n }, { pendingFee: 3n });
   expect(positions).toMatchObject([{ kind: 'pending_fee', parties: [c], held: 3n, disposition: 'blocked' }]);
+});
+test('retired escrow credits and fees cannot be withdrawn', async () => {
+  const { positions } = await escrow(
+    4n,
+    0n,
+    { USDC: 100n, retired: true },
+    {
+      pendingWithdrawal: 97n,
+      pendingBeneficiary: b,
+      pendingFee: 3n,
+    },
+  );
+  expect(positions.map(p => p.kind)).toEqual(['pending_withdrawal', 'pending_fee']);
+  for (const p of positions) expect(p.action).toMatch(/locked.*withdraw/i);
+});
+test.each([0n, 1n])('retired project exits with a full contributor list, currency %s', async currency => {
+  const contributors = Array.from({ length: 200 }, (_, i) => '0x' + (i + 1).toString(16).padStart(40, '0'));
+  const events = [...contributors, contributors[0]].map(contributor => event({ poolId: ZeroHash, contributor }));
+  const project = (status, amount) =>
+    inventory(
+      5,
+      events,
+      {
+        pools: { currency, status, creator: a, target: a, totalContributed: 200n, threshold: 200n, fee: 1n },
+        getContributorCount: 200n,
+        getContributor: (_, i) => contributors[i],
+        contributions: 1n,
+        pendingRefunds: (_, who) => (status === 3n && who === contributors.at(-1) ? 1n : 0n),
+      },
+      { retired: true, PVT: currency ? amount : 0n, USDC: currency ? 0n : amount },
+    );
+  const { positions } = await project(1n, 200n);
+  expect(positions).toHaveLength(200);
+  expect(positions[0].action).toMatch(currency ? /cannot.*executePool/i : /old.*executePool/i);
+  const pending = await project(3n, 1n);
+  expect(pending.positions).toHaveLength(1);
+  expect(pending.positions[0].action).toMatch(currency ? /claimPendingRefund.*cannot/i : /old.*claimPendingRefund/i);
 });
 test('USDC shortfall cannot be offset by PVT surplus', async () => {
   await expect(escrow(1n, 0n, { USDC: 99n, PVT: 1n })).rejects.toThrow('USDC_balance');
@@ -134,6 +180,11 @@ test('pending claim and filing fee are both blocked alongside principal', async 
   ]);
   expect(seeds.bonds).toHaveLength(0);
 });
+test('retired bonds cannot pay claims or release filing fees', async () => {
+  const { positions } = await inventory(6, [carried, coverage], claim, { PVT: 22n, retired: true });
+  expect(positions).toHaveLength(3);
+  for (const p of positions) expect(p.action).toMatch(/cannot withdraw.*claim.*fee/i);
+});
 test('a seed would lose an agreed panel on a still-active bond', async () => {
   const { positions, seeds } = await inventory(
     6,
@@ -198,4 +249,23 @@ test.each([1, 2])('case family %s counts open case, collateral and uncollected r
     ['court_collateral', 3n, [b], 'blocked'],
     ['court_reward', 2n, [b], 'blocked'],
   ]);
+});
+test('retired court actions distinguish case status from PVT settlement', async () => {
+  const { positions } = await inventory(
+    7,
+    [event({ escrowId: ZeroHash })],
+    {
+      disputeExists: true,
+      getPanel: [a, b, c],
+      getDisputeStatus: 0n,
+      getPanelPosting: { postedMask: 7n },
+      escrowRewardSharePerSeat: 1n,
+      escrowRewardSwept: false,
+      getPostedAmount: () => 1n,
+    },
+    { PVT: 6n, retired: true },
+  );
+  expect(positions).toHaveLength(7);
+  expect(positions[0].action).toMatch(/status.*cannot settle/i);
+  for (const p of positions.slice(1)) expect(p.action).toMatch(/cannot.*pay.*burn/i);
 });

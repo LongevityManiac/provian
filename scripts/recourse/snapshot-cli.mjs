@@ -175,7 +175,7 @@ export function snapshotRpcPort(urls, options = {}) {
         }
         const pages = await Promise.all(windows.map(window => range(address, window.start, window.end, topics)));
         for (let index = 0; index < windows.length; ++index) {
-          results.push(...pages[index]);
+          for (const log of pages[index]) results.push(log);
           options.onLogRange?.({ from: windows[index].start, through: windows[index].end, target: to, logs: results.length });
         }
       }

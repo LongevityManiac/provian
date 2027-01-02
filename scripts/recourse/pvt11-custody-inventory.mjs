@@ -7,6 +7,7 @@ const token = new Interface([
   'event Transfer(address indexed from,address indexed to,uint256 value)',
 ]);
 const bps = ['DepositBurnBps', 'DepositFeeBps', 'RenewalBurnBps', 'RenewalFeeBps'];
+const maxUnfundedSeed = (1n << 128n) - 1n;
 const unique = xs => [...new Set(xs)];
 const ids = (events, key) => unique(events.map(e => e.args[key]).filter(Boolean));
 const currency = row => {
@@ -61,7 +62,16 @@ async function escrow({ events, read, position, seeds, feeWallet }) {
         autoReleaseAt: e.autoReleaseAt,
         currency: Number(e.currency),
       };
-      if (status && unit === 'USDC') {
+      // Even an unfunded seed adds its full face amount to the uint256 manifest total.
+      if (status === 0 && e.amount > maxUnfundedSeed) {
+        position('escrow', id, parties, unit, e.amount, 'blocked', 'This escrow can never be funded and is left behind.', {
+          held: 0n,
+          status,
+          fee: e.fee,
+          autoReleaseAt: e.autoReleaseAt,
+          disputeDeadline: deadline,
+        });
+      } else if (status && unit === 'USDC') {
         const exit =
           status === 1
             ? 'Depositor can release now. Anyone can release at or after autoReleaseAt.'
@@ -375,7 +385,51 @@ async function usdcLedger(port, usdc, from, block) {
   return ledger;
 }
 
-export async function custodyPositions({ slot: i, sources, read, seeds, epoch, PVT, USDC }) {
+// The old kernel refuses every debit. Only escrow checks publication on
+// every user call, so USDC and status-only exits elsewhere need separate treatment.
+function retiredAction(p) {
+  switch (p.kind) {
+    case 'escrow':
+      return p.disposition === 'carried' ? 'Import escrow seed. All old escrow exits are closed.' : p.action;
+    case 'usdc_escrow':
+    case 'pending_withdrawal':
+    case 'pending_fee':
+      return 'Funds are permanently locked. The old escrow rejects releases, dispute settlement and all withdrawals.';
+    case 'surplus':
+      return p.source === old[3] && p.currency === 'USDC' ? 'Surplus USDC is permanently locked in the old escrow.' : p.action;
+    case 'open_promise':
+      if (!p.status) return 'The borrower can still call cancelPromise at the old address.';
+      return (
+        (p.currency === 'PVT'
+          ? 'The borrower cannot settle in retired PVT.'
+          : 'The borrower can still call settlePromise with false for USDC at the old address.') +
+        ' Either party can call markDefault at the deadline and anyone can do so after grace.'
+      );
+    case 'project_contribution':
+    case 'pending_refund':
+      if (p.currency === 'USDC') return 'Still available at the old project pool. ' + p.action;
+      return p.kind === 'pending_refund'
+        ? 'The old pool records the credit, but claimPendingRefund cannot transfer retired PVT.'
+        : 'The old pool cannot pay through withdrawContribution or executePool. When allowed, refundPool records a credit that cannot be withdrawn.';
+    case 'bond':
+    case 'claim_coverage':
+    case 'agreed_panel':
+    case 'pending_claim':
+    case 'filing_fee':
+      return p.disposition === 'carried'
+        ? 'Import bond seed. The agent cannot withdraw the old bond.'
+        : 'The agent cannot withdraw the old bond. The old pool cannot settle claims, refund filing fees or burn them.';
+    case 'court_case':
+      return 'The old court can still record status changes, but cannot settle escrow or bond disputes that require escrow calls or PVT moves.';
+    case 'court_collateral':
+    case 'court_reward':
+      return 'The old court cannot pay out or burn retired PVT collateral or rewards.';
+    default:
+      return p.action;
+  }
+}
+
+export async function custodyPositions({ slot: i, sources, read, seeds, epoch, PVT, USDC, retired = false }) {
   const events = sources[i],
     name = roles[i],
     source = old[i];
@@ -423,10 +477,11 @@ export async function custodyPositions({ slot: i, sources, read, seeds, epoch, P
           : 'No successor credit or withdrawal right',
       );
   }
+  if (retired) for (const p of positions) p.action = retiredAction(p);
   return positions;
 }
 
-export async function custodyInventory({ port, artifacts, block, blockHash, usdc, epoch }) {
+export async function custodyInventory({ port, artifacts, block, blockHash, usdc, epoch, retired }) {
   const slots = [3, 4, 5, 6, 7],
     sources = {},
     seeds = { escrows: [], bonds: [], bps: [] };
@@ -471,7 +526,7 @@ export async function custodyInventory({ port, artifacts, block, blockHash, usdc
       artifact.iface.hasFunction('encumberedPVT') ? read('encumberedPVT') : 0n,
     ]);
     check(USDC === ledger.get(source), 'USDC_balance');
-    const positions = await custodyPositions({ slot: i, sources, read, seeds, epoch, PVT, USDC });
+    const positions = await custodyPositions({ slot: i, sources, read, seeds, epoch, PVT, USDC, retired });
     const row = { name, source, PVT, USDC, encumberedPVT, positions };
     reconcileCustody(row);
     inventory.push(row);

@@ -324,6 +324,8 @@ function rehearsal({ rpc }, port, artifacts, prior, deployer) {
     check(!beforeCustody.blocked, 'baseline_blockers');
     const seed = seeded && (await createCustody(beforeCustody));
     let input, plan, escrowBlocker;
+    const registry = beforeCustody.addresses[roles[11]];
+    let registryBalance;
     if (seeded) {
       const refused = buildReplacement(await get('retire'));
       assert(!refused.digest && !refused.calls.length);
@@ -338,6 +340,10 @@ function rehearsal({ rpc }, port, artifacts, prior, deployer) {
       if (!emergency) {
         if (!lateEscrow) await act(seed.who, old[3], iface(3), 'releaseEscrow', id('escrow0'));
         await act(seed.who, old[5], iface(5), 'withdrawContribution', id('project1'));
+        if (lateEscrow) {
+          registryBalance = (await read(iface(0), old[0], 'balanceOf', registry)) + 1n;
+          await act(seed.who, old[0], iface(0), 'transfer', registry, 1n);
+        }
       }
     }
     if (emergency) {
@@ -357,14 +363,18 @@ function rehearsal({ rpc }, port, artifacts, prior, deployer) {
       plan = buildReplacement(input);
       if (lateEscrow) {
         assert(plan.blocked && !plan.digest && !plan.calls.length);
-        assert.deepEqual(plan.blockers, [escrowBlocker]);
+        const [locked] = plan.blockers;
+        assert.match(locked.action, /permanently locked/i);
+        assert.notEqual(locked.action, escrowBlocker.action);
+        assert.deepEqual(plan.blockers, [{ ...escrowBlocker, action: locked.action }]);
         assert.deepEqual(plan.blockerTotals, { PVT: '0', USDC: String(seed.amount) });
         plan = buildReplacement({ ...input, acknowledge: plan.blockerDigest });
-        assert.equal(plan.acknowledge, digest([escrowBlocker]));
+        assert.equal(plan.acknowledge, digest([locked]));
       }
     }
     assert.equal(plan.expectedRevision, live.revision + (emergency && scenario !== 'retired' ? 1 : 2));
     await execute(plan, input);
+    if (lateEscrow) assert.equal(await read(iface(0), plan.components[0], 'balanceOf', registry), registryBalance);
     if (seeded) {
       assert(plan.custody.seeds.escrows.some(s => s.escrowId === id('escrow1') && s.status === 1 && s.currency === 1));
       const balance = a => read(usdc, seed.token, 'balanceOf', a);

@@ -1,4 +1,4 @@
-import { AbiCoder, Interface, ZeroHash, ZeroAddress, keccak256, sha256 } from 'ethers';
+import { AbiCoder, Interface, ZeroHash, ZeroAddress, isAddress, keccak256, sha256 } from 'ethers';
 import { merkle } from './snapshot.mjs';
 const coder=AbiCoder.defaultAbiCoder();
 const consent='tuple(uint256 nonce,uint256 generation,bool joined)';
@@ -47,7 +47,7 @@ function ensure(ok,error){if(!ok)throw Error(error);}
 /** Enumerate keys from complete immutable event history, then read every value
  * at the same canonical block as the token custody snapshot. Imported histories
  * emit their encoded records, so a later succession needs no private database. */
-export async function buildPoolSnapshot({port,pool,kernel,block,blockHash,deploymentBlock,expectedRuntimeHash,lossProofs={}}){
+export async function buildPoolSnapshot({port,pool,kernel,block,blockHash,deploymentBlock,expectedRuntimeHash,lossProofs={},reportIndirectLosses=false}){
  ensure(Number.isSafeInteger(deploymentBlock)&&deploymentBlock>0&&deploymentBlock<=block,'pool_snapshot_boundary');
  ensure(/^0x[0-9a-f]{64}$/.test(expectedRuntimeHash),'pool_snapshot_runtime_pin');
  ensure(await port.code(pool,await port.blockHash(deploymentBlock-1))==='0x'
@@ -56,6 +56,7 @@ export async function buildPoolSnapshot({port,pool,kernel,block,blockHash,deploy
  const read=async(name,args=[])=>poolSnapshotAbi.decodeFunctionResult(name,await port.call(pool,poolSnapshotAbi.encodeFunctionData(name,args),blockHash))[0];
  ensure((await read('pvt')).toLowerCase()===kernel.toLowerCase()&&await read('poolHistoryReady'),'pool_snapshot_not_ready');
  const admitted=new Set(),cancelled=new Set();
+ const indirect=new Map(),verified=new Set();
  const bindings=new Set(),accounts=new Map(),periods=new Map(),allocations=new Set(),fences=new Map(),mandates=new Set(),months=new Map();
  const companion=await read('standingMembership');
  const readStanding=async(name,args=[])=>standingSnapshotAbi.decodeFunctionResult(name,await port.call(companion,standingSnapshotAbi.encodeFunctionData(name,args),blockHash))[0];
@@ -85,12 +86,20 @@ export async function buildPoolSnapshot({port,pool,kernel,block,blockHash,deploy
   }else if(e.name==='IssuanceBatchCancelled')include(12,[a.batchId]);
   else if(e.name==='LossEligibilityAdmitted'){
    const tx=await port.transaction(log.transactionHash);
-   ensure(tx?.hash===log.transactionHash&&tx.blockHash===log.blockHash,'pool_snapshot_loss_transaction');
+   ensure(tx?.hash===log.transactionHash&&tx.blockHash===log.blockHash&&(tx.to===null||isAddress(tx.to)),'pool_snapshot_loss_transaction');
+   // The event commits the evidence, but the imported key hashes just the
+   // determination. A repeated direct admission can supply the missing tuple.
+   const admission=key(a.request,a.binding,a.digest);
    const proof=tx.to?.toLowerCase()===pool.toLowerCase()
      ? poolSnapshotAbi.decodeFunctionData('admitLossEligibility',tx.input)[0] : lossProofs[a.digest];
+   if(reportIndirectLosses && proof===undefined){
+    if(!verified.has(admission))indirect.set(admission,{request:a.request,binding:a.binding,digest:a.digest});
+    continue;
+   }
    ensure(proof?.determination,'pool_snapshot_loss_evidence');
    const d=proof.determination;
    ensure(d.request===a.request&&d.identity===a.binding&&await read('lossEligibilityDigest',[proof])===a.digest,'pool_snapshot_loss_digest');
+   verified.add(admission);indirect.delete(admission);
    include(11,[sha256(coder.encode([determination],[d]))]);
   }else if(e.name==='AddressBound')include(7,[a.account,a.identity]);
   else if(e.name==='AddressConsentChanged')include(4,[a.binding,a.generation]);
@@ -166,5 +175,6 @@ export async function buildPoolSnapshot({port,pool,kernel,block,blockHash,deploy
  ensure(await port.blockHash(block)===blockHash,'pool_snapshot_reorg');
  const tree=merkle(entries.map(e=>e.leaf));
  return {format:'provian-pool-snapshot',pool,kernel,block,blockHash,root:tree.root,balance:balance.toString(),
+  ...(indirect.size?{indirectLosses:[...indirect.values()]}:{}),
   entries:entries.map((e,i)=>({...e,proof:tree.proofs[i]})),counts:{events:eventCount,bindings:bindings.size,entries:entries.length}};
 }

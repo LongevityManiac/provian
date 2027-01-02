@@ -521,9 +521,10 @@ export async function replacementInputs({
     const args = { port: source, block, blockHash };
     log('Reconciling custody, registry and membership');
     const [custody, pool, terminal] = await Promise.all([
-      custodyInventory({ ...args, artifacts, usdc: config.usdc, epoch }),
+      custodyInventory({ ...args, artifacts, usdc: config.usdc, epoch, retired: current.revision !== live.revision }),
       buildPoolSnapshot({
         ...args,
+        reportIndirectLosses: true,
         kernel: old[0],
         pool: old[8],
         deploymentBlock: ref(roles[8]).deployment.block,

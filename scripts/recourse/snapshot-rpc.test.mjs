@@ -70,6 +70,26 @@ test('custody topic filters survive provider range splitting and apply to both o
   } finally { vi.useRealTimers(); vi.mocked(guardedFetch).mockReset(); }
 });
 
+test('a busy log window keeps every row in order across provider splits', async () => {
+  vi.useFakeTimers();
+  const size = 131072;
+  vi.mocked(guardedFetch).mockImplementation(async (_url, options) => {
+    const body = JSON.parse(options.body);
+    if (body.method !== 'eth_getLogs') return stateReply(body);
+    const {fromBlock, toBlock} = body.params[0];
+    if (fromBlock !== toBlock) return {status:400,ok:false,json:async()=>({error:{message:'too many logs'}})};
+    const rows = Array.from({length:size / 2}, (_, i) => ({blockNumber:fromBlock, logIndex:i}));
+    return {status:200,ok:true,json:async()=>({result:rows})};
+  });
+  try {
+    const port = snapshotRpcPort(['https://mainnet.base.org', 'https://base.drpc.org']);
+    const pending = port.logs('0x'+'11'.repeat(20), 1, 2);
+    const [rows] = await Promise.all([pending, vi.runAllTimersAsync()]);
+    expect(rows).toHaveLength(size);
+    expect(rows.at(-1)).toEqual({blockNumber:'0x2',logIndex:size/2-1});
+  } finally { vi.useRealTimers(); vi.mocked(guardedFetch).mockReset(); }
+});
+
 test('production dRPC endpoint is recognized without counting its aliases as independent operators', () => {
   const drpc = 'https://lb.drpc.live';
   expect(snapshotRpcPort(['https://base-mainnet.g.alchemy.com/v2/test', drpc]).rpcs.map(r => r.operatorId))
