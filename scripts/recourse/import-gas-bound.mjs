@@ -9,8 +9,8 @@ export const IMPORT_EXECUTION_GAS=Object.freeze({importEntry:131072n,importBatch
  importBalance:262144n,importCustodySeed:393216n,importEconomicEntry:655360n});
 /** Final artifact hashes must match the full-plan certificate. These formulas
  * alone do not certify a different implementation or a different ABI shape. */
-export function importLeafBound(row,artifact){
- const iface=new Interface(artifact.abi),parsed=iface.parseTransaction({data:row.data});
+export function importLeafBound(row,artifact,iface=new Interface(artifact.abi)){
+ const parsed=iface.parseTransaction({data:row.data});
  ensure(parsed&&Object.hasOwn(IMPORT_EXECUTION_GAS,parsed.name),'uncovered_family');
  ensure(iface.encodeFunctionData(parsed.fragment,parsed.args)===row.data,'noncanonical_calldata');
  const proof=parsed.args[parsed.args.length-1];ensure(Array.isArray(proof)&&proof.length<=256,'proof_length');

@@ -508,14 +508,14 @@ const MUTATION_SETS = {
       expectedKilledBy: 'unknown selector and noncanonical import bytes cannot enter a certified family' }],
   },
   'recourse-custody-seeds': {
-    sourcePath: 'contracts/src/RecourseInstitutionSeeds.sol', testMatchPath: 'test/{RecourseInstitutionSeeds,ProvianRecourseBondPool,ProvianRecourseCourt,ProvianRecourseEscrowHardening,PVT11SecurityAndModules,PVT11SuccessionFork}.t.sol',
+    sourcePath: 'contracts/src/RecourseInstitutionSeeds.sol', testMatchPath: 'test/{RecourseInstitutionSeeds,ProvianRecourseBondPool,ProvianRecourseCourt,ProvianRecourseEscrowHardening,PVT11SecurityAndModules,PVT11SuccessionFork,PVT11Replacement}.t.sol',
     mutations: [{ id: 'CUSTODY-ROOT', description: 'altered custody parties and amounts bypass the committed root',
       find: 'if (digest != custodySeedRoot) revert InvalidCustodySeed();', replace: 'if (false) revert InvalidCustodySeed();',
       expectedKilledBy: 'custody proof alteration is refused' }],
   },
   'recourse-durable-departure': {
     sourcePath: 'contracts/src/ProvianHashAccount.sol',
-    testMatchPath: 'test/{ProvianRecourse*,ProvianMemberRecoursePool,ProvianMemberSettlementTickets,Recourse*,ProvianHashAccount*,SlhDsaSha2128s,ProvianBreakRecoveryHistory,ProvianOwnershipRegistry*,ProvianProtocolPointer,ProvianProtocolPointerV2,PVT11SecurityAndModules,PVT11SuccessionFork}.t.sol',
+    testMatchPath: 'test/{ProvianRecourse*,ProvianMemberRecoursePool,ProvianMemberSettlementTickets,Recourse*,ProvianHashAccount*,SlhDsaSha2128s,ProvianBreakRecoveryHistory,ProvianOwnershipRegistry*,ProvianProtocolPointer,ProvianProtocolPointerV2,PVT11SecurityAndModules,PVT11SuccessionFork,PVT11Replacement}.t.sol',
     mutations: [{ id: 'DEPARTURE-ROOT-ROTATION', description: 'ordinary spending invalidates a retained membership departure proof',
       find: 'keyCommitment = nextCommitment;', replace: 'keyCommitment = nextCommitment; departureKeyCommitment = nextCommitment;',
       expectedKilledBy: 'testRetainedSuspendedDepartureMustSurviveAnOrdinarySpendingKeyRotation' }],
@@ -2201,7 +2201,7 @@ const MUTATION_SETS = {
   },
   ProvianOwnershipRegistry: {
     sourcePath: 'contracts/src/ProvianOwnershipRegistry.sol',
-    testMatchPath: 'test/{ProvianOwnershipRegistry*,PVT11SecurityAndModules,PVT11SuccessionFork}.t.sol',
+    testMatchPath: 'test/{ProvianOwnershipRegistry*,PVT11SecurityAndModules,PVT11SuccessionFork,PVT11Replacement}.t.sol',
     mutations: [{
       id: 'BINDING-HISTORICAL-EVIDENCE', description: 'a valid pre-break loss loses evidence admission after registry reset',
       find: 'previous.ownerOf(account) == identity && bound != 0 && bound <= lossBlock', replace: 'false',
@@ -2250,7 +2250,7 @@ const MUTATION_SETS = {
   },
   ProvianProtocolPointerV2: {
     sourcePath: 'contracts/src/ProvianProtocolPointerV2.sol',
-    testMatchPath: 'test/{ProvianProtocolPointerV2,PVT11SecurityAndModules,PVT11SuccessionFork,ProvianMemberRecoursePool,ProvianMemberSettlementTickets,ProvianRecourseKernel,ProvianRecourseHistory,ProvianOwnershipRegistry*,RecoursePoolHistory,RecourseStandingConsent,RecourseDepartureRotation,RecoursePaidHistoryRead}.t.sol',
+    testMatchPath: 'test/{ProvianProtocolPointerV2,PVT11SecurityAndModules,PVT11SuccessionFork,PVT11Replacement,ProvianMemberRecoursePool,ProvianMemberSettlementTickets,ProvianRecourseKernel,ProvianRecourseHistory,ProvianOwnershipRegistry*,RecoursePoolHistory,RecourseStandingConsent,RecourseDepartureRotation,RecoursePaidHistoryRead}.t.sol',
     mutations: [
       {
         id: 'POINTERV2-1',
@@ -2316,7 +2316,7 @@ const MUTATION_SETS = {
   },
   ProvianRecourseEscrow: {
     "sourcePath": "contracts/src/ProvianRecourseEscrow.sol",
-    "testMatchPath": "test/{ProvianRecourseBondPool,ProvianRecourseCourt,ProvianRecourseEscrowHardening,PVT11SuccessionFork}.t.sol",
+    "testMatchPath": "test/{ProvianRecourseBondPool,ProvianRecourseCourt,ProvianRecourseEscrowHardening,PVT11SuccessionFork,PVT11Replacement}.t.sol",
     "mutations": [
       { "id": "ESCROW-CUSTODY-1", "description": "successful credited withdrawal retains a false obligation",
         "find": "if (cur == Currency.PVT) encumberedPVT -= amount;", "replace": "if (false) encumberedPVT -= amount;",
@@ -2325,7 +2325,7 @@ const MUTATION_SETS = {
   },
   ProvianRecourseProjectPool: {
     "sourcePath": "contracts/src/ProvianRecourseProjectPool.sol",
-    "testMatchPath": "test/{ProvianRecourseProjectPoolHardening,PVT11SecurityAndModules,PVT11SuccessionFork}.t.sol",
+    "testMatchPath": "test/{ProvianRecourseProjectPoolHardening,PVT11SecurityAndModules,PVT11SuccessionFork,PVT11Replacement}.t.sol",
     "mutations": [
       { "id": "PROJECT-CUSTODY-1", "description": "project contributions omit their backing obligation",
         "find": "encumberedPVT += amount;", "replace": "encumberedPVT += 0;",
@@ -2454,7 +2454,7 @@ const MUTATION_SETS = {
 },
   SlhDsaSha2128s: {
     "sourcePath": "contracts/src/crypto/SlhDsaSha2128s.sol",
-    "testMatchPath": "test/{ProvianRecourse*,ProvianMemberRecoursePool,ProvianMemberSettlementTickets,Recourse*,ProvianHashAccount*,SlhDsaSha2128s,ProvianBreakRecoveryHistory,ProvianOwnershipRegistry*,ProvianProtocolPointer,ProvianProtocolPointerV2,PVT11SecurityAndModules,PVT11SuccessionFork}.t.sol",
+    "testMatchPath": "test/{ProvianRecourse*,ProvianMemberRecoursePool,ProvianMemberSettlementTickets,Recourse*,ProvianHashAccount*,SlhDsaSha2128s,ProvianBreakRecoveryHistory,ProvianOwnershipRegistry*,ProvianProtocolPointer,ProvianProtocolPointerV2,PVT11SecurityAndModules,PVT11SuccessionFork,PVT11Replacement}.t.sol",
     "mutations": [
         {
             "id": "SLH-1",

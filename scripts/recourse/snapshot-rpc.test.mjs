@@ -142,3 +142,23 @@ test('malformed historical batch response refuses immediately without poisoning 
   await vi.runAllTimersAsync();expect(await retried).toBe('0x12');expect(batches).toBe(4);
  }finally{vi.useRealTimers();vi.mocked(guardedFetch).mockReset();}
 });
+
+test('exhausted historical reads identify the failing method without provider text', async () => {
+  vi.useFakeTimers();
+  const hash = '0x' + '11'.repeat(32);
+  vi.mocked(guardedFetch).mockImplementation(async (_url, options) => {
+    const body = JSON.parse(options.body);
+    if (!Array.isArray(body)) return stateReply(body);
+    return { status: 200, ok: true, json: async () => body.map(({ id }) =>
+      ({ jsonrpc: '2.0', id, error: { code: -32005, message: 'private' } })) };
+  });
+  try {
+    const port = snapshotRpcPort(['https://mainnet.base.org', 'https://base.drpc.org']);
+    const pending = port.withHistoricalSnapshot({ block: 10, blockHash: hash }, p => p.code('0x'+'33'.repeat(20), hash));
+    const failed = expect(pending).rejects.toMatchObject({
+      snapshotRpcDiagnostic: { method: 'eth_getCode', httpStatus: 200, rpcErrorCode: -32005 },
+    });
+    await vi.runAllTimersAsync();
+    await failed;
+  } finally { vi.useRealTimers(); vi.mocked(guardedFetch).mockReset(); }
+});

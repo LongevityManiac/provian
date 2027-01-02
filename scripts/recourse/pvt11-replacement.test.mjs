@@ -1,0 +1,456 @@
+import { beforeAll, expect, test, vi } from 'vitest';
+import { ZeroAddress, ZeroHash, id } from 'ethers';
+import { stack, addr, hash } from './test-support/replacement-stack.mjs';
+import { buildReplacement } from './pvt11-replacement.mjs';
+import { readOwnerSnapshot, replacementInputs, retirementCheckpointV2 } from './pvt11-replacement-inputs.mjs';
+import { creation, digest, old, replacementArtifacts, roles, runtimeHash, unsigned } from './pvt11-replacement-runtime.mjs';
+import { localFork, minedReceipt, rehearse } from './pvt11-replacement-fork.mjs';
+import { main, outputPath, replacementFailure } from './pvt11-replacement-cli.mjs';
+import { parseEvents } from './pvt11-custody-inventory.mjs';
+
+let testChain, options, artifacts, emergency, retire, replace, tx;
+vi.mock('./snapshot-cli.mjs', () => ({ snapshotRpcPort: () => options.port }));
+const copy = ({ artifacts, ...input }) => ({ ...structuredClone(input), artifacts });
+const input = (stage, changes = {}) => replacementInputs({ ...options, stage, ...changes });
+const approved = data => buildReplacement({ ...data, acknowledge: buildReplacement(data).blockerDigest });
+beforeAll(async () => {
+  artifacts = replacementArtifacts();
+  testChain = await stack(artifacts);
+  options = testChain.options;
+  retire = await input('retire');
+  emergency = await input('emergency');
+  const save = await testChain.rpc('evm_snapshot');
+  try {
+    for (const call of buildReplacement(retire).calls) tx = await testChain.send(call);
+    replace = await input('replace', { cutoffTx: tx.transactionHash });
+  } finally {
+    await testChain.rpc('evm_revert', save);
+  }
+}, 30000);
+
+test('only the deployed authority runtime passes, including across compiler graphs', async () => {
+  const { port } = options;
+  const authority = retire.pointerState.authority;
+  const withCode = code =>
+    input('survey', {
+      port: {
+        ...port,
+        code: (a, h) => (a.toLowerCase() === authority ? code : port.code(a, h)),
+      },
+    });
+  const deployed = await port.code(authority, (await port.finalizedBlock()).hash);
+  expect((await withCode(deployed)).pointerState.authority).toBe(authority);
+  for (const code of ['0x', deployed + '00', artifacts.ProvianHashAccount.deployedBytecode.object])
+    await expect(withCode(code)).rejects.toThrow('authority_runtime');
+});
+
+test('log scans stay within the ten-address provider limit', async () => {
+  const { port } = options,
+    sizes = [];
+  const logs = async (targets, ...args) => {
+    if (Array.isArray(targets)) {
+      if (targets.length > 10) throw Error('provider_address_limit');
+      sizes.push(targets.length);
+    }
+    return port.logs(targets, ...args);
+  };
+  const result = await input('retire', { port: { ...port, logs } });
+  expect(sizes).toEqual([10, 4]);
+  expect(buildReplacement(result)).toEqual(buildReplacement(retire));
+});
+
+test('replace requires the exact post-retirement blocker acknowledgement', () => {
+  const data = copy(replace);
+  const { digest: previous, ...custody } = data.custody;
+  const row = custody.inventory[0];
+  row.USDC = '1';
+  row.positions.push({
+    source: row.source,
+    kind: 'usdc_escrow',
+    id: id('late'),
+    currency: 'USDC',
+    parties: [addr(1), addr(2)],
+    amount: '1',
+    held: '1',
+    disposition: 'blocked',
+  });
+  data.custody.digest = digest(custody);
+  const blocked = buildReplacement(data);
+  expect(blocked.blocked).toBe(true);
+  expect(blocked.calls).toEqual([]);
+  expect(blocked.digest).toBeUndefined();
+  expect(() => buildReplacement({ ...data, acknowledge: ZeroHash })).toThrow('wrong_acknowledgement');
+  const plan = buildReplacement({ ...data, acknowledge: blocked.blockerDigest });
+  expect(plan.acknowledge).toBe(digest(plan.blockers));
+  expect(plan.blockers).toEqual(row.positions);
+  expect(plan.blockerTotals).toEqual({ USDC: '1', PVT: '0' });
+  expect(plan.calls.at(-2).label).toBe('pointer:publish');
+  expect(plan.digest).toBeDefined();
+});
+
+test.each(['retire', 'survey'])('%s refuses even an exact acknowledgement', async stage => {
+  const data = { ...retire, stage };
+  await expect(main([stage, '--acknowledge', buildReplacement(data).blockerDigest])).rejects.toThrow('arguments');
+  expect(() => buildReplacement({ ...data, acknowledge: buildReplacement(data).blockerDigest })).toThrow('wrong_acknowledgement');
+});
+
+test('ordinary preserves an unwired bond pool and emergency appoints its new admin', async () => {
+  const api = artifacts[roles[6]].iface;
+  const executor = api.getFunction('executor').selector;
+  const port = {
+    ...options.port,
+    call: (a, data, h) => (a === old[6] && data === executor ? ZeroHash : options.port.call(a, data, h)),
+  };
+  const { config } = await input('retire', { port });
+  expect(config.bondExecutor).toBe(ZeroAddress);
+  const find = plan => plan.calls.find(c => c.label === roles[6] + ':setExecutor');
+  expect(find(buildReplacement({ ...replace, config: { ...replace.config, bondExecutor: config.bondExecutor } }))).toBeUndefined();
+  const plan = approved({ ...emergency, config });
+  expect(api.decodeFunctionData('setExecutor', find(plan).data)[0].toLowerCase()).toBe(plan.configuration.admin);
+  expect(plan.configuration.admin).not.toBe(config.admin);
+});
+
+test('a non-admin bond executor fails in both the planner and a fresh pool', async () => {
+  const other = addr(80),
+    config = { ...replace.config, bondExecutor: other };
+  expect(() => buildReplacement({ ...replace, config })).toThrow('bond_executor');
+  const pool = artifacts[roles[6]],
+    { rpc, send } = testChain;
+  const snapshot = await rpc('evm_snapshot');
+  try {
+    const manifest = [ZeroAddress, 0, ZeroHash, ZeroHash, 0, 0];
+    const data = creation(pool, [config.admin, config.bondTechWallet, old[0], old[0], old[0], manifest, []]);
+    const { contractAddress: to } = await send({ from: addr(81), data });
+    const set = who =>
+      rpc('eth_call', { from: config.admin, to, data: pool.iface.encodeFunctionData('setExecutor', [who]) }, 'latest');
+    await expect(set(config.admin)).resolves.toBe('0x');
+    await expect(set(other)).rejects.toMatchObject({ data: pool.iface.getError('InvalidAddress').selector });
+  } finally {
+    await rpc('evm_revert', snapshot);
+  }
+});
+
+test('receipt polling tolerates mining lag and bounds a missing receipt', async () => {
+  vi.useFakeTimers();
+  try {
+    const receipt = { status: '0x1', gasUsed: '0x100' };
+    const rpc = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(receipt).mockResolvedValue(null);
+    const mined = minedReceipt(rpc, hash(1), 'activation');
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await mined).toEqual(receipt);
+    const timeout = expect(minedReceipt(rpc, hash(2), 'publish')).rejects.toThrow('publish status=missing gas=missing');
+    await vi.advanceTimersByTimeAsync(120000);
+    await timeout;
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test.each([
+  ['0x0', '0x99'],
+  ['0x1', '0x1000001'],
+])('receipt failure reports label, status %s and gas %s', async (status, gasUsed) => {
+  const error = await minedReceipt(async () => ({ status, gasUsed }), hash(1), 'deploy:registry').catch(e => e);
+  expect(replacementFailure(error)).toContain('deploy:registry status=' + status + ' gas=' + gasUsed);
+});
+
+test('RPC diagnostics discard endpoints and provider text even through a cause', () => {
+  const error = Object.assign(Error('provider refused https://example.invalid/secret'), {
+    snapshotRpcDiagnostic: { method: 'eth_getLogs', httpStatus: 429, rpcErrorCode: -32005 },
+  });
+  expect(replacementFailure(Error('nested', { cause: error }))).toBe('RPC failed method=eth_getLogs HTTP=429 RPC=-32005');
+  expect(replacementFailure(Error(error.message))).not.toMatch(/provider refused|example.invalid/);
+});
+
+test('original ordinary changeover plan matches the pre-extraction byte digest', () => {
+  expect(testChain.initialDigest).toBe('0x9476ac0b55392a5f9ab00cbfcfbd91a52e1dc3d3ad334d6e5f7c47b23e7f64d9');
+});
+
+test('ordinary deploys registry first, uses distinct markers and accepts zero as implicit live prior', () => {
+  const plan = buildReplacement({ ...retire, priorRegistry: ZeroAddress });
+  expect(plan.calls[0].label).toBe('deploy:registry');
+  expect(new Set(plan.calls.slice(1, 13).map(c => c.address)).size).toBe(12);
+  expect(plan.calls.at(-1).label).toBe('pointer:publish');
+  expect(plan.expectedRevision).toBe(2);
+  expect(plan.components[2]).toBe(ZeroAddress);
+  expect(plan.calls.map(c => c.label)).not.toContain('pointer:registerLegacyRetirements');
+});
+
+test.each(['ordinary', 'emergency'])('%s is deterministic, complete and digest bound', mode => {
+  const build = () => (mode === 'ordinary' ? buildReplacement(replace) : approved({ ...emergency, priorRegistry: ZeroAddress }));
+  const { digest: commit, ...plan } = build();
+  expect(commit).toBe(digest(plan));
+  expect(JSON.stringify(build())).toBe(JSON.stringify({ ...plan, digest: commit }));
+  expect(plan.expectedRevision).toBe(mode === 'ordinary' ? 3 : 2);
+  expect(plan.calls.at(-2).label).toBe('pointer:publish');
+  expect(plan.calls.at(-1).label).toMatch(/resumeFromAdministrativeHold$/);
+  expect(plan.snapshot.counts).toMatchObject({ claims: 2, batches: 2, wallets: 1, anchors: 1 });
+  expect(plan.accounting.find(p => p.kind === 'surplus' && p.source === old[6]).amount).toBe('1');
+  expect(plan.addresses.ProvianOwnerSnapshot).toBeUndefined();
+  expect(plan.owners.terminal.bindings).toHaveLength(1);
+  expect(plan.owners.changes).toHaveLength(2);
+  expect(plan.owners.counts).toMatchObject({ reversals: 1, pendingIntents: 1 });
+  expect(plan.owners.recoveries[0]).toMatchObject({ restored: true });
+  expect(plan.calls.length).toBeGreaterThan(30);
+  expect(plan.calls.every(c => BigInt(c.gasLimit) <= 16777216n && c.data.startsWith('0x'))).toBe(true);
+  const { atActivation, pendingRecovery, excluded, previous } = plan.supply;
+  expect(BigInt(atActivation) + BigInt(pendingRecovery) + BigInt(excluded)).toBe(BigInt(previous));
+});
+
+test('emergency blockers bind every unbound balance and curve bond party before any calls', () => {
+  const result = buildReplacement(emergency);
+  expect(result.calls).toEqual([]);
+  expect(result.digest).toBeUndefined();
+  expect(result.blockers.map(x => x.kind)).toEqual([
+    'curve_party',
+    'curve_party',
+    'unbound_holder',
+    'unbound_holder',
+    'unbound_holder',
+  ]);
+  expect(result.blockerDigest).toBe(digest(result.blockers));
+  expect(result.blockerTotals.PVT).toBe('1510');
+  expect(result.supply).toEqual({ previous: '10000', atActivation: '1500', pendingRecovery: '7990', excluded: '510' });
+});
+
+test.each([
+  ['ordinary_wrong_prior', false, i => (i.priorRegistry = old[10])],
+  ['registry_mismatch', false, i => (i.config.registry = old[10])],
+  ['emergency_nonzero_prior', true, i => (i.priorRegistry = old[11])],
+  ['emergency_non_hash_attestor', true, i => (i.accounts.identityAttestor = addr(1))],
+  ['curve_authority', true, i => (i.accounts.batchApprover = addr(2))],
+  ['duplicate_commitment', true, i => (i.accounts.submitter = i.accounts.admin)],
+  ['missing_treasury_recovery', true, i => delete i.accounts.treasuries[addr(39)]],
+  ['stale_revision', false, i => i.pointerState.revision++],
+  ['wrong_acknowledgement', true, i => (i.acknowledge = ZeroHash)],
+  ['checkpoint', false, i => i.checkpoint.block++],
+  ['shutdown', false, i => (i.config.kernelHeld = false)],
+  ['shutdown', false, i => (i.config.verifierHeld = false)],
+  ['shutdown', false, i => (i.config.currentApprover = addr(77))],
+  ['shutdown', false, i => (i.config.minter = old[9])],
+  ['history_count', false, i => (i.snapshot.counts.batches = 0)],
+  ['duplicate_commitment', true, i => (i.accounts.operator = i.authorityCommitment)],
+  ['cutoff', false, i => i.pool.block++],
+  ['supply', false, i => (i.snapshot.supply = '0')],
+  ['owner_snapshot_bindings_missing', false, i => (i.owners.terminal.bindings = [])],
+  ['binding_mismatch', true, i => (i.owners.entries[0].accounts[0].account = addr(4))],
+  ['history_count', false, i => (i.snapshot.counts.claims = 0)],
+  ['history_population', false, i => (i.snapshot.history = [])],
+  ['history_proof', false, i => i.snapshot.history[0].record.totalMinted++],
+  ['pool_proof', false, i => (i.pool.entries[0].proof = [])],
+  ['balance_proof', false, i => (i.snapshot.balances[0].proof = [])],
+  ['pool_population', false, i => i.pool.entries.pop()],
+])('refuses %s (emergency %s)', (code, isBreak, mutate) => {
+  const data = copy(isBreak ? emergency : replace);
+  mutate(data);
+  if (isBreak && data.acknowledge === undefined) data.acknowledge = buildReplacement(emergency).blockerDigest;
+  expect(() => buildReplacement(data)).toThrow(code);
+});
+
+test.each([
+  ['seed_population', s => (s.bonds = [])],
+  ['seed_mismatch', s => (s.bonds[0].amount = '1')],
+])('refuses %s even with a fresh custody digest', (code, mutate) => {
+  const data = copy(replace);
+  const { digest: previous, ...body } = data.custody;
+  mutate(body.seeds);
+  data.custody.digest = digest(body);
+  expect(() => buildReplacement(data)).toThrow(code);
+});
+
+test.each([
+  ['custody_balance', 'PVT'],
+  ['USDC_balance', 'USDC'],
+  ['encumbrance', 'encumberedPVT'],
+])('refuses inconsistent %s even with recomputed inventory digest', (code, key) => {
+  const data = copy(replace);
+  const { digest: previous, ...body } = data.custody;
+  body.inventory[3][key] = '12';
+  data.custody.digest = digest(body);
+  expect(() => buildReplacement(data)).toThrow(code);
+});
+
+test.each([
+  ['history_mismatch', p => (p.historyRoot = ZeroHash)],
+  ['history_mismatch', p => (p.predecessor = addr(44))],
+  ['artifact_required', p => p.history.pop()],
+  ['proof_invalid', p => (p.history[0].proof = [])],
+  ['prior_domain', p => (p.blockHash = ZeroHash)],
+  ['prior_entry_invalid', p => (p.history[1].value = '0')],
+  ['population_incomplete', p => (p.history[0].leaf = ZeroHash)],
+])('refuses prior snapshot %s', async (code, change) => {
+  const prior = structuredClone(options.prior);
+  change(prior);
+  await expect(input('emergency', { prior })).rejects.toThrow(code);
+});
+
+test.each([
+  ['complete', false, 'history_mismatch'],
+  ['readPredecessor', true, 'prior_forwarding'],
+  ['genesisWalletGrossIssued', 0, 'wallet_regressed'],
+])('authenticates inherited %s', async (method, value, reason) => {
+  const api = artifacts[method === 'genesisWalletGrossIssued' ? roles[0] : 'ProvianRecoveryHistory'].iface;
+  const port = {
+    ...options.port,
+    call: (to, data, h) =>
+      data.startsWith(api.getFunction(method).selector)
+        ? api.encodeFunctionResult(method, [value])
+        : options.port.call(to, data, h),
+  };
+  await expect(input('emergency', { port })).rejects.toThrow(reason);
+});
+
+test('pinned snapshot shortcut avoids historical claim re-reads and rereads cumulative wallet totals', async () => {
+  const reads = [];
+  const api = artifacts[roles[0]].iface;
+  const port = {
+    ...options.port,
+    call: (to, data, h) => {
+      if (to.toLowerCase() === old[0]) reads.push(api.parseTransaction({ data }));
+      return options.port.call(to, data, h);
+    },
+  };
+  await input('emergency', { port });
+  expect(reads.filter(e => e.name === 'claimSettled').map(e => e.args[0])).toEqual([hash('new claim')]);
+  expect(reads.some(e => e.name === 'genesisWalletGrossIssued' && e.args[0] === hash(2))).toBe(true);
+});
+
+test('owner constructor cannot be truncated or reconciled with a missing getter', async () => {
+  const { port } = options;
+  const blockHash = (await port.finalizedBlock()).hash;
+  const broken = { ...port, transaction: async h => ({ ...(await port.transaction(h)), input: '0x01' }) };
+  await expect(readOwnerSnapshot(broken, artifacts, blockHash)).rejects.toThrow('owner_creation');
+  const bad = {
+    ...port,
+    call: (to, data, h) => (data.startsWith(id('ownerOf(address)').slice(0, 10)) ? ZeroHash : port.call(to, data, h)),
+  };
+  await expect(readOwnerSnapshot(bad, artifacts, blockHash)).rejects.toThrow('owner_getter');
+});
+
+test('unfinalized last-good block and an unproved retirement receipt are refused', async () => {
+  await expect(input('emergency', { lastGoodBlock: options.lastGoodBlock + 1 })).rejects.toThrow('unfinalized_cutoff');
+  await expect(
+    retirementCheckpointV2(
+      { ...options.port, receipt: async () => ({ ...tx, status: '0x0' }) },
+      artifacts,
+      tx.transactionHash,
+      await options.port.finalizedBlock(),
+    ),
+  ).rejects.toThrow('receipt');
+});
+
+test('unknown event is not an empty log population', () => {
+  expect(() =>
+    parseEvents(
+      artifacts[roles[3]].iface,
+      [{ address: old[3], blockNumber: 2, logIndex: 0, topics: [ZeroHash], data: '0x' }],
+      old[3],
+      1,
+      2,
+    ),
+  ).toThrow('unknown_event');
+});
+test('unknown immutable is refused', () => {
+  expect(() => runtimeHash({ ...artifacts[roles[3]], definitions: new Map() }, {})).toThrow('unknown_immutable');
+});
+test('oversize initcode, runtime and calldata fail closed', () => {
+  const a = artifacts.ProvianRetiredRole;
+  expect(() => creation({ ...a, bytecode: { object: '0x' + 'ff'.repeat(49153) } }, [])).toThrow('initcode_too_large');
+  expect(() => runtimeHash({ ...a, deployedBytecode: { object: '0x' + 'ff'.repeat(24577) } }, {})).toThrow('runtime_too_large');
+  expect(() => unsigned('oversize', 'deployer', addr(1), old[1], '0x' + 'ff'.repeat(1048576))).toThrow('gas_limit');
+});
+test('CLI rejects paths inside the checkout', () => expect(() => outputPath('result.json')).toThrow('output_inside_repository'));
+test('fork transport refuses invalid port before any request', async () => {
+  await expect(localFork('localhost')).rejects.toThrow('loopback_port');
+});
+
+test.each([
+  ['geth', '0x2105', true, 'anvil_base_required'],
+  ['anvil', '0x1', true, 'anvil_base_required'],
+  ['anvil', '0x2105', false, 'anvil_fork_required'],
+])('fork refuses node %s chain %s fork %s before any mutation', async (client, chain, fork, reason) => {
+  const values = {
+    web3_clientVersion: client,
+    eth_chainId: chain,
+    anvil_nodeInfo: { forkConfig: fork ? { forkBlockNumber: 1000 } : null },
+  };
+  vi.stubGlobal('fetch', async (url, { body, redirect }) => {
+    expect(url).toBe('http://127.0.0.1:9999');
+    expect(redirect).toBe('error');
+    const row = JSON.parse(body);
+    expect(Object.keys(values)).toContain(row.method);
+    return { ok: true, json: () => ({ jsonrpc: '2.0', id: row.id, result: values[row.method] }) };
+  });
+  try {
+    await expect(localFork(9999)).rejects.toThrow(reason);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('refuse a wrong factory and a receipt with a substituted log', async () => {
+  const { port } = options;
+  const { POINTER_CREATE2_FACTORY } = await import('./permanent-pointer-plan.mjs');
+  await expect(
+    input('retire', { port: { ...port, code: (a, h) => (a === POINTER_CREATE2_FACTORY ? '0x' : port.code(a, h)) } }),
+  ).rejects.toThrow('factory_runtime');
+  const receipt = { ...tx, logs: tx.logs.map(l => ({ ...l, transactionHash: ZeroHash })) };
+  await expect(
+    retirementCheckpointV2(
+      { ...port, receipt: async () => receipt, blockHash: async () => tx.blockHash },
+      artifacts,
+      tx.transactionHash,
+      { number: Number(tx.blockNumber) },
+    ),
+  ).rejects.toThrow('receipt');
+});
+
+// Exercise all scenarios without a listener. Adapt only the node-control
+// methods and USDC mint fixture. Every protocol call runs in the real EVM.
+test('ordinary and emergency, empty and funded custody, prove and revert all calls', async () => {
+  const { rpc } = testChain;
+  const branch = await options.port.finalizedBlock();
+  let failAfter = 3;
+  const local = async ({ method, params, id: requestId }) => {
+    if (method === 'eth_sendTransaction' && --failAfter === 0)
+      return { jsonrpc: '2.0', id: requestId, error: { code: -32000, message: 'simulated node failure' } };
+    const respond = result => ({ jsonrpc: '2.0', id: requestId, result });
+    if (method === 'web3_clientVersion') return respond('anvil/test');
+    if (method === 'anvil_nodeInfo') return respond({ forkConfig: { forkBlockNumber: branch.number } });
+    if (method === 'anvil_getAutomine') return respond(true);
+    if (method === 'eth_accounts') return respond([addr(52)]);
+    if (method === 'eth_call' && params[0].data === id('masterMinter()').slice(0, 10))
+      return respond('0x' + addr(64).slice(2).padStart(64, '0'));
+    if (method === 'eth_sendTransaction' && params[0].data.startsWith(id('configureMinter(address,uint256)').slice(0, 10)))
+      params[0] = { ...params[0], to: addr(62), data: '0x' };
+    try {
+      return respond(await rpc(method.replace('anvil_', 'hardhat_'), ...params));
+    } catch (e) {
+      return { jsonrpc: '2.0', id: requestId, error: { code: -32000, message: e.message, data: e.data } };
+    }
+  };
+  vi.stubGlobal('fetch', async (url, { body }) => {
+    expect(url).toBe('http://127.0.0.1:9999');
+    const rows = JSON.parse(body);
+    return { ok: true, json: () => (Array.isArray(rows) ? Promise.all(rows.map(local)) : local(rows)) };
+  });
+  try {
+    const run = mode => rehearse({ portNumber: 9999, urls: [], prior: options.prior, mode });
+    await expect(run('other')).rejects.toThrow('fork_mode');
+    await expect(run()).rejects.toThrow('retire:marker:1 status=missing gas=missing');
+    expect(await options.port.finalizedBlock()).toEqual(branch);
+    for (const [mode, count] of [
+      [undefined, 5],
+      ['ordinary', 3],
+      ['emergency', 2],
+    ]) {
+      expect(await run(mode)).toBe(count);
+      expect(await options.port.finalizedBlock()).toEqual(branch);
+    }
+    options.port.withHistoricalSnapshot = async () => {};
+    await expect(run()).rejects.toThrow('empty_rehearsal');
+  } finally {
+    delete options.port.withHistoricalSnapshot;
+    vi.unstubAllGlobals();
+  }
+}, 60000);

@@ -3,11 +3,11 @@ import { Interface, keccak256, sha256, toUtf8Bytes } from 'ethers';
 import { HASH_ACCOUNT_ABI as accountApi } from '../../provian-agent-sdk/dist/hash-account.js';
 import { prepareDurableHashAuthority } from './hash-authority-durable.mjs';
 import { verifyHashAuthorityPlan } from './hash-authority-plan.mjs';
+import { accountRuntimeHash } from './pvt11-authority-pin.mjs';
 import { V1 } from './pvt10-retirement.mjs';
 import { commonHead, openDelivery } from './pvt11-delivery.mjs';
 
 const executed=new Interface(['event Executed(uint256 indexed nonce,address indexed target,bool success)']);
-const accountRuntimeHash='0xc0e2bd9ad0d8d35730573774965e64defd603923604ff80cdceabb0226c2329b';
 const actions=new Map([['retire:publish','retirement'],['pointer:registerLegacyRetirements','legacy'],['pointer:publish','publication']]);
 const digest=x=>sha256(toUtf8Bytes(JSON.stringify(x)));
 

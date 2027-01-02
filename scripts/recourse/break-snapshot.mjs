@@ -15,7 +15,7 @@ const ownerAbi = new Interface(['function ownerRecoveryCommitment(bytes32) view 
   'event RestorationIntentImported(bytes32 indexed request,bytes32 indexed identity,address indexed destination,bytes32 lossHash,uint256 maximumLoss)',
   'event TheftReversed(bytes32 indexed request,bytes32 indexed identity,address indexed destination,uint256 amount,bytes32 evidenceHash)',
   'event ReversalHistoryImported(bytes32 indexed request,bytes32 indexed identity,uint256 shortfall,bytes32 evidenceHash)']);
-const pointerAbi = new Interface(['function current() view returns(uint256,bytes32,address[13],bytes32[13])']);
+const pointerAbi = new Interface(['function componentForKernel(address,uint256) view returns(address)','function current() view returns(uint256,bytes32,address[13],bytes32[13])']);
 const pvtAbi = new Interface(['function pvt() view returns(address)']);
 const hash = /^0x[0-9a-f]{64}$/;
 function ensure(ok, reason) { if (!ok) throw Error(reason); }
@@ -29,8 +29,19 @@ export const breakInstitutionLeaf = (predecessor, block, previousInstitution, de
  * No curve signature, relay database flag or claimant list supplies ownership.
  * Institution destinations are deployment-plan inputs committed by the root;
  * their runtime hashes and liability reconciliation must precede publication. */
-export async function buildBreakOwnershipSnapshot({ port, predecessor, block, blockHash, expectedKernelRuntimeHash,
-  registryDeploymentBlock, expectedRegistryRuntimeHash, institutions, pendingBreak = null }) {
+export function buildBreakOwnershipSnapshot(options) {
+  return collectOwnership(options);
+}
+
+// Inventory uses the pinned historical manifest even after retirement. Only
+// the final, destination-bound tree is a usable restoration commitment.
+export function readOwnershipInventory(options) {
+  ensure(options.ownerSnapshot?.state.bindings.length, 'owner_snapshot_bindings_missing');
+  return collectOwnership(options, true);
+}
+
+async function collectOwnership({ port, predecessor, block, blockHash, expectedKernelRuntimeHash,
+  registryDeploymentBlock, expectedRegistryRuntimeHash, institutions, pendingBreak = null, ownerSnapshot, authorizationDeploymentBlock }, inventory = false) {
   predecessor = getAddress(predecessor);
   ensure(Number.isSafeInteger(block) && block > 0 && hash.test(blockHash), 'break_snapshot_block_invalid');
   ensure(Number.isSafeInteger(registryDeploymentBlock) && registryDeploymentBlock > 0 && registryDeploymentBlock <= block,
@@ -47,23 +58,45 @@ export async function buildBreakOwnershipSnapshot({ port, predecessor, block, bl
     && keccak256(await port.code(registry,blockHash)) === expectedRegistryRuntimeHash,'break_snapshot_registry_mismatch');
   const pointer = getAddress(await call(predecessor,kernelAbi,'protocolPointer'));
   const current = pointerAbi.decodeFunctionResult('current',await port.call(pointer,pointerAbi.encodeFunctionData('current'),blockHash));
-  ensure(String(current[2][0]).toLowerCase()===predecessor.toLowerCase(),'break_snapshot_not_current_at_cutoff');
+  const custody = new Map();
   const required = new Set(current[2].slice(3,9).map(a=>String(a).toLowerCase()));
-  ensure(required.size===6&&!required.has(ZeroAddress),'break_snapshot_institution_manifest_invalid');
-  const custody = new Map(); const destinations = new Set();
-  ensure(Array.isArray(institutions) && institutions.length === required.size,'break_snapshot_institutions_required');
-  for (const item of institutions) {
-    const source=getAddress(item.source).toLowerCase(),destination=getAddress(item.destination).toLowerCase();
-    ensure(source !== destination && source !== ZeroAddress && destination !== ZeroAddress && hash.test(item.runtimeHash)
-      && required.has(source) && !custody.has(source) && !destinations.has(destination),'break_snapshot_institution_invalid');
-    ensure(String(await call(source,pvtAbi,'pvt')).toLowerCase() === predecessor.toLowerCase(),'break_snapshot_institution_token');
-    custody.set(source,{destination,runtimeHash:item.runtimeHash});destinations.add(destination);
+  if (inventory) {
+    required.clear();
+    for (let i=3;i<=8;i++) {
+      const source=(await call(pointer,pointerAbi,'componentForKernel',[predecessor,i])).toLowerCase();
+      ensure((await call(source,pvtAbi,'pvt')).toLowerCase()===predecessor.toLowerCase(),'break_snapshot_institution_token');
+      custody.set(source,{});
+    }
+    ensure(custody.size===6,'break_snapshot_institution_manifest_invalid');
+  } else {
+    ensure(String(current[2][0]).toLowerCase()===predecessor.toLowerCase(),'break_snapshot_not_current_at_cutoff');
+
+    ensure(required.size===6&&!required.has(ZeroAddress),'break_snapshot_institution_manifest_invalid');
+    const destinations = new Set();
+    ensure(Array.isArray(institutions) && institutions.length === required.size,'break_snapshot_institutions_required');
+    for (const item of institutions) {
+      const source=getAddress(item.source).toLowerCase(),destination=getAddress(item.destination).toLowerCase();
+      ensure(source !== destination && source !== ZeroAddress && destination !== ZeroAddress && hash.test(item.runtimeHash)
+        && required.has(source) && !custody.has(source) && !destinations.has(destination),'break_snapshot_institution_invalid');
+      ensure(String(await call(source,pvtAbi,'pvt')).toLowerCase() === predecessor.toLowerCase(),'break_snapshot_institution_token');
+      custody.set(source,{destination,runtimeHash:item.runtimeHash});destinations.add(destination);
+    }
+    ensure([...destinations].every(a=>!custody.has(a)),'break_snapshot_retired_destination');
   }
-  ensure([...destinations].every(a=>!custody.has(a)),'break_snapshot_retired_destination');
   const accounts = new Map(); let bindingEvents=0;
+  const terminal=inventory ? ownerSnapshot.address.toLowerCase() : null;
   const registries=new Set();let currentRegistry=registry;
   while(currentRegistry!==ZeroAddress){
    ensure(!registries.has(currentRegistry.toLowerCase()),'break_snapshot_registry_cycle');registries.add(currentRegistry.toLowerCase());
+   if (currentRegistry.toLowerCase()===terminal) {
+     for(const {account,identity} of ownerSnapshot.state.bindings){
+       const key=account.toLowerCase();
+       ensure(!custody.has(key)&&(!accounts.has(key)||accounts.get(key)===identity),'break_snapshot_owner_conflict');
+       accounts.set(key,identity);
+     }
+     break;
+   }
+   ensure(!inventory||registries.size===1,'owner_snapshot_registry_missing');
    ensure(String(await call(currentRegistry,registryAbi,'pointer')).toLowerCase()===pointer.toLowerCase(),'break_snapshot_registry_pointer');
    let last=-1n;
    const from=currentRegistry.toLowerCase()===registry.toLowerCase()?registryDeploymentBlock:0;
@@ -83,14 +116,15 @@ export async function buildBreakOwnershipSnapshot({ port, predecessor, block, bl
    }
    currentRegistry=await call(currentRegistry,registryAbi,'previousRegistry');
   }
-  ensure((bindingEvents>0 && accounts.size>0)||pendingBreak?.owners?.length>0,'break_snapshot_empty_ownership');
+  ensure(!inventory||registries.has(terminal),'owner_snapshot_registry_missing');
+  ensure(((inventory||bindingEvents>0) && accounts.size>0)||pendingBreak?.owners?.length>0,'break_snapshot_empty_ownership');
   const owners=new Map();
   for (const [account,identity] of [...accounts].sort(([a],[b])=>a.localeCompare(b))) {
     ensure(await call(registry,registryAbi,'ownerOf',[account])===identity,'break_snapshot_owner_state_mismatch');
     const bound=await call(registry,registryAbi,'boundBlock',[account]);
     ensure(bound>0n&&bound<=BigInt(block),'break_snapshot_binding_future');
     const amount=await call(predecessor,kernelAbi,'balanceOf',[account]);
-    const owner=owners.get(identity)??{identity,amount:0n,accounts:[]};owner.amount+=amount;owner.accounts.push({account,amount:amount.toString()});owners.set(identity,owner);
+    const owner=owners.get(identity)??{identity,amount:0n,accounts:[]};owner.amount+=amount;owner.accounts.push({account,amount:amount.toString(),...(inventory?{height:String(bound)}:{})});owners.set(identity,owner);
   }
   const carried=new Map((pendingBreak?.owners??[]).map(e=>[e.identity,e]));
   for(const e of carried.values())if(!owners.has(e.identity))owners.set(e.identity,{identity:e.identity,amount:0n,accounts:[]});
@@ -113,7 +147,7 @@ export async function buildBreakOwnershipSnapshot({ port, predecessor, block, bl
     const amount=await call(predecessor,kernelAbi,'balanceOf',[source]);institutionTotal+=amount;
     if(amount===0n)continue;
     entries.push({kind:'institution',source,...item,amount:amount.toString(),
-      leaf:breakInstitutionLeaf(predecessor,block,source,item.destination,amount,item.runtimeHash)});
+      leaf:inventory?undefined:breakInstitutionLeaf(predecessor,block,source,item.destination,amount,item.runtimeHash)});
   }
   const institutionCount=entries.filter(e=>e.kind==='institution').length;
   entries.push({kind:'institution-count',count:institutionCount,amount:institutionTotal.toString(),
@@ -124,11 +158,17 @@ export async function buildBreakOwnershipSnapshot({ port, predecessor, block, bl
   while(historicalAuthorization!==ZeroAddress){
     const key=historicalAuthorization.toLowerCase();
     ensure(!executors.has(key),'break_snapshot_executor_cycle');executors.add(key);
+    if(key===terminal){
+      for(const r of ownerSnapshot.state.reversals)requests.add(r.request);
+      for(const t of ownerSnapshot.state.intents)intents.add(t.request);
+      break;
+    }
+    ensure(!inventory||executors.size===1,'owner_snapshot_authorization_missing');
     const sourceKernel=await call(historicalAuthorization,ownerAbi,'kernel');
     ensure(String(await call(sourceKernel,kernelAbi,'ownerAuthorization')).toLowerCase()===key,'break_snapshot_executor_domain');
     let priorPosition=-1n;
     // Read the complete executor history, including inherited break imports.
-    for(const log of await port.logs(historicalAuthorization,0,block)){
+    for(const log of await port.logs(historicalAuthorization,authorizationDeploymentBlock??0,block)){
       const position=BigInt(log.blockNumber)*(1n<<64n)+BigInt(log.logIndex);
       ensure(!log.removed&&log.address.toLowerCase()===key&&BigInt(log.blockNumber)<=BigInt(block)
         &&position>priorPosition,'break_snapshot_reversal_log_domain');priorPosition=position;
@@ -138,6 +178,7 @@ export async function buildBreakOwnershipSnapshot({ port, predecessor, block, bl
     }
     historicalAuthorization=await call(historicalAuthorization,ownerAbi,'previousAuthorization');
   }
+  ensure(!inventory||executors.has(terminal),'owner_snapshot_authorization_missing');
   for(const request of [...requests].sort()){
     const e=await call(authorization,ownerAbi,'reversalEvidence',[request]);
     ensure(request!==ZeroHash&&owners.has(e.identity)&&e.evidenceHash!==ZeroHash
@@ -164,10 +205,10 @@ export async function buildBreakOwnershipSnapshot({ port, predecessor, block, bl
     ['Provian reversal history count',predecessor,block,historyCount]))});
   const supply=await call(predecessor,kernelAbi,'totalSupply');
   ensure(boundTotal+institutionTotal-carriedTotal<=supply,'break_snapshot_excess_restoration');
-  const tree=merkle(entries.map(e=>e.leaf));
+  const tree=inventory?null:merkle(entries.map(e=>e.leaf));
   ensure(await port.blockHash(block)===blockHash,'break_snapshot_reorg');
-  return {format:'provian-break-ownership-snapshot',chainId:8453,predecessor,block,blockHash,registry,authorization,
-    root:tree.root,snapshotBalance:(boundTotal+institutionTotal).toString(),boundBalance:boundTotal.toString(),
+  return {format:inventory?'provian-owner-inventory':'provian-break-ownership-snapshot',chainId:8453,predecessor,block,blockHash,registry,authorization,
+    root:tree?.root,snapshotBalance:(boundTotal+institutionTotal).toString(),boundBalance:boundTotal.toString(),
     institutionalBalance:institutionTotal.toString(),unboundBalance:(supply-boundTotal-institutionTotal+carriedTotal).toString(),carriedBalance:carriedTotal.toString(),
-    entries:entries.map((e,i)=>({...e,proof:tree.proofs[i]})),counts:{bindingEvents,accounts:accounts.size,owners:owners.size,institutions:custody.size,reversals:requests.size,pendingIntents}};
+    entries:inventory?entries:entries.map((e,i)=>({...e,proof:tree.proofs[i]})),counts:{bindingEvents,accounts:accounts.size,owners:owners.size,institutions:custody.size,reversals:requests.size,pendingIntents}};
 }

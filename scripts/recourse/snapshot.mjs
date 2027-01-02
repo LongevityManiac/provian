@@ -46,10 +46,10 @@ function ensure(condition, code) { if (!condition) throw Error(code); }
 /** Pure orchestration over an independently verified, block-pinned chain port.
  * No signer or transaction broadcast exists in the snapshot path. */
 export async function buildSuccessionSnapshot({ port, kernelAbi, predecessor, deploymentBlock, block,
-  blockHash, expectedRuntimeHash, destinations = {}, verifierDestinations = {}, institutions, priorSnapshot, mode = 'ordinary' }) {
+  blockHash, expectedRuntimeHash, destinations = {}, verifierDestinations = {}, institutions, historyPin, priorSnapshot, mode = 'ordinary' }) {
   if(typeof port.withHistoricalSnapshot==='function')return port.withHistoricalSnapshot({block,blockHash},scoped=>
     buildSuccessionSnapshot({port:scoped,kernelAbi,predecessor,deploymentBlock,block,blockHash,expectedRuntimeHash,
-      destinations,verifierDestinations,institutions,priorSnapshot,mode}));
+      destinations,verifierDestinations,institutions,historyPin,priorSnapshot,mode}));
   predecessor = getAddress(predecessor);
   ensure(['ordinary','cryptographic-break'].includes(mode),'snapshot_mode_invalid');
   const iface = new Interface(kernelAbi);
@@ -84,7 +84,7 @@ export async function buildSuccessionSnapshot({ port, kernelAbi, predecessor, de
   let inheritedMinted = 0n, restored = 0n, reversed = 0n;
   if (successor) {
     const inherited = await inheritedMonetaryHistory({ prior: priorSnapshot,
-      historyAddress: await read('predecessorHistory'), port, blockHash, iface, read, predecessor, block });
+      historyPin, historyAddress: await read('predecessorHistory'), port, blockHash, iface, read, predecessor, block });
     entries.push(...inherited.entries);
     for (const [target, source] of [[claims,inherited.claims],[anchors,inherited.anchors],[wallets,inherited.wallets],[batches,inherited.batches]])
       for (const key of source) target.add(key);

@@ -252,16 +252,7 @@ export function buildPVT11SuccessionPlan({
     return leaf;
   });
   ensure(merkle(poolLeaves).root === poolSnapshot.root, 'pool_population');
-  ensure(rule.rule.chainId === 8453 && rule.rule.firstMonth === 0 && rule.rule.pointer === V1.pointer, 'membership_domain');
-  const first = poolSnapshot.entries.find(entry => entry.kind === 1);
-  ensure(first, 'membership_missing');
-  const [index, tuple] = AbiCoder.defaultAbiCoder().decode(poolRecordTypes[1], first.data);
-  ensure(index === 0n && tuple.firstMonth === 0n && tuple.signedRuleHash === rule.ruleHash
-    && tuple.participationBurn === BigInt(rule.rule.participationBurnAtomic)
-    && tuple.noEarningsContribution === BigInt(rule.rule.noEarningsContributionAtomic)
-    && tuple.earningsBps === BigInt(rule.rule.earningsBps), 'membership_tuple');
-  const signingBytes = 'Provian Recourse Pool membership rule\n' + JSON.stringify(rule.rule) + '\n';
-  ensure(sha256(toUtf8Bytes(signingBytes)) === rule.ruleHash, 'membership_changed');
+  verifySuccessionMembership(rule, poolSnapshot);
 
   const { addresses, destinations } = pvt11Locations(deployment, deployer, nonce);
   for (const [key, name] of Object.entries(LEGACY_INSTITUTIONS)) {
@@ -375,65 +366,9 @@ export function buildPVT11SuccessionPlan({
     data: new Interface(artifacts[name].abi).encodeFunctionData(method, args),
   });
 
-  const balanceCalls = carried.balances.map(row => operation('ProvianRestorationAuthorization', 'importBalance', [
-    row.previousOwner, row.destination, row.amount, row.proof,
-  ]));
-  const importerIface = new Interface(artifacts.ProvianSuccessionImporter.abi);
-  const balanceBatches = [];
-  for (let start = 0; start < balanceCalls.length;) {
-    let end = start, accepted = null;
-    const leaves = [];
-    while (end < balanceCalls.length && end - start < importBatchSize) {
-      const cand = [...leaves, importLeafBound(balanceCalls[end], artifacts.ProvianRestorationAuthorization)];
-      const data = importerIface.encodeFunctionData('importBalances', [balanceCalls.slice(start, end + 1).map(r => r.data)]);
-      if (!importGroupFits(importGasUpper(cand, data), BASE_TRANSACTION_GAS_LIMIT)) break;
-      leaves.push(cand[cand.length - 1]);
-      accepted = data;
-      ++end;
-    }
-    ensure(accepted && end > start, 'single_import_exceeds_gas_cap');
-    balanceBatches.push({
-      label: 'importBalances:' + start,
-      from: deployer,
-      to: a.ProvianSuccessionImporter,
-      value: '0',
-      data: accepted,
-    });
-    start = end;
-  }
-
-  // Never query live predecessor storage for settlement history. Each import
-  // proves the complete batch record or the individual consumption key at cutoff.
-  ensure(Array.isArray(carried.history) && carried.history.length > 0
-    && carried.history.length === carried.historyCount && merkle(carried.history.map(e => e.leaf)).root === carried.historyRoot,
-    'history_population');
-  const history = new Interface(artifacts.ProvianRecoveryHistory.abi);
-  const batchType = history.getFunction('importBatch').inputs[1];
-  const historyBatches = [];
-  let calls = [], bounds = [];
-  function flushHistory() {
-    ensure(calls.length > 0, 'history_gas');
-    const data = importerIface.encodeFunctionData('importHistory', [calls]);
-    ensure(importGroupFits(importGasUpper(bounds, data), BASE_TRANSACTION_GAS_LIMIT), 'history_gas');
-    historyBatches.push({label:'importHistory:' + historyBatches.length, from:deployer,
-      to:a.ProvianSuccessionImporter, value:'0', data});
-    calls = []; bounds = [];
-  }
-  for (const e of carried.history) {
-    const batch = e.type === 'batch';
-    ensure(batch || (e.type === 'entry' && [0,1,2].includes(e.kind)), 'history_kind');
-    const leaf = batch
-      ? batchLeaf(carried.predecessor, carried.block, e.key, AbiCoder.defaultAbiCoder().encode([batchType], [e.record]))
-      : historyLeaf(carried.predecessor, carried.block, e.kind, e.key, e.value);
-    ensure(leaf === e.leaf && verifyProof(leaf, e.proof, carried.historyRoot), 'history_proof');
-    const data = batch ? history.encodeFunctionData('importBatch', [e.key, e.record, e.proof])
-      : history.encodeFunctionData('importEntry', [e.kind, e.key, e.value, e.proof]);
-    const bound = importLeafBound({data}, artifacts.ProvianRecoveryHistory);
-    if (calls.length && (calls.length >= importBatchSize || !importGroupFits(importGasUpper([...bounds,bound],
-      importerIface.encodeFunctionData('importHistory', [[...calls,data]])), BASE_TRANSACTION_GAS_LIMIT))) flushHistory();
-    bounds.push(bound); calls.push(data);
-  }
-  if (calls.length) flushHistory();
+  const { balanceBatches, historyBatches } = successionImports({
+    carried, artifacts, a, deployer, operation, importBatchSize,
+  });
 
   const economicImports = economicSeeds.rows.flatMap(row => [
     operation('ProvianRecoveryHistory', 'importEconomicEntry', [row.index, row.data, row.proof]),
@@ -629,4 +564,87 @@ export async function finalizePVT11PointerCalls(plan, source, pointerV2Artifact)
   };
   const { digest: _ignore, ...forDigest } = updated;
   return { ...updated, digest: sha256(toUtf8Bytes(stringify(forDigest))) };
+}
+
+export function verifySuccessionMembership(rule, poolSnapshot) {
+  ensure(rule.rule.chainId === 8453 && rule.rule.firstMonth === 0 && rule.rule.pointer === V1.pointer, 'membership_domain');
+  const first = poolSnapshot.entries.find(entry => entry.kind === 1);
+  ensure(first, 'membership_missing');
+  const [index, tuple] = AbiCoder.defaultAbiCoder().decode(poolRecordTypes[1], first.data);
+  ensure(index === 0n && tuple.firstMonth === 0n && tuple.signedRuleHash === rule.ruleHash
+    && tuple.participationBurn === BigInt(rule.rule.participationBurnAtomic)
+    && tuple.noEarningsContribution === BigInt(rule.rule.noEarningsContributionAtomic)
+    && tuple.earningsBps === BigInt(rule.rule.earningsBps), 'membership_tuple');
+  const signingBytes = 'Provian Recourse Pool membership rule\n' + JSON.stringify(rule.rule) + '\n';
+  ensure(sha256(toUtf8Bytes(signingBytes)) === rule.ruleHash, 'membership_changed');
+  return tuple;
+}
+
+export function successionImports({ carried, artifacts, a, deployer, operation, importBatchSize = 20 }) {
+  const balanceCalls = carried.balances.map(row => operation('ProvianRestorationAuthorization', 'importBalance', [
+    row.previousOwner, row.destination, row.amount, row.proof,
+  ]));
+  const importerIface = new Interface(artifacts.ProvianSuccessionImporter.abi);
+  const balanceBatches = [];
+  for (let start = 0; start < balanceCalls.length;) {
+    let end = start, accepted = null;
+    const leaves = [];
+    while (end < balanceCalls.length && end - start < importBatchSize) {
+      const cand = [...leaves, importLeafBound(balanceCalls[end], artifacts.ProvianRestorationAuthorization)];
+      const data = importerIface.encodeFunctionData('importBalances', [balanceCalls.slice(start, end + 1).map(r => r.data)]);
+      if (!importGroupFits(importGasUpper(cand, data), BASE_TRANSACTION_GAS_LIMIT)) break;
+      leaves.push(cand[cand.length - 1]);
+      accepted = data;
+      ++end;
+    }
+    ensure(accepted && end > start, 'single_import_exceeds_gas_cap');
+    balanceBatches.push({
+      label: 'importBalances:' + start,
+      from: deployer,
+      to: a.ProvianSuccessionImporter,
+      value: '0',
+      data: accepted,
+    });
+    start = end;
+  }
+
+  // Never query live predecessor storage for settlement history. Each import
+  // proves the complete batch record or the individual consumption key at cutoff.
+  ensure(Array.isArray(carried.history) && carried.history.length > 0
+    && carried.history.length === carried.historyCount && merkle(carried.history.map(e => e.leaf)).root === carried.historyRoot,
+    'history_population');
+  const history = new Interface(artifacts.ProvianRecoveryHistory.abi);
+  const batchType = history.getFunction('importBatch').inputs[1];
+  const historyBatches = [];
+  const calls = [], bounds = [];
+  function flushHistory() {
+    // The gas bound grows with every appended leaf. Try the full group
+    // first, then shrink to the same maximal prefix as incremental packing.
+    for (let end = calls.length; end > 0; --end) {
+      const data = importerIface.encodeFunctionData('importHistory', [calls.slice(0, end)]);
+      if (!importGroupFits(importGasUpper(bounds.slice(0, end), data), BASE_TRANSACTION_GAS_LIMIT)) continue;
+      historyBatches.push({label:'importHistory:' + historyBatches.length, from:deployer,
+        to:a.ProvianSuccessionImporter, value:'0', data});
+      calls.splice(0, end);
+      bounds.splice(0, end);
+      return;
+    }
+    ensure(false, 'history_gas');
+  }
+  for (const e of carried.history) {
+    const batch = e.type === 'batch';
+    ensure(batch || (e.type === 'entry' && [0,1,2].includes(e.kind)), 'history_kind');
+    const leaf = batch
+      ? batchLeaf(carried.predecessor, carried.block, e.key, AbiCoder.defaultAbiCoder().encode([batchType], [e.record]))
+      : historyLeaf(carried.predecessor, carried.block, e.kind, e.key, e.value);
+    ensure(leaf === e.leaf && verifyProof(leaf, e.proof, carried.historyRoot), 'history_proof');
+    const data = batch ? history.encodeFunctionData('importBatch', [e.key, e.record, e.proof])
+      : history.encodeFunctionData('importEntry', [e.kind, e.key, e.value, e.proof]);
+    const bound = importLeafBound({data}, artifacts.ProvianRecoveryHistory, history);
+    if (calls.length >= importBatchSize) flushHistory();
+    bounds.push(bound); calls.push(data);
+  }
+  while (calls.length) flushHistory();
+
+  return { balanceBatches, historyBatches };
 }

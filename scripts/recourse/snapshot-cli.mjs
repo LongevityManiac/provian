@@ -90,7 +90,11 @@ export function snapshotRpcPort(urls, options = {}) {
     const values = await Promise.all(urls.map(url => rpc(url, method, params)));
     // Provider-only transaction metadata may differ. Compare the fields consumed
     // by the exporter, preserving every binding to the canonical transaction.
-    const projection = value => method === 'eth_getTransactionByHash'
+    const projection = value => method === 'eth_getTransactionReceipt' && value
+      ? {transactionHash:value.transactionHash,blockHash:value.blockHash,blockNumber:value.blockNumber,status:value.status,
+        from:value.from,contractAddress:value.contractAddress,logs:value.logs.map(l=>[l.address,l.blockNumber,l.blockHash,
+          l.transactionHash,l.logIndex,l.topics,l.data,l.removed===true])}
+      : method === 'eth_getTransactionByHash'
       ? { hash: value.hash, blockHash: value.blockHash, to: value.to, input: value.input }
       : method === 'eth_getBlockByNumber' ? { number: value.number, hash: value.hash, parentHash: value.parentHash }
       : method === 'eth_getLogs' ? value.map(log => ({ address: log.address, blockNumber: log.blockNumber,
@@ -107,7 +111,7 @@ export function snapshotRpcPort(urls, options = {}) {
     const rows=requests.map(row=>({jsonrpc:'2.0',id:++batchId,...row})),results=new Map();
     let pending=rows;
     for(let attempt=0;attempt<8;attempt++){
-      let status;
+      let status, rpcErrorCode, rateLimited=false;
       try{
         const response=await paced(url,()=>guardedFetch(url,{method:'POST',headers:{'content-type':'application/json'},
           body:JSON.stringify(pending),signal:AbortSignal.timeout(25_000)}));
@@ -117,7 +121,11 @@ export function snapshotRpcPort(urls, options = {}) {
         const failed=[];
         for(let index=0;index<checked.length;index++){
           const item=checked[index];
-          if(item.error){failed.push(pending[index]);if(item.error.code===429)status=429;}
+          if(item.error){
+            if(!failed.length)rpcErrorCode=item.error.code;
+            if(item.error.code===429)rateLimited=true;
+            failed.push(pending[index]);
+          }
           else results.set(item.id,item.result);
         }
         pending=failed;
@@ -126,8 +134,10 @@ export function snapshotRpcPort(urls, options = {}) {
         // Malformed populations/IDs are evidence failures, not transient reads.
         if(error.message?.startsWith('snapshot_historical_'))throw error;
       }
-      if(attempt===7)throw Error('snapshot_batch_unavailable');
-      await pause(status===429?Math.min(30_000,5000*2**attempt):1000*(attempt+1));
+      if(attempt===7)throw Object.assign(Error('snapshot_batch_unavailable'),{
+        snapshotRpcDiagnostic:{method:pending[0].method,httpStatus:status,rpcErrorCode},
+      });
+      await pause(status===429||rateLimited?Math.min(30_000,5000*2**attempt):1000*(attempt+1));
     }
   }
   async function range(address, from, to, topics) {
@@ -150,6 +160,9 @@ export function snapshotRpcPort(urls, options = {}) {
     async blockHash(block) { return (await agree('eth_getBlockByNumber', [quantity(block), false])).hash; },
     call(to, data, blockHash) { return agree('eth_call', [{ to, data }, { blockHash, requireCanonical: true }]); },
     code(to, blockHash) { return agree('eth_getCode', [to, { blockHash, requireCanonical: true }]); },
+    receipt(hash) { return agree('eth_getTransactionReceipt', [hash]); },
+    async nonce(address,blockHash) { return Number(BigInt(await agree('eth_getTransactionCount',
+      [address,{blockHash,requireCanonical:true}]))); },
     transaction(hash) { return agree('eth_getTransactionByHash', [hash]); },
     async logs(address, from, to, topics) {
       const results = [];
